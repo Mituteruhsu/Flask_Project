@@ -4,6 +4,9 @@ from pyzbar.pyzbar import decode
 from models.data_models.qr_model import QRCodeInfo
 
 class QRService:
+    # 77 碼之後的開頭：:營業人使用區:品項筆數:品項總筆數:編碼:
+    ITEM_HEADER = re.compile(r':[^:]*:(\d+):(\d+):(\d):')
+
     @staticmethod
     def decode_qrcode(img):
         # 使用 pyzbar 進行解碼
@@ -72,8 +75,7 @@ class QRService:
     @staticmethod
     def recode(x):      # 判別 0 , 1 , 2 是否為 Big5, UTF-8, Base64
         print("-----From barcode.data.decode('utf-8')----- \n", x)
-        y= list(filter(None, re.search("[0-9]{1}:[0-9]{1}:[0-9]{1}:", x, flags=0).group(0).split(':'))) # 正則表達找出與關鍵類似的字元
-        y= int(y[2])
+        y = int(QRService.ITEM_HEADER.match(x, 77).group(3))
         if y == 0:
             try:
                 print('-----big5 decoded!!-----')
@@ -133,7 +135,7 @@ class QRService:
         # print("品目筆數          : " + self.recieve_Item)
         # print("品目總筆數        : " + self.recieve_totle_Item)
         # =======span 鎖定品目比數後方資料彙整=======
-        x = (x[(re.search("[0-9]{1}:[0-9]{1}:[0-9]{1}:", x, flags=0).span()[1]):]).split(":") # 正則表達找出與關鍵類似的字元
+        x = x[QRService.ITEM_HEADER.match(x, 77).end():].split(":")
         # print(x)
         # =======split 將資料變成list一一拆解=======
         # =======將list依照[1, 3, 5]的資料連接=======
@@ -159,6 +161,16 @@ class QRService:
             item_quantity,
             items_price
             )
+
+    @staticmethod
+    def split_items(after77):
+        """ 將 77 碼之後的原始資料拆成 [(品名, 數量, 單價)]，品名可包含空格 """
+        header = QRService.ITEM_HEADER.match(after77 or "")
+        if not header:
+            return []
+        parts = after77[header.end():].split(":")
+        triples = zip(parts[0::3], parts[1::3], parts[2::3])
+        return [(name.strip(), quantity, price) for name, quantity, price in triples if name.strip()]
 
     # ==========================
     # QRCodeInfo → API Data

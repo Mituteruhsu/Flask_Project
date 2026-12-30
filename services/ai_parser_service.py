@@ -217,7 +217,7 @@ class AIParserService:
                 elif len(g[0]) == 4:
                     return f"{g[0]}{g[1].zfill(2)}{g[2].zfill(2)}"
                 # 民國制
-                return "".join(g)
+                return f"{g[0].zfill(3)}{g[1].zfill(2)}{g[2].zfill(2)}"
 
         return "未偵測到"
 

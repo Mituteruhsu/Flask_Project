@@ -38,7 +38,8 @@ DB_PATH = os.path.join(PROJECT_DIR, 'invoices.db')
 # ========================
 # 程式啟動時，立即初始化或檢查資料庫
 # 配置 Flask-SQLAlchemy 連線路徑
-app.config['SQLALCHEMY_DATABASE_URI'] = f"sqlite:///{DB_PATH}"
+# 設定環境變數 DATABASE_URL 可改用其他資料庫，例如測試時避免動到 invoices.db
+app.config['SQLALCHEMY_DATABASE_URI'] = os.environ.get('DATABASE_URL') or f"sqlite:///{DB_PATH}"
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 
 # 核心：初始化 db 並與 app 綁定，防呆資料庫初始化，自動檢查並建立所有資料表
