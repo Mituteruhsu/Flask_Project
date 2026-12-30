@@ -4,7 +4,7 @@
 {% block content %}
 <div class="d-flex justify-content-between align-items-center mb-3">
     <h3>垃圾桶（已刪除的發票紀錄）</h3>
-    <a href="{{ url_for('dashboard.user_index') }}" class="btn btn-outline-secondary btn-sm">返回 Dashboard</a>
+    <a href="{{ url_for('user.user_index') }}" class="btn btn-outline-secondary btn-sm">返回 Dashboard</a>
 </div>
 
 <table class="table table-hover align-middle">
@@ -26,7 +26,7 @@
             <td>{{ invoice.deleted_at }}</td>
             <td class="text-end">
                 {% if membership.can_edit_record(invoice) %}
-                <form method="POST" action="{{ url_for('dashboard.user_restore_invoice', invoice_id=invoice.id) }}" class="d-inline">
+                <form method="POST" action="{{ url_for('user.user_restore_invoice', invoice_id=invoice.id) }}" class="d-inline">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button type="submit" class="btn btn-outline-success btn-sm">復原</button>
                 </form>

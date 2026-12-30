@@ -73,6 +73,12 @@ class InvoiceService(BaseService):
             stmt = stmt.limit(limit)
         return db.session.scalars(stmt).all()
 
+    def get_visible_invoices(self, user_id: int, membership: FamilyMember = None):
+        """ 使用者看得到的發票：有家庭時是全家的，沒有家庭時是自己的 """
+        if membership:
+            return self.get_family_invoices(membership.family_id)
+        return self.filter_by(user_id=user_id, is_deleted=False)
+
     def update_invoice_from_form(self, invoice_id: int, form) -> InvoiceRecord:
         """ 處理發票表單更新並提交資料庫 """
         invoice = self.get_by_id(invoice_id)

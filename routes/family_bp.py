@@ -43,7 +43,7 @@ def family_add_member():
             is_active=form.is_active.data,
         )
         flash("已新增家庭成員", "success")
-        return redirect(url_for("user.user_members"))
+        return redirect(url_for("family.family_members"))
     return render_template("dashboard/user/member_form.html", form=form, mode="create")
 
 # --------- User：Edit Member（編輯家庭成員）----------
@@ -69,7 +69,7 @@ def family_edit_member(member_id):
             is_active=form.is_active.data
         )
         flash("已更新成員資料", "success")
-        return redirect(url_for("user.user_members"))
+        return redirect(url_for("family.family_members"))
         
     return render_template("dashboard/user/member_form.html", form=form, mode="edit", target=target)
 
@@ -86,7 +86,7 @@ def family_delete_member(member_id):
         abort(403)  # 不能動別的家庭     
     if target.id == membership.id:
         flash("不能移除自己", "warning")
-        return redirect(url_for("user.user_members"))
+        return redirect(url_for("family.family_members"))
     family_member_service.delete(target.id)
     flash(f"已將「{target.nickname}」移出家庭", "success")
-    return redirect(url_for("user.user_members"))
+    return redirect(url_for("family.family_members"))

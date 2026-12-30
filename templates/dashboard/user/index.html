@@ -13,8 +13,9 @@
         </span>
     </div>
     <div class="d-flex gap-2">
-        <a href="{{ url_for('dashboard.user_invoice_trash') }}" class="btn btn-outline-secondary btn-sm">垃圾桶</a>
-        <a href="{{ url_for('dashboard.user_members') }}" class="btn btn-outline-dark btn-sm">家庭成員管理</a>
+        <a href="{{ url_for('invoice.upload_view') }}" class="btn btn-dark btn-sm">掃描與匯出</a>
+        <a href="{{ url_for('user.user_invoice_trash') }}" class="btn btn-outline-secondary btn-sm">垃圾桶</a>
+        <a href="{{ url_for('family.family_members') }}" class="btn btn-outline-dark btn-sm">家庭成員管理</a>
     </div>
 </div>
 
@@ -38,7 +39,7 @@
             <td>{{ invoice.owner.username }}</td>
             <td class="text-end">
                 {% if membership.can_edit_record(invoice) %}
-                <form method="POST" action="{{ url_for('dashboard.user_delete_invoice', invoice_id=invoice.id) }}"
+                <form method="POST" action="{{ url_for('user.user_delete_invoice', invoice_id=invoice.id) }}"
                       onsubmit="return confirm('確定要刪除這筆發票紀錄嗎？');" class="d-inline">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button type="submit" class="btn btn-outline-danger btn-sm">刪除</button>

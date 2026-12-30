@@ -4,7 +4,7 @@
 {% block content %}
 <div class="d-flex justify-content-between align-items-center mb-3">
     <h3>家庭成員管理</h3>
-    <a href="{{ url_for('dashboard.user_index') }}" class="btn btn-outline-secondary btn-sm">返回 Dashboard</a>
+    <a href="{{ url_for('user.user_index') }}" class="btn btn-outline-secondary btn-sm">返回 Dashboard</a>
 </div>
 
 <table class="table table-hover align-middle">
@@ -32,7 +32,7 @@
             </td>
             <td class="text-end">
                 {% if membership.family_role.value == 'parent' and member.id != membership.id %}
-                <form method="POST" action="{{ url_for('dashboard.user_delete_member', member_id=member.id) }}"
+                <form method="POST" action="{{ url_for('family.family_delete_member', member_id=member.id) }}"
                       onsubmit="return confirm('確定要將「{{ member.nickname }}」移出家庭嗎？');" class="d-inline">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button type="submit" class="btn btn-outline-danger btn-sm">移除</button>

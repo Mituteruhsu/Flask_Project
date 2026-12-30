@@ -1,15 +1,18 @@
 # routes/invoice_bp.py
 import os
 import sqlite3
-from flask_login import login_required
-from flask import Blueprint, request, render_template, redirect, url_for, flash, jsonify
+from datetime import date
+from flask_login import current_user, login_required
+from flask import Blueprint, Response, abort, jsonify, render_template, request
 
 from core.database import db
 from database.models.invoice import InvoiceRecord
-from services.image_service import ImageService
-from services.qr_service import QRService
-from services.ocr_service import OCRService
+from database.models.family.family_member import FamilyRole
+from database.services.CRUD.services import invoice_service
+from services.export_service import EXPORT_TABLES, to_csv
+from services.invoice_fields import to_iso_date, to_number
 from services.invoice_service import InvoiceService
+from utils.decorators import get_active_membership
 
 invoice_bp = Blueprint("invoice", __name__, url_prefix="/invoice")
 
@@ -37,6 +40,11 @@ def scan():
 
         try:
             result = InvoiceService.recognize(img_file)
+            # 前端的日期與金額欄位需要標準格式，辨識不到時留空讓使用者填寫
+            result["開立日期"] = to_iso_date(result.get("開立日期"))
+            result["推算總金額"] = to_number(result.get("推算總金額"))
+            if result.get("發票號碼") == "未偵測到":
+                result["發票號碼"] = None
             return jsonify(result)
 
         except ValueError as e:
@@ -54,6 +62,7 @@ def scan():
 
 # 路由 2（新增）：前端確認無誤後，按下確認儲存，發送 POST 請求到這裡
 @invoice_bp.route('/api/save_invoice', methods=['POST'])
+@login_required
 def save_invoice():
     """ 接收前端確認後的資料，並正式寫入 SQLAlchemy 資料庫 """
     try:
@@ -62,13 +71,26 @@ def save_invoice():
         if not data:
             return jsonify({"success": False, "message": "無效的發票資料"}), 400
 
+        membership = get_active_membership()
+        if membership and membership.family_role == FamilyRole.VIEWER:
+            return jsonify({"success": False, "message": "唯讀家人不能新增發票"}), 403
+
+        invoice_num = str(data.get("發票號碼") or "").strip().upper().replace("-", "")
+        invoice_date = to_iso_date(data.get("開立日期"))
+        total_amount = to_number(data.get("推算總金額"))
+        if not invoice_num or invoice_date is None or total_amount is None:
+            return jsonify({"success": False, "message": "請填寫發票號碼、日期和總金額"}), 400
+        if invoice_service.filter_by(user_id=current_user.id, invoice_num=invoice_num,
+                                     invoice_date=invoice_date, is_deleted=False):
+            return jsonify({"success": False, "message": "這張發票已經存過了"}), 409
+
         # 改用 SQLAlchemy ORM 語法將資料寫入
         new_record = InvoiceRecord(
-            invoice_num=data.get("發票號碼"),
-            invoice_date=data.get("開立日期"),
+            invoice_num=invoice_num,
+            invoice_date=invoice_date,
             random_code=data.get("隨機碼"),
             sales_amount=data.get("銷售額"),
-            total_amount=data.get("推算總金額"),
+            total_amount=str(total_amount),
             buyer_invoice_num=data.get("買方統編"),
             seller_invoice_num=data.get("賣方統編"),
             aes_encode=data.get("AES加密"),
@@ -81,7 +103,7 @@ def save_invoice():
             item_quantity=data.get("品項數量"),
             items_price=data.get("品項單價"),
             method=data.get("辨識方法", "QR Code"),
-            user_id=None  # 初期尚未串接登入系統，先設為 None
+            user_id=current_user.id
         )
 
         db.session.add(new_record)
@@ -98,17 +120,25 @@ def base_view():
     return render_template('base.html')
 
 @invoice_bp.route('/upload', methods=['GET'])
+@login_required
 def upload_view():
     return render_template('upload.html')
 
-@invoice_bp.route('/upload', methods=['POST'])
-def upload_file():
-    if not request.file:
-        flash('檔案上傳失敗！', 'danger')  # 直接傳 danger，前端不用再做 if/else 判斷
-        return redirect(url_for('upload_view'))
-
-    flash('發票辨識成功！', 'success')  # 直接傳 success
-    return redirect(url_for('upload_view'))
+@invoice_bp.route('/export/<table_name>.csv', methods=['GET'])
+@login_required
+def export_csv(table_name):
+    """ 下載 CSV：invoices 一張發票一列，items 一個品項一列 """
+    if table_name not in EXPORT_TABLES:
+        abort(404)
+    membership = get_active_membership()
+    if membership and membership.family_role == FamilyRole.VIEWER:
+        abort(403)
+    invoices = invoice_service.get_visible_invoices(current_user.id, membership)
+    return Response(
+        to_csv(EXPORT_TABLES[table_name](invoices)),
+        mimetype="text/csv",
+        headers={"Content-Disposition": f"attachment; filename={table_name}_{date.today():%Y%m%d}.csv"},
+    )
 
 # 新增一個 API，讓前端隨時可以查閱歷史發票紀錄
 @invoice_bp.route('/history', methods=['GET'])

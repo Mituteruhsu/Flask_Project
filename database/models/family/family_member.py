@@ -26,11 +26,11 @@ class FamilyMember(db.Model, TimestampMixin):
     )
 
     def can_edit_record(self, record) -> bool:
-        """業務層權限判斷：家長可編輯全部，小孩只能編輯自己的"""
+        """業務層權限判斷：家長可編輯自己家庭的全部，小孩只能編輯自己的"""
         if self.family_role == FamilyRole.PARENT:
-            return True
+            return any(member.user_id == record.user_id for member in self.family.members)
         if self.family_role == FamilyRole.CHILD:
-            return record.owner_id == self.user_id
+            return record.user_id == self.user_id
         return False  # VIEWER
 
     def __repr__(self):

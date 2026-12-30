@@ -134,6 +134,10 @@ def permission_required(*required_permissions: str):
 # Family Member
 # ============================
 
+def get_active_membership():
+    """ 目前登入者啟用中的家庭成員資料，尚未加入家庭時回傳 None """
+    return FamilyMember.query.filter_by(user_id=current_user.id, is_active=True).first()
+
 def family_member_required(view_func):
     """
     必須是啟用中的家庭成員。
@@ -149,11 +153,7 @@ def family_member_required(view_func):
     def wrapped(*args, **kwargs):
         if not current_user.is_authenticated:
             abort(401)
-        membership = (
-            FamilyMember.query
-            .filter_by(user_id=current_user.id, is_active=True)
-            .first()
-        )
+        membership = get_active_membership()
         if membership is None:
             abort(403)  # 尚未加入任何家庭
         g.membership = membership
