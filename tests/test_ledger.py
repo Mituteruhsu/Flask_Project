@@ -257,3 +257,74 @@ def test_only_parents_of_the_same_family_manage_members(family, role):
         assert add_member(actor, "free").status_code == 403
         assert "/family/members/add" not in actor.get("/family/members").text
     assert members("許家")["kid"] == (FamilyRole.CHILD, True)
+
+
+# ==================== 編輯發票 ====================
+def invoice_id(client):
+    return export(client, "invoices")[0]["編號"]
+
+
+def edit_invoice(client, record_id, **changes):
+    data = {"invoice_num": "AB12345678", "invoice_date": "2026-01-06", "total_amount": "379", **changes}
+    return client.post(f"/user/invoices/{record_id}/edit", data=data, follow_redirects=True)
+
+
+def test_invoice_edit_uses_the_same_format_as_saving():
+    mom = add_user("mom", "許家", FamilyRole.PARENT)
+    save(mom)
+    record = invoice_id(mom)
+    assert f"/user/invoices/{record}/edit" in mom.get("/user/").text
+    assert 'value="AB12345678"' in mom.get(f"/user/invoices/{record}/edit").text
+    page = edit_invoice(mom, record, invoice_num="cd-87654321", invoice_date="115/2/3", total_amount="NT$ 1,250")
+    assert "發票資料已更新" in page.text
+    [row] = export(mom, "invoices")
+    assert (row["發票號碼"], row["日期"], row["總金額"]) == ("CD87654321", "2026-02-03", "1250")
+    assert len(export(mom, "items")) == 2       # 品項資料不受影響
+
+
+@pytest.mark.parametrize("field, value, message", [
+    ("invoice_num", " - ", "請填寫發票號碼"), ("invoice_num", "", "請填寫發票號碼"),
+    ("invoice_date", "", "請填寫開立日期"), ("invoice_date", "2026-13-40", "日期格式不正確"),
+    ("total_amount", "", "請填寫總金額"), ("total_amount", "很多", "總金額必須是數字")])
+def test_invalid_invoice_edit_changes_nothing(field, value, message):
+    mom = add_user("mom", "許家", FamilyRole.PARENT)
+    save(mom)
+    before = export(mom, "invoices")
+    assert message in edit_invoice(mom, invoice_id(mom), **{field: value}).text
+    assert export(mom, "invoices") == before
+
+
+def test_invoice_cannot_be_edited_into_a_duplicate_of_its_owner():
+    mom, kid = add_user("mom", "許家", FamilyRole.PARENT), add_user("kid", "許家", FamilyRole.CHILD)
+    save(kid)
+    save(kid, 發票號碼="CD12345678")
+    record = next(row["編號"] for row in export(kid, "invoices") if row["發票號碼"] == "CD12345678")
+    assert "號碼與日期相同" in edit_invoice(mom, record).text
+    assert sorted(row["發票號碼"] for row in export(kid, "invoices")) == ["AB12345678", "CD12345678"]
+
+
+@pytest.mark.parametrize("family, role, status", [
+    ("許家", FamilyRole.PARENT, 200), ("許家", FamilyRole.CHILD, 403),
+    ("許家", FamilyRole.VIEWER, 403), ("林家", FamilyRole.PARENT, 403)])
+def test_who_can_change_an_invoice(family, role, status):
+    kid, actor = add_user("kid", "許家", FamilyRole.CHILD), add_user("actor", family, role)
+    save(kid)
+    record = invoice_id(kid)
+    assert actor.get(f"/user/invoices/{record}/edit").status_code == status
+    assert (f"/user/invoices/{record}/edit" in actor.get("/user/").text) is (status == 200)
+    assert edit_invoice(actor, record, total_amount="1").status_code == status
+    assert export(kid, "invoices")[0]["總金額"] == ("1" if status == 200 else "379")
+    assert edit_invoice(kid, record, total_amount="2").status_code == 200
+    if status == 403:
+        assert actor.post(f"/user/invoices/{record}/delete").status_code == 403
+        kid.post(f"/user/invoices/{record}/delete")
+        assert actor.post(f"/user/invoices/{record}/restore").status_code == 403
+        assert export(kid, "invoices") == []
+
+
+def test_deleted_invoice_must_be_restored_before_editing():
+    mom = add_user("mom", "許家", FamilyRole.PARENT)
+    save(mom)
+    record = invoice_id(mom)
+    mom.post(f"/user/invoices/{record}/delete")
+    assert edit_invoice(mom, record, total_amount="1").status_code == 404

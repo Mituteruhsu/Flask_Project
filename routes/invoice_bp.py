@@ -9,6 +9,7 @@ from core.database import db
 from database.models.invoice import InvoiceRecord
 from database.models.family.family_member import FamilyRole
 from database.services.CRUD.services import invoice_service
+from forms.invoice_forms import normalize_invoice_num
 from services.export_service import EXPORT_TABLES, to_csv
 from services.invoice_fields import to_iso_date, to_number
 from services.invoice_service import InvoiceService
@@ -75,13 +76,12 @@ def save_invoice():
         if membership and membership.family_role == FamilyRole.VIEWER:
             return jsonify({"success": False, "message": "唯讀家人不能新增發票"}), 403
 
-        invoice_num = str(data.get("發票號碼") or "").strip().upper().replace("-", "")
+        invoice_num = normalize_invoice_num(data.get("發票號碼"))
         invoice_date = to_iso_date(data.get("開立日期"))
         total_amount = to_number(data.get("推算總金額"))
         if not invoice_num or invoice_date is None or total_amount is None:
             return jsonify({"success": False, "message": "請填寫發票號碼、日期和總金額"}), 400
-        if invoice_service.filter_by(user_id=current_user.id, invoice_num=invoice_num,
-                                     invoice_date=invoice_date, is_deleted=False):
+        if invoice_service.find_duplicate(current_user.id, invoice_num, invoice_date):
             return jsonify({"success": False, "message": "這張發票已經存過了"}), 409
 
         # 改用 SQLAlchemy ORM 語法將資料寫入

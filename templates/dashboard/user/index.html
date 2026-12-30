@@ -39,6 +39,7 @@
             <td>{{ invoice.owner.username }}</td>
             <td class="text-end">
                 {% if membership.can_edit_record(invoice) %}
+                <a href="{{ url_for('user.user_edit_invoice', invoice_id=invoice.id) }}" class="btn btn-outline-primary btn-sm">編輯</a>
                 <form method="POST" action="{{ url_for('user.user_delete_invoice', invoice_id=invoice.id) }}"
                       onsubmit="return confirm('確定要刪除這筆發票紀錄嗎？');" class="d-inline">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
