@@ -332,3 +332,21 @@ def test_deleted_invoice_must_be_restored_before_editing():
 
 def test_old_history_endpoint_is_gone():
     assert app.test_client().get("/invoice/history").status_code == 404
+
+
+# ==================== 登入後導向 ====================
+def login_with_next(target):
+    return app.test_client().post("/auth/login", query_string={"next": target},
+                                  data={"identifier": "admin", "password": "admin123"}).location
+
+
+@pytest.mark.parametrize("target", ["/user/invoices/trash", "/admin/?table=users"])
+def test_login_returns_to_a_local_page(target):
+    assert login_with_next(target) == target
+
+
+@pytest.mark.parametrize("target", [
+    "https://evil.example/", "//evil.example/", "/\\evil.example/", "\\\\evil.example/", "/\t/evil.example/",
+    "/\n/evil.example/", " //evil.example/", "javascript:alert(1)", "evil.example", ""])
+def test_login_never_redirects_to_another_site(target):
+    assert login_with_next(target) == "/dashboard/"
