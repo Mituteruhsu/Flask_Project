@@ -1,0 +1,14 @@
+{
+  "servers": {
+    "codegraph": {
+      "type": "stdio",
+      "command": "codegraph",
+      "args": [
+        "serve",
+        "--mcp",
+        "--path",
+        "D:\\20220707_Python_Project\\2026_Python_project\\Flask_Project"
+      ]
+    }
+  }
+}
