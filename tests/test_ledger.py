@@ -350,3 +350,8 @@ def test_login_returns_to_a_local_page(target):
     "/\n/evil.example/", " //evil.example/", "javascript:alert(1)", "evil.example", ""])
 def test_login_never_redirects_to_another_site(target):
     assert login_with_next(target) == "/dashboard/"
+
+
+def test_login_form_returns_to_the_page_that_required_login():
+    page = app.test_client().get("/auth/login?next=/invoice/upload").get_data(as_text=True)
+    assert 'action="/auth/login?next=/invoice/upload"' in page or 'action="/auth/login?next=%2Finvoice%2Fupload"' in page
