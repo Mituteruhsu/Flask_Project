@@ -1,5 +1,8 @@
 # services/ai_parser_service.py
 import re
+import unicodedata
+from collections import Counter
+from datetime import date, timedelta
 
 class AIParserService:
     """
@@ -186,70 +189,154 @@ class AIParserService:
             "辨識方法": "AI-OCR",
         }
 
+    NOT_FOUND = "未偵測到"
+
+    # 看起來像發票字軌，其實是 "NO 12345678"、"ID 12345678" 這類編號的開頭
+    NOT_INVOICE_PREFIX = {"NO", "ID", "SN"}
+
+    @classmethod
+    def _parse_invoice_number(cls, text):
+        # 前後不可再接英數字，避免 "TEL 22345678" 或更長的編號被截成發票號碼
+        text = unicodedata.normalize("NFKC", text).upper()
+        numbers = {
+            f"{prefix}-{digits}"
+            for prefix, digits in re.findall(
+                r"(?<![A-Z0-9])([A-Z]{2}) ?-? ?(\d{8})(?!\d)", text)
+            if prefix not in cls.NOT_INVOICE_PREFIX
+        }
+        return cls._only_one(numbers)
+
+    @classmethod
+    def _only_one(cls, candidates):
+        """ 只有一個候選值才採用；互相矛盾時寧可留空，不猜 """
+        return next(iter(candidates)) if len(candidates) == 1 else cls.NOT_FOUND
+
+    # ------------------------------------------------------
+    # 日期
+    # ------------------------------------------------------
+    # 日期後面若緊黏著時間 (2026/01/0613:58)，仍可切開
+    _END = r"(?:(?!\d)|(?=\d{2}:\d{2}))"
+    # 每個樣式以 y / m / d 命名年月日。
+    # 年月日必須寫完整，因此電子發票的期別「115年01-02月」不會被當成日期。
+    DATE_PATTERNS = [re.compile(p) for p in (
+        # 2026/01/06、115-01-06
+        r"(?<![\d/.-])(?P<y>20\d{2}|1\d{2}) ?(?P<s>[-/.]) ?(?P<m>\d{1,2}) ?(?P=s) ?(?P<d>\d{1,2})" + _END,
+        # 115年1月6日
+        r"(?<!\d)(?P<y>20\d{2}|1\d{2}) ?年 ?(?P<m>\d{1,2}) ?月 ?(?P<d>\d{1,2})(?!\d)",
+        # 01/06/2026 (月/日/年)
+        r"(?<![\d/.-])(?P<m>\d{1,2}) ?(?P<s>[-/.]) ?(?P<d>\d{1,2}) ?(?P=s) ?(?P<y>20\d{2})" + _END,
+        # OCR 常把斜線看成 7 或 1 (0170672026)；後面緊接時間才採用，避免誤認一般編號
+        r"(?<!\d)(?P<m>\d{2})[/71](?P<d>\d{2})[/71](?P<y>20\d{2})(?= ?\d{2}:\d{2})",
+        r"(?<!\d)(?P<y>20\d{2})[/71](?P<m>\d{2})[/71](?P<d>\d{2})(?= ?\d{2}:\d{2})",
+    )]
+    # 這些行上的日期不是消費日期
+    OTHER_DATE_LINE = re.compile(r"期限|有效|到期|截止|兌換|活動|製造|保固|請於|~")
+    # 有時間或日期標籤的行，最可能是消費日期
+    PURCHASE_DATE_LINE = re.compile(r"\d{1,2}:\d{2}|日期|時間|交易|開立")
+
+    @classmethod
+    def _parse_date(cls, text):
+        """ 一律回傳西元 YYYYMMDD """
+        labelled, others = set(), set()
+        for line in unicodedata.normalize("NFKC", text).split("\n"):
+            if cls.OTHER_DATE_LINE.search(line):
+                continue
+            found = labelled if cls.PURCHASE_DATE_LINE.search(line) else others
+            for pattern in cls.DATE_PATTERNS:
+                for match in pattern.finditer(line):
+                    day = cls._to_valid_date(match["y"], match["m"], match["d"])
+                    if day:
+                        found.add(day)
+        return cls._only_one(labelled or others)
+
     @staticmethod
-    def _parse_invoice_number(text):
-        match = re.search(
-            r"([A-Z]{2})[- ]?(\d{8})",
-            text.upper()
-        )
+    def _to_valid_date(year, month, day):
+        """ 不存在的日期、未來的日期都視為辨識錯誤，回傳 None """
+        year = int(year) + (1911 if len(year) == 3 else 0)
+        try:
+            value = date(year, int(month), int(day))
+        except ValueError:
+            return None
+        # 多容許一天，避免伺服器時區比台灣慢
+        if value > date.today() + timedelta(days=1):
+            return None
+        return value.strftime("%Y%m%d")
 
-        if not match:
-            return "未偵測到"
+    # ------------------------------------------------------
+    # 總金額
+    # ------------------------------------------------------
+    # OCR 模型常把繁體標籤認成簡體
+    TRADITIONAL = str.maketrans("总额计应实", "總額計應實")
 
-        return f"{match.group(1)}-{match.group(2)}"
+    # 「總計」是含稅後的金額，「合計」在三聯式發票是未稅金額，所以分開
+    TOTAL_LABEL = r"總 ?金 ?額|總 ?計(?: ?金 ?額)?|總 ?額|發票金額|應付(?:總額|金額)?|GRAND TOTAL"
+    SUM_LABEL = r"合 ?計(?: ?金 ?額)?|(?<![A-Z])TOTAL(?: AMOUNT)?"
+    AMOUNT_LABEL = r"^\W*(?:交易|消費|刷卡|付款|支付|結帳|訂單)?金 ?額"
+    PAID_LABEL = r"實付(?:金額)?"
+    # 標籤前面出現這些字，代表不是這張單據的消費總額
+    NOT_TOTAL = re.compile(r"抵|折|優惠|稅|銷售|點數|紅利|累計|累積|數量|件數|找零|餘額|SUB", re.I)
+    # 標籤與數字之間只能有標點、幣別與括號註記，不可跨過其他文字
+    AMOUNT_GAP = r"(?:\([^)\d\n]{0,10}\)?|NT|TWD|新[台臺]幣|[\s:=*$])*"
+    # 台幣沒有小數，「3.346」「3. 346」是千分位逗號被看成句點
+    AMOUNT_NUMBER = re.compile(
+        r"(?<![\d.,-])([1-9]\d{0,2}(?:[.,] ?\d{3})+|[1-9]\d{0,6})(?:\.0{1,2})?"
+        r"(?!\d|\s*[%.,]|[A-SU-Z])", re.I)
+    COUNT_UNIT = re.compile(r"\d+ ?[件項個筆點] ?")
 
-    @staticmethod
-    def _parse_date(text):
-        patterns = [
-            r"(\d{4})[./年-](\d{1,2})[./月-](\d{1,2})",  # 西元制 (2026/01/06)
-            r"(\d{1,2})[./-](\d{1,2})[./-](\d{4})",      # 美式西元制 (01/06/2026)
-            r"(?:民國)?(\d{2,3})[./年-](\d{1,2})[./月-](\d{1,2})",  # 民國制
-        ]
+    @classmethod
+    def _parse_amount(cls, text):
+        """ 只採用標籤旁邊的金額；沒有標籤或數字有疑義時不猜 """
+        text = unicodedata.normalize("NFKC", text).translate(cls.TRADITIONAL)
+        # 由可信到不可信，找到有金額的一級就停止
+        labels = [cls.TOTAL_LABEL]
+        if not re.search(r"營業稅(?!籍|編)", text):    # 稅額另計時，「合計」是未稅金額
+            labels.append(cls.SUM_LABEL)
+        labels.append(cls.AMOUNT_LABEL)
+        if not re.search(r"抵[扣用]|折抵", text):      # 折抵後的實付，不是消費總額
+            labels.append(cls.PAID_LABEL)
 
-        for pattern in patterns:
-            match = re.search(pattern, text)
-            if match:
-                g = match.groups()
-                # 如果年份在後面 (美式 01/06/2026)
-                if len(g[2]) == 4:
-                    return f"{g[2]}{g[0].zfill(2)}{g[1].zfill(2)}" # 統一轉為 YYYYMMDD
-                # 如果年份在前面 (2026/01/06)
-                elif len(g[0]) == 4:
-                    return f"{g[0]}{g[1].zfill(2)}{g[2].zfill(2)}"
-                # 民國制
-                return f"{g[0].zfill(3)}{g[1].zfill(2)}{g[2].zfill(2)}"
+        for label in labels:
+            amounts = {cls._amount_after_label(label, line) for line in text.split("\n")}
+            amounts.discard(None)
+            if amounts:
+                # 標籤在但數字讀壞時也停在這裡，不改用較不可信的標籤 (可能是折扣前的金額)
+                return cls._only_one(amounts - {cls.NOT_FOUND})
+        return cls.NOT_FOUND
 
-        return "未偵測到"
+    @classmethod
+    def _amount_after_label(cls, label, line):
+        """ 沒有這個標籤回傳 None；有標籤但數字漏讀或有疑義，回傳「未偵測到」 """
+        result = None
+        for match in re.finditer(rf"(?:{label}){cls.AMOUNT_GAP}", line, re.I):
+            # 只看緊鄰標籤的文字，前一個數字之前屬於別的欄位
+            if cls.NOT_TOTAL.search(re.split(r"\d", line[:match.start()])[-1]):
+                continue
+            amount = cls._read_amount(line, match.end())
+            if amount:
+                return amount
+            if re.match(r"[-.,\d]|$", line[match.end():]):
+                result = cls.NOT_FOUND
+        return result
 
-    @staticmethod
-    def _parse_amount(text):
-        # 移除逗號，但保留換行與空格
-        clean_text = text.replace(",", "")
+    @classmethod
+    def _read_amount(cls, line, start):
+        # 「合計 3項 120」先跳過數量
+        count = cls.COUNT_UNIT.match(line, start)
+        if count:
+            start = re.compile(cls.AMOUNT_GAP, re.I).match(line, count.end()).end()
 
-        # 針對好市多收據的「 總金額 (T) 3346 」或「 TOTAL 3346 」進行嚴格文字定位
-        # [^\d\n]* 意思是中間可以允許空格或符號，但不允許換行到別行去抓數字
-        amount_patterns = [
-            r"總金額\s*\(T\)[^\d\n]*(\d+)",
-            r"總金額[^\d\n]*(\d+)",
-            r"合計[^\d\n]*(\d+)",
-            r"TOTAL[^\d\n]*(\d+)",
-            r"實付[^\d\n]*(\d+)"
-        ]
-        
-        for pattern in amount_patterns:
-            match = re.search(pattern, clean_text, re.I)
-            if match:
-                return match.group(1)
-
-        # 備援機制：如果真的找不到關鍵字，絕不使用 max() 瞎抓，而是尋找最後出現在下方的合理金額
-        # 發票金額通常在倒數幾行
-        lines = [line.strip() for line in clean_text.split("\n") if line.strip()]
-        for line in reversed(lines):
-            # 尋找單獨成行的數字，通常可能是總金額
-            if line.isdigit() and len(line) <= 6: # 一般消費總額很少超過 6 位數
-                return line
-
-        return "未偵測到"
+        number = cls.AMOUNT_NUMBER.match(line, start)
+        if not number:
+            return None
+        # 後面還有另一個數字 (數量欄、旁邊的另一張收據)：只有緊跟幣別符號的才可信，
+        # 而且「3   346」可能是一個金額被拆開，仍然不採用
+        rest = line[number.end():]
+        if re.match(r"\s+[$\d]", rest):
+            has_currency = re.search(r"(?:\$|NT|TWD|幣)\s*$", line[:start], re.I)
+            maybe_split = len(number.group()) <= 3 and re.match(r"\s+\d{3}(?!\d)", rest)
+            if not has_currency or maybe_split:
+                return None
+        return re.sub(r"[., ]", "", number.group(1))
 
     # ======================================================
     # 消費分類
@@ -275,54 +362,79 @@ class AIParserService:
             "細分類": cls._classify_subcategory(text, category),
         }
 
-    @staticmethod
-    def _classify_category(text):
+    # 只要列出關鍵字即可，不必在意順序；同一品名符合多個時的取捨見 _classify_name
+    CATEGORY_KEYWORDS = {
+        "FOOD": [
+            "食品", "餐", "便當", "飲料", "咖啡", "拿鐵", "麵", "飯", "粥", "水果",
+            "food", "restaurant",
+            "鮮奶", "鮮乳", "牛奶", "牛乳", "奶茶", "奶粉", "奶油", "豆奶", "豆漿", "優格", "優酪乳",
+            "起司", "乳酪", "茶", "可樂", "汽水", "雪碧", "果汁", "礦泉水", "氣泡水", "啤酒", "紅酒",
+            "菜", "菇", "豆腐", "甘藍", "茼蒿", "甜椒", "蒜", "洋蔥", "番茄", "地瓜", "馬鈴薯", "玉米",
+            "蘋果", "香蕉", "芭樂", "葡萄", "柳橙", "檸檬", "芒果", "鳳梨", "西瓜", "草莓", "奇異果",
+            "肉", "牛排", "豬排", "雞", "蛋", "魚", "蝦", "香腸", "火腿", "熱狗", "培根",
+            "白米", "糙米", "吐司", "土司", "三明治", "漢堡", "披薩", "壽司", "水餃", "鍋貼", "包子",
+            "饅頭", "關東煮", "火鍋", "湯", "沙拉", "餅", "蛋糕", "布丁", "冰淇淋", "冰棒", "巧克力",
+            "洋芋片", "糖果", "奶糖", "砂糖", "喉糖", "口香糖", "堅果", "蜂蜜", "果醬", "醬油", "沙拉油", "橄欖油", "食鹽",
+        ],
+        "CLOTHING": [
+            "衣", "褲", "鞋", "襪", "服飾", "襯衫", "t恤", "外套", "洋裝", "帽",
+            "clothing", "shoes",
+        ],
+        "MEDICAL": [
+            "藥", "醫院", "診所", "醫療", "掛號", "口罩", "維他命", "魚油", "益生菌",
+            "ok繃", "繃帶", "medical", "pharmacy",
+        ],
+        "HOUSING": [
+            "房租", "租金", "水費", "電費", "瓦斯", "管理費", "housing",
+        ],
+        "HOUSEHOLD_GOODS": [
+            "日用品", "清潔", "家具", "家用品",
+            "衛生紙", "面紙", "紙巾", "餐巾紙", "濾紙", "衛生棉", "尿布", "尿褲",
+            "洗衣", "洗衣精", "洗衣粉", "衣領精", "柔軟精", "漂白", "去漬", "香氛", "衣架",
+            "洗碗", "洗潔", "洗手", "洗髮", "潤髮", "護髮", "沐浴", "洗面", "香皂", "肥皂",
+            "牙膏", "牙刷", "牙線", "漱口水", "刮鬍", "棉花棒", "保險套", "酒精",
+            "垃圾袋", "購物袋", "塑膠袋", "夾鏈袋", "保鮮膜", "保鮮盒", "鋁箔", "菜瓜布",
+            "餐具", "湯匙", "茶杯", "奶瓶", "菜刀", "毛巾", "拖把", "掃把", "殺蟲", "除濕",
+            "電池", "燈泡", "雨傘", "雨衣", "瓦斯罐",
+            "貓砂", "貓糧", "狗糧", "飼料", "貓罐頭", "狗罐頭",
+        ],
+        "TRANSPORT": [
+            "加油", "汽油", "柴油", "無鉛", "機油", "停車", "捷運", "高鐵", "台鐵", "臺鐵",
+            "火車", "公車", "客運", "車票", "計程車", "過路費", "通行費", "youbike",
+            "悠遊卡加值", "一卡通加值", "transport",
+        ],
+        "EDUCATION": [
+            "學費", "書籍", "教材", "教育", "課本", "參考書", "文具", "education",
+        ],
+        "ENTERTAINMENT": [
+            "電影", "遊戲", "娛樂", "ktv", "entertainment",
+        ],
+        # 不列「銀行」：刷卡單都印有銀行名稱，不代表是金融支出
+        "FINANCE": [
+            "手續費", "保險", "利息", "金融", "finance",
+        ],
+    }
 
-        rules = {
-            "FOOD": [
-                "食品", "餐", "便當", "飲料",
-                "咖啡", "麵", "飯", "水果",
-                "food", "restaurant", "蘇打餅", "牛肉", "青花菜", "茼蒿" # 新增好市多常見食物關鍵字
-            ],
-            "CLOTHING": [
-                "衣", "褲", "鞋", "服飾",
-                "clothing", "shoes",
-            ],
-            "MEDICAL": [
-                "藥", "醫院", "診所", "醫療",
-                "medical", "pharmacy",
-            ],
-            "HOUSING": [
-                "房租", "租金", "水費", "電費",
-                "瓦斯", "housing",
-            ],
-            "HOUSEHOLD_GOODS": [
-                "日用品", "清潔", "衛生紙",
-                "家具", "家用品",
-            ],
-            "TRANSPORT": [
-                "加油", "停車", "捷運", "高鐵",
-                "火車", "計程車", "transport",
-            ],
-            "EDUCATION": [
-                "學費", "書籍", "教材", "教育",
-                "education",
-            ],
-            "ENTERTAINMENT": [
-                "電影", "遊戲", "娛樂", "ktv",
-                "entertainment",
-            ],
-            "FINANCE": [
-                "銀行", "保險", "利息", "金融",
-                "finance",
-            ],
-        }
+    @classmethod
+    def _classify_name(cls, name):
+        """
+        中文品名的主體在最後面 (咖啡濾紙是濾紙、洗衣精是清潔用品)，
+        因此取位置最靠後的關鍵字；位置相同時取較長的 (紙尿褲：尿褲 > 褲)。
+        """
+        matches = [
+            (name.rfind(keyword) + len(keyword), len(keyword), category)
+            for category, keywords in cls.CATEGORY_KEYWORDS.items()
+            for keyword in keywords if keyword in name
+        ]
+        return max(matches)[2] if matches else None
 
-        for category, keywords in rules.items():
-            if any(keyword.lower() in text for keyword in keywords):
-                return category
-
-        return "OTHER"
+    @classmethod
+    def _classify_category(cls, text):
+        """ 逐一判斷每個品名，取最多的分類；同票時依 CATEGORY_KEYWORDS 的順序 """
+        # 發票會把短品名印成「鮮 奶」，先把單字合併
+        text = re.sub(r"(?<!\S)(\S) +(?=\S(?!\S))", r"\1", text)
+        votes = Counter(filter(None, map(cls._classify_name, text.split())))
+        return max(cls.CATEGORY_KEYWORDS, key=lambda c: votes[c]) if votes else "OTHER"
 
     @staticmethod
     def _classify_subcategory(text, category):

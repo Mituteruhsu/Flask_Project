@@ -1,0 +1,149 @@
+"""收據 OCR 文字的解析與品項分類。收據內容皆為虛構。執行方式：python -m pytest tests"""
+import sys
+from datetime import date, timedelta
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from services.ai_parser_service import AIParserService
+from services.ocr_service import OCRService
+
+MISSING = "未偵測到"
+
+
+def field(name, text):
+    return AIParserService.parse(text)[name]
+
+
+def test_whole_receipt():
+    result = AIParserService.parse("""幸福超市
+電子發票證明聯
+115年01-02月
+AB-12345678
+2026-01-15 18:20:33
+鮮奶   1x   92   92
+衛生紙   1x   1,199   1,199 T
+合計 2項   1.291
+現金   2,000
+找零   709
+0800123456""")
+    assert (result["發票號碼"], result["開立日期"], result["推算總金額"]) == ("AB-12345678", "20260115", "1291")
+    assert result["辨識方法"] == "AI-OCR"
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("AB12345678", "AB-12345678"),
+    ("<GUI>AB12345678", "AB-12345678"),
+    ("發票號碼：ＡＢ－１２３４５６７８", "AB-12345678"),
+    ("AB-12345678\n存根 AB12345678", "AB-12345678"),
+    # 下列都不是發票號碼，或無法判斷是哪一個
+    ("TEL 22345678", MISSING),
+    ("No 12345678", MISSING),
+    ("AB1234567890123456", MISSING),
+    ("AB12345678\nCD87654321", MISSING),
+    ("統編 12345678", MISSING),
+])
+def test_invoice_number(text, expected):
+    assert field("發票號碼", text) == expected
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("2026/01/06", "20260106"),
+    ("01/06/2026", "20260106"),
+    ("115/01/06", "20260106"),
+    ("115年1月6日", "20260106"),
+    ("2026/01/0613:58", "20260106"),
+    # 斜線被看成 7 或 1，後面接著時間
+    ("0170672026 13:58", "20260106"),
+    ("2026101106 13:58", "20260106"),
+    # 有時間的日期優先；期限不是消費日期
+    ("2025/12/31\n2026/01/06 13:58", "20260106"),
+    ("2026/01/06\n有效期限 2026/02/28", "20260106"),
+    # 下列無法判斷
+    ("0170672026", MISSING),
+    ("115年01-02月", MISSING),
+    ("115年11-12月", MISSING),
+    ("2026/13/45", MISSING),
+    ("26/01/06", MISSING),
+    ("02-2720-1234", MISSING),
+    ("2026/01/06\n2026/01/07", MISSING),
+    ("優惠券兌換期限 2026/01/31", MISSING),
+])
+def test_date(text, expected):
+    assert field("開立日期", text) == expected
+
+
+def test_future_date_is_a_misread():
+    future = date.today() + timedelta(days=40)
+    assert field("開立日期", future.strftime("%Y/%m/%d 12:00")) == MISSING
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("總金額 (T)     1,234", "1234"),
+    # 千分位逗號被看成句點
+    ("總金額 (T)     1.234", "1234"),
+    ("金额(Amount)： NT$   1. 234", "1234"),
+    ("總計 1,234,567", "1234567"),
+    ("TOTAL $390.00", "390"),
+    ("合 計：＄３９０元", "390"),
+    ("總計 TOTAL 390", "390"),
+    ("合計 3 項 390", "390"),
+    ("合計 390 TX", "390"),
+    ("應稅 371 稅額 19 總計 390", "390"),
+    ("實付金額 390", "390"),
+    # 折扣後的總計優先於合計
+    ("合計 400\n折扣 -10\n總計 390", "390"),
+    ("Subtotal 400\nTotal 390", "390"),
+    # 旁邊拍到另一張收據時，只採用緊跟幣別符號的數字
+    ("金額 NT$ 1,234    265", "1234"),
+    # 點數折抵後的實付不是消費總額
+    ("金額 NT$ 1,234\n實付金額 NT$     109\n抵扣金額 NT$ 1,234", "1234"),
+])
+def test_amount(text, expected):
+    assert field("推算總金額", text) == expected
+
+
+@pytest.mark.parametrize("text", [
+    "合計 400\n折扣 -10\n總計",          # 總計漏讀時，不可改用折扣前的合計
+    "合計 400\n折扣 -10\n總計 3 90",
+    "鮮奶 92\n109",                      # 沒有標籤的數字
+    "總計\n現金 500\n找零 110",          # 總計的數字沒讀到
+    "總計 390\n總計 520",                # 互相矛盾
+    "合計 3    390",                     # 可能是數量加金額
+    "總計 1 234", "總計 NT$1   234", "總計 1,   234", "總計 1 .234",   # 金額被拆開
+    "總計 12.34", "總計 1,23",           # 讀壞的數字
+    "總計 -390", "總計 0", "總計 39O",
+    "折扣合計 50", "商品數小計=12", "合計數量 5", "累計金額 9,999",
+    "合計 1,000\n營業稅 50",             # 未稅金額
+    "實付金額 109\n本次抵扣金額 NT$ 1,2",
+])
+def test_doubtful_amount_is_left_blank(text):
+    assert field("推算總金額", text) == MISSING
+
+
+def test_image_without_text_gives_a_falsy_result():
+    blank = np.full((200, 200, 3), 255, dtype=np.uint8)
+    assert not OCRService.ocr_process(blank)
+
+
+@pytest.mark.parametrize("name, category", [
+    ("鮮奶", "FOOD"), ("鮮 奶", "FOOD"), ("牛奶", "FOOD"), ("御飯糰", "FOOD"), ("茶葉蛋", "FOOD"),
+    ("無糖綠茶", "FOOD"), ("雞胸肉", "FOOD"), ("拿鐵", "FOOD"), ("牛奶糖", "FOOD"),
+    ("洗衣精", "HOUSEHOLD_GOODS"), ("洗衣精補充包", "HOUSEHOLD_GOODS"), ("衛生紙", "HOUSEHOLD_GOODS"),
+    ("咖啡濾紙", "HOUSEHOLD_GOODS"), ("餐巾紙", "HOUSEHOLD_GOODS"), ("紙尿褲", "HOUSEHOLD_GOODS"),
+    ("蜂蜜香皂", "HOUSEHOLD_GOODS"), ("保險套", "HOUSEHOLD_GOODS"), ("酒精", "HOUSEHOLD_GOODS"),
+    ("發熱衣", "CLOTHING"), ("運動鞋", "CLOTHING"), ("感冒藥", "MEDICAL"), ("醫療口罩", "MEDICAL"),
+    ("95無鉛汽油", "TRANSPORT"), ("停車費", "TRANSPORT"), ("高鐵車票", "TRANSPORT"),
+    ("電影票", "ENTERTAINMENT"), ("電費", "HOUSING"), ("旅遊保險", "FINANCE"),
+    ("神秘商品", "OTHER"), ("", "OTHER"),
+])
+def test_item_category(name, category):
+    assert AIParserService.classify_detail({"品項明細": name})["分類"] == category
+
+
+def test_receipt_category_follows_most_items():
+    assert field("分類", "衛生紙 199\n蘋果 90\n鮮奶 92") == "FOOD"
+    assert field("分類", "幸福銀行\n金額 390") == "OTHER"

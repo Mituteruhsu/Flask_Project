@@ -1,7 +1,6 @@
 # ocr_service.py
 import os
 import re
-from flask import jsonify
 from rapidocr import RapidOCR
 
 class OCRService:
@@ -38,7 +37,7 @@ class OCRService:
     
     @staticmethod  # 👈 定義它是純工具函式
     def ocr_process(processed_image):
-        """ 使用 RapidOCR 進行文字辨識 """
+        """ 使用 RapidOCR 進行文字辨識，沒有讀到文字時回傳 None """
         print("ocr_process() - 正在進行文字辨識...")
         # 使用單例模式取得 RapidOCR 引擎，避免每次辨識都重新初始化
         ocr_engine = OCRService.get_engine()
@@ -47,7 +46,7 @@ class OCRService:
             print(f"✅ AI-OCR 辨識結果:\n {ocr_result.to_markdown()}")
             return ocr_result.to_markdown()
         else:
-            return jsonify({"error": "圖片損壞"})
+            return None    # 沒有文字；由 InvoiceService 回覆「無法辨識圖片」
 
     # @classmethod
     # def advanced_invoice_corrector(cls, ocr_results):
