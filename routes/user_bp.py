@@ -42,16 +42,20 @@ def user_edit_invoice(invoice_id):
     membership: FamilyMember = g.membership    
     # 使用 invoice_service 獲取發票
     invoice = invoice_service.get_by_id(invoice_id)
-    if not invoice:
-        abort(404)        
+    if not invoice or invoice.is_deleted:  # 垃圾桶內的發票要先復原才能編輯
+        abort(404)
     if not membership.can_edit_record(invoice):
         abort(403)
     form = InvoiceForm(obj=invoice)
     if form.validate_on_submit():
-        # 將更新行為交給服務層，避免路由直接調用 db.session.commit()
-        invoice_service.update_invoice_from_form(invoice_id, form)
-        flash("發票資料已更新", "success")
-        return redirect(url_for("user.user_index"))        
+        if invoice_service.find_duplicate(invoice.user_id, form.invoice_num.data,
+                                          form.invoice_date.data, exclude_id=invoice.id):
+            form.invoice_num.errors = ["已經有另一張號碼與日期相同的發票"]
+        else:
+            # 將更新行為交給服務層，避免路由直接調用 db.session.commit()
+            invoice_service.update_invoice_from_form(invoice_id, form)
+            flash("發票資料已更新", "success")
+            return redirect(url_for("user.user_index"))
     return render_template("dashboard/invoice_form.html", form=form, invoice=invoice)
 
 # ---------- User：Invoice Delete（軟刪除）----------

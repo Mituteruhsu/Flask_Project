@@ -1,6 +1,5 @@
 # routes/invoice_bp.py
 import os
-import sqlite3
 from datetime import date
 from flask_login import current_user, login_required
 from flask import Blueprint, Response, abort, jsonify, render_template, request
@@ -9,6 +8,7 @@ from core.database import db
 from database.models.invoice import InvoiceRecord
 from database.models.family.family_member import FamilyRole
 from database.services.CRUD.services import invoice_service
+from forms.invoice_forms import normalize_invoice_num
 from services.export_service import EXPORT_TABLES, to_csv
 from services.invoice_fields import to_iso_date, to_number
 from services.invoice_service import InvoiceService
@@ -20,7 +20,6 @@ invoice_bp = Blueprint("invoice", __name__, url_prefix="/invoice")
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
 UPLOAD_FOLDER = os.path.join(PROJECT_DIR, 'uploads')
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)  # 確保資料夾存在
-DB_PATH = os.path.join(PROJECT_DIR, 'invoices.db')
 
 # 路由 1：負責「圖片上傳與辨識」，不負責存入資料庫
 @invoice_bp.route('/', methods=['GET', 'POST'])
@@ -75,13 +74,12 @@ def save_invoice():
         if membership and membership.family_role == FamilyRole.VIEWER:
             return jsonify({"success": False, "message": "唯讀家人不能新增發票"}), 403
 
-        invoice_num = str(data.get("發票號碼") or "").strip().upper().replace("-", "")
+        invoice_num = normalize_invoice_num(data.get("發票號碼"))
         invoice_date = to_iso_date(data.get("開立日期"))
         total_amount = to_number(data.get("推算總金額"))
         if not invoice_num or invoice_date is None or total_amount is None:
             return jsonify({"success": False, "message": "請填寫發票號碼、日期和總金額"}), 400
-        if invoice_service.filter_by(user_id=current_user.id, invoice_num=invoice_num,
-                                     invoice_date=invoice_date, is_deleted=False):
+        if invoice_service.find_duplicate(current_user.id, invoice_num, invoice_date):
             return jsonify({"success": False, "message": "這張發票已經存過了"}), 409
 
         # 改用 SQLAlchemy ORM 語法將資料寫入
@@ -140,25 +138,4 @@ def export_csv(table_name):
         headers={"Content-Disposition": f"attachment; filename={table_name}_{date.today():%Y%m%d}.csv"},
     )
 
-# 新增一個 API，讓前端隨時可以查閱歷史發票紀錄
-@invoice_bp.route('/history', methods=['GET'])
-def get_history():
-    """ 讀取資料庫，並依時間由新到舊回傳前 50 筆發票紀錄 """
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row  # 讓讀出來的資料可以用欄位名稱選取
-    cursor = conn.cursor()
-    cursor.execute('SELECT * FROM invoice_records ORDER BY created_at DESC LIMIT 50')
-    rows = cursor.fetchall()
-    conn.close()
-
-    history_list = []
-    for row in rows:
-        history_list.append({
-            "序號": row["id"],
-            "發票號碼": row["invoice_num"],
-            "總金額": row["total_amount"],
-            "辨識管道": row["method"],
-            "記錄時間": row["created_at"]
-        })
-    return jsonify(history_list)
 # ===== ↑↑↑↑↑ 前端路由 與 API 串接 ↑↑↑↑↑ =====

@@ -2,6 +2,7 @@ import os
 from flask import Flask
 from flask_wtf import CSRFProtect
 from core.login import init_login_manager
+from core.secret_key import load_secret_key
 
 from database.init_db import DBService
 from routes.index_bp import index_bp
@@ -19,15 +20,14 @@ from routes.invoice_bp import invoice_bp
 # ===========================
 app = Flask(__name__)
 
-# 隨機產生一個 SECRET_KEY，確保 CSRF 保護的安全性
-app.config['SECRET_KEY'] = os.urandom(24)
+PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
+# SECRET_KEY 用於登入狀態與 CSRF 保護，必須固定，否則每次重新啟動都會把所有人登出
+app.config['SECRET_KEY'] = load_secret_key(os.path.join(PROJECT_DIR, '.secret_key'))
 csrf = CSRFProtect(app)
-# print(f"Flask App 啟動中，使用的 SECRET_KEY 為: {app.config['SECRET_KEY']}")
 
 # 設定 Jsonify 不要自動排序 key，保持原本的順序
 app.json.sort_keys = False
 # 使用項目目錄下的 uploads 資料夾（解決 Windows /tmp 路徑問題）
-PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
 UPLOAD_FOLDER = os.path.join(PROJECT_DIR, 'uploads')
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)  # 確保資料夾存在
 DB_PATH = os.path.join(PROJECT_DIR, 'invoices.db')
