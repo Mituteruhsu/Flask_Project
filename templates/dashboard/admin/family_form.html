@@ -11,6 +11,7 @@
 <form method="POST" class="col-md-6">
     {{ form.hidden_tag() }}
     {{ simple_field(form.name) }}
+    {% if form.owner_identifier %}{{ simple_field(form.owner_identifier) }}{% endif %}
     {{ simple_field(form.plan_id) }}
     <button type="submit" class="btn btn-dark">儲存</button>
 </form>

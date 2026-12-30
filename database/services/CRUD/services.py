@@ -20,6 +20,13 @@ class UserService(BaseService):
     def get_by_email(self, email):        
         return db.session.scalar(db.select(User).filter_by(email=email))
 
+    def get_by_identifier(self, identifier):
+        """ 用帳號或 Email 尋找使用者，已刪除的不算 """
+        identifier = (identifier or "").strip()
+        stmt = db.select(User).where(
+            (User.username == identifier) | (User.email == identifier), User.is_deleted.is_(False))
+        return db.session.scalars(stmt).first()
+
     # 使用 BaseService 的 get_all 方法，傳入自訂的 stmt 這裡 "依照 id 升冪排序"
     def get_all_users(self):
         stmt = db.select(User).order_by(User.id.asc())
@@ -45,6 +52,15 @@ class FamilyMemberService(BaseService):
     def __init__(self):
         super().__init__(FamilyMember)
 
+    def has_family(self, user_id: int) -> bool:
+        """ 使用者是否已屬於任何家庭；停用中的成員也算，避免重新啟用後同時屬於兩個家庭 """
+        return bool(self.filter_by(user_id=user_id))
+
+    def is_last_active_parent(self, member: FamilyMember) -> bool:
+        """ 是否為家庭中最後一位啟用中的家長 """
+        parents = self.filter_by(family_id=member.family_id, family_role=FamilyRole.PARENT, is_active=True)
+        return [parent.id for parent in parents] == [member.id]
+
 # FamilyRole 專用 Service
 class FamilyRoleService(BaseService):
     def __init__(self):
@@ -54,6 +70,11 @@ class FamilyRoleService(BaseService):
 class FamilyService(BaseService):
     def __init__(self):
         super().__init__(Family)
+
+    def create_with_owner(self, name: str, owner: User, plan_id: int = None) -> Family:
+        """ 建立家庭，並讓擁有者成為第一位家長 """
+        parent = FamilyMember(user_id=owner.id, nickname=owner.username[:50], family_role=FamilyRole.PARENT)
+        return self.create(name=name, owner_user_id=owner.id, plan_id=plan_id, members=[parent])
 
 # 發票專用服務層，繼承 BaseService 並擴充業務方法
 class InvoiceService(BaseService):

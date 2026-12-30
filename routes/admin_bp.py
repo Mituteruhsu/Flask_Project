@@ -8,12 +8,12 @@ from database.models.user import User
 from database.models.RBAC.role import Role
 from database.models.family.family import Family
 from database.models.subscription.plan import Plan
-from database.services.CRUD.services import user_service, family_service
+from database.services.CRUD.services import user_service, family_service, family_member_service
 from core.database import db
 from sqlalchemy import inspect, text
 
 from forms.user_forms import UserForm
-from forms.family_forms import FamilyForm
+from forms.family_forms import FamilyForm, CreateFamilyForm
 
 admin_bp = Blueprint("admin", __name__, url_prefix="/admin")
 
@@ -140,17 +140,21 @@ def admin_families():
 @admin_bp.route("/families/create", methods=["GET", "POST"])
 @admin_required
 def admin_create_family():
-    form = FamilyForm()
+    form = CreateFamilyForm()
     form.plan_id.choices = [(0, "未設定")] + [(p.id, p.name) for p in Plan.query.all()]
 
     if form.validate_on_submit():
-        family_service.create(
-            name=form.name.data,
-            owner_user_id=current_user.id,
-            plan_id=form.plan_id.data or None,
-        )
-        flash(f"已建立家庭「{form.name.data}」", "success")
-        return redirect(url_for("admin.admin_families"))
+        identifier = form.owner_identifier.data
+        owner = user_service.get_by_identifier(identifier) if identifier else current_user
+        # 每位使用者只能屬於一個家庭
+        if not owner:
+            form.owner_identifier.errors = ["找不到這位使用者"]
+        elif family_member_service.has_family(owner.id):
+            form.owner_identifier.errors = [f"「{owner.username}」已屬於其他家庭，請改填其他使用者"]
+        else:
+            family_service.create_with_owner(form.name.data, owner, form.plan_id.data or None)
+            flash(f"已建立家庭「{form.name.data}」，家長為「{owner.username}」", "success")
+            return redirect(url_for("admin.admin_families"))
 
     return render_template("dashboard/admin/family_form.html", form=form, mode="create")
 
