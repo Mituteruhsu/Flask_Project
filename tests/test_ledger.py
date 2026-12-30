@@ -328,3 +328,7 @@ def test_deleted_invoice_must_be_restored_before_editing():
     record = invoice_id(mom)
     mom.post(f"/user/invoices/{record}/delete")
     assert edit_invoice(mom, record, total_amount="1").status_code == 404
+
+
+def test_old_history_endpoint_is_gone():
+    assert app.test_client().get("/invoice/history").status_code == 404

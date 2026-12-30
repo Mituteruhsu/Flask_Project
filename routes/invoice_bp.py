@@ -1,6 +1,5 @@
 # routes/invoice_bp.py
 import os
-import sqlite3
 from datetime import date
 from flask_login import current_user, login_required
 from flask import Blueprint, Response, abort, jsonify, render_template, request
@@ -21,7 +20,6 @@ invoice_bp = Blueprint("invoice", __name__, url_prefix="/invoice")
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
 UPLOAD_FOLDER = os.path.join(PROJECT_DIR, 'uploads')
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)  # 確保資料夾存在
-DB_PATH = os.path.join(PROJECT_DIR, 'invoices.db')
 
 # 路由 1：負責「圖片上傳與辨識」，不負責存入資料庫
 @invoice_bp.route('/', methods=['GET', 'POST'])
@@ -140,25 +138,4 @@ def export_csv(table_name):
         headers={"Content-Disposition": f"attachment; filename={table_name}_{date.today():%Y%m%d}.csv"},
     )
 
-# 新增一個 API，讓前端隨時可以查閱歷史發票紀錄
-@invoice_bp.route('/history', methods=['GET'])
-def get_history():
-    """ 讀取資料庫，並依時間由新到舊回傳前 50 筆發票紀錄 """
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row  # 讓讀出來的資料可以用欄位名稱選取
-    cursor = conn.cursor()
-    cursor.execute('SELECT * FROM invoice_records ORDER BY created_at DESC LIMIT 50')
-    rows = cursor.fetchall()
-    conn.close()
-
-    history_list = []
-    for row in rows:
-        history_list.append({
-            "序號": row["id"],
-            "發票號碼": row["invoice_num"],
-            "總金額": row["total_amount"],
-            "辨識管道": row["method"],
-            "記錄時間": row["created_at"]
-        })
-    return jsonify(history_list)
 # ===== ↑↑↑↑↑ 前端路由 與 API 串接 ↑↑↑↑↑ =====
