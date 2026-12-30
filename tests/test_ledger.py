@@ -7,6 +7,10 @@ from pathlib import Path
 
 import pytest
 
+# test_export 會先指定測試用的資料庫再載入 app，必須第一個匯入
+from test_export import add_user, app, clean_database, export, save  # noqa: F401
+from core.secret_key import load_secret_key
+
 PROJECT = Path(__file__).resolve().parent.parent
 
 
@@ -96,3 +100,27 @@ def test_failed_upgrade_is_rolled_back_completely(tmp_path):
     assert result.returncode != 0 and "資料庫無法安全升級" in result.stderr
     assert query(database, "SELECT name, sql FROM sqlite_master") == before
     assert query(database, "SELECT * FROM users") == [(7, "mom", "mom@example.com", "hash")]
+
+
+# ==================== 登入狀態 ====================
+def test_login_survives_a_restart(tmp_path):
+    login = ("import run\nc = run.app.test_client()\nrun.app.config['WTF_CSRF_ENABLED'] = False\n"
+             "c.post('/auth/login', data={'identifier': 'admin', 'password': 'admin123'})\n"
+             "print('COOKIE', c.get_cookie('session').value)")
+    cookie = start_app(tmp_path / "app.db", login).stdout.split("COOKIE ")[1].strip()
+    after = ("import run\nc = run.app.test_client()\n"
+             f"c.set_cookie('session', {cookie!r})\nprint('STATUS', c.get('/admin/').status_code)")
+    assert "STATUS 200" in start_app(tmp_path / "app.db", after).stdout
+
+
+def test_secret_key_source(tmp_path, monkeypatch):
+    path = str(tmp_path / ".secret_key")
+    monkeypatch.delenv("SECRET_KEY", raising=False)
+    generated = load_secret_key(path)
+    assert len(generated) >= 32 and load_secret_key(path) == generated
+    monkeypatch.setenv("SECRET_KEY", "from-environment")
+    assert load_secret_key(path) == "from-environment"
+
+
+def test_secret_key_file_is_ignored_by_git():
+    assert subprocess.run(["git", "check-ignore", "-q", ".secret_key"], cwd=PROJECT).returncode == 0
