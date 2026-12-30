@@ -162,6 +162,18 @@ def test_pages_open_after_login():
     assert amy.get("/dashboard/").location == "/invoice/upload"
 
 
+@pytest.mark.parametrize("sample, total, first", [
+    ("sample_family.webp", "780", {"品項": "青花菜", "數量": 1, "小計": 45, "分類": "飲食"}),
+    ("sample_office.webp", "398", {"品項": "美式咖啡", "數量": 2, "小計": 110, "分類": "飲食"})])
+def test_landing_page_samples_are_recognized(sample, total, first):
+    path = Path(app.static_folder) / "images" / sample
+    response = app.test_client().post("/demo/scan", data={"file": (io.BytesIO(path.read_bytes()), sample)})
+    data = response.get_json()
+    assert (response.status_code, data["推算總金額"], data["開立日期"]) == (200, total, "2026-01-06")
+    assert data["品項列表"][0] == first
+    assert sum(item["小計"] for item in data["品項列表"]) == int(total)
+
+
 def test_unreadable_image_gets_a_clear_error():
     amy = add_user("amy")
     response = amy.post("/invoice/scan", data={"file": (io.BytesIO(b"not an image"), "a.jpg")})

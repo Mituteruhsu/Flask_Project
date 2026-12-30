@@ -39,14 +39,19 @@ def _invoice_date(invoice):
     return (iso, iso[:7]) if iso else (invoice.invoice_date, None)
 
 
-def _invoice_items(invoice):
-    """回傳 [(品名, 數量, 單價, 小計)]"""
+def parse_items(after77):
+    """從 QR 的 77 碼後資料取得 [(品名, 數量, 單價, 小計)]"""
     items = []
-    for name, quantity, price in QRService.split_items(invoice.after77_data):
+    for name, quantity, price in QRService.split_items(after77):
         quantity, price = to_number(quantity), to_number(price)
         known = quantity is not None and price is not None
         items.append((name, quantity, price, round(quantity * price, 2) if known else None))
     return items
+
+
+def category_label(name):
+    """依品名判斷中文分類"""
+    return CATEGORY_LABELS[AIParserService.classify_detail({"品項明細": name})["分類"]]
 
 
 def invoice_table(invoices):
@@ -54,7 +59,7 @@ def invoice_table(invoices):
     rows = []
     for invoice in invoices:
         day, month = _invoice_date(invoice)
-        items = _invoice_items(invoice)
+        items = parse_items(invoice.after77_data)
         rows.append([
             invoice.id, invoice.invoice_num, day, month,
             to_number(invoice.total_amount),
@@ -75,12 +80,11 @@ def item_table(invoices):
     rows = []
     for invoice in invoices:
         day, month = _invoice_date(invoice)
-        for name, quantity, price, subtotal in _invoice_items(invoice):
-            category = AIParserService.classify_detail({"品項明細": name})["分類"]
+        for name, quantity, price, subtotal in parse_items(invoice.after77_data):
             rows.append([
                 invoice.id, invoice.invoice_num, day, month,
                 name, quantity, price, subtotal,
-                CATEGORY_LABELS[category],
+                category_label(name),
                 invoice.seller_invoice_num, invoice.owner.username,
             ])
     return ExportTable(

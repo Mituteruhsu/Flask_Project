@@ -4,267 +4,207 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AI 智能發票收據記帳 - 1秒即時影像辨識</title>
-    <!-- 載入專案既存基本樣式與擴充樣式 -->
-    
+    <title>AI 發票收據記帳</title>
+    <meta name="description" content="拍下電子發票，自動讀出日期、金額和品項並分類，再匯出成 CSV 分析。">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chiron+GoRound+TC:wght@400;700;900&display=swap">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/index_style.css') }}">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
-<body class="landing-page">
+<body>
 
-    <!-- 頂部導航列 (Navbar) -->
-    <nav class="navbar">
-        <div class="nav-container">
-            <a href="#" class="navbar-brand"><i class="fa-solid fa-wand-magic-sparkles"></i>AI 發票收據記帳</a>
+    <!-- 首屏 -->
+    <header class="hero">
+        <nav class="wrap nav">
+            <a href="#" class="brand">
+                <svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#fff" d="M6 2h20v28l-4-3-3 3-3-3-3 3-3-3-4 3z"/><path stroke="#12383a" stroke-width="2.5" stroke-linecap="round" d="M11 9h10M11 14h10"/><path stroke="#ff7a66" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none" d="m11 20 3 3 6-6"/></svg>
+                AI 發票收據記帳
+            </a>
             <div class="nav-links">
-                <a href="#features">產品優勢</a>
-                <a href="#demo-section">互動體驗</a>
-                <a href="{{ url_for('auth.login') }}" class="btn-outline-light">登入/註冊</a>
+                <a href="#how">怎麼用</a>
+                <a href="#analysis">看分析</a>
+                <a href="{{ url_for('auth.login') }}" class="button small">登入</a>
             </div>
-        </div>
-    </nav>
+        </nav>
 
-    <!-- 1. 首屏：直擊痛點的價值主張 (Hero Section) -->
-    <header class="hero-section">
-        <div class="container hero-container">
-            <div class="hero-content">
-                <span class="badge-tag">AI 影像多張並行辨識技術</span>
-                <h1 class="hero-title">發票不用一張張對焦！<br><span class="highlight-text">手機一照，AI 幫全家自動記好帳。</span></h1>
-                <p class="hero-subtitle">
-                    專為忙碌上班族與家庭設計。堆積如山的收據，現在只需 1 秒即時影像辨識，自動分類明細、追蹤預算，記帳再也不卡關。
-                </p>
-                <div class="hero-cta-group">
-                    <button onclick="scrollToDemo()" class="btn-neon"><i class="fa-solid fa-play"></i> 立即丟 3 張發票進去試玩 AI 辨識</button>
-                    <a href="{{ url_for('auth.login') }}" class="btn-trans"><i class="fa-solid fa-link"></i> 綁定 Line/載具 快速開始</a>
+        <div class="wrap hero-grid">
+            <div class="hero-text">
+                <h1>拍一張發票，<br>帳就記好了</h1>
+                <p>自動讀出日期、金額和每個品項，順手幫你分好類。買菜、加油、喝咖啡，錢花到哪裡一看就懂。</p>
+                <div class="actions">
+                    <a href="#demo" class="button coral">馬上試一張</a>
+                    <a href="{{ url_for('auth.login') }}" class="button ghost">登入記帳</a>
                 </div>
+                <small>試玩不用登入，每次造訪可以試 3 張。</small>
             </div>
 
-            <!-- 右側手機 Mockup 與 AI 綠色動態掃描框 -->
-            <div class="hero-visual">
-                <div class="phone-mockup">
-                    <div class="phone-screen">
-                        <img src="{{ url_for('static', filename='images/receipts_scattered.jpg') }}" alt="桌上散落發票" class="receipt-img" id="heroReceiptImg">
-                        <div class="scan-overlay">
-                            <div class="scan-line"></div>
-                            <div class="bounding-box box-1"><span class="box-tag">$1,250</span></div>
-                            <div class="bounding-box box-2"><span class="box-tag">$850</span></div>
-                            <div class="bounding-box box-3"><span class="box-tag">$1,150</span></div>
-                        </div>
-                    </div>
-                </div>
-            </div>
+            <svg class="scene" viewBox="0 0 600 560" role="img" aria-label="一張超市發票經過手機掃描，變成飲食與生活用品兩種分類金額">
+                <circle cx="330" cy="250" r="225" fill="#ffe14d"/>
+                <path fill="#5cc9b3" d="M-1400 500Q300 424 2000 500v70H-1400z"/>
+
+                <!-- 發票 -->
+                <g class="receipt">
+                    <g transform="translate(-32) rotate(-7 220 260)">
+                        <path fill="#e8c22e" d="M112 52h236v424l-19-15-20 15-20-15-19 15-20-15-20 15-19-15-20 15-20-15-19 15-20-15-20 15z"/>
+                        <path fill="#fff" d="M98 38h236v424l-19-15-20 15-20-15-19 15-20-15-20 15-19-15-20 15-20-15-19 15-20-15-20 15z"/>
+                        <g fill="#12383a" text-anchor="middle">
+                            <text x="216" y="78" font-size="19" font-weight="700">電子發票證明聯</text>
+                            <text x="216" y="112" font-size="27" font-weight="900">AB-12345678</text>
+                        </g>
+                        <g fill="#12383a">
+                            <g id="qrLeft">
+                                <path d="M122 134h84v84h-84z"/>
+                                <path fill="#fff" d="M128 140h18v18h-18zM182 140h18v18h-18zM128 194h18v18h-18zM154 140h8v12h12v8h-20zM166 168h14v8h8v-8h12v14h-10v10h-14v-8h-10zM128 168h12v8h14v10h-12v-4h-14zM156 196h10v-6h10v22h-8v-8h-12zM184 198h16v14h-8v-6h-8z"/>
+                                <path d="M133 145h8v8h-8zM187 145h8v8h-8zM133 199h8v8h-8z"/>
+                            </g>
+                            <use href="#qrLeft" x="104"/>
+                        </g>
+                        <path stroke="#b9cfcb" stroke-width="3" stroke-dasharray="8 7" d="M120 240h192"/>
+                        <g fill="#12383a" font-size="18">
+                            <text x="120" y="272">青花菜</text><text x="120" y="302">綜合水果盒</text><text x="120" y="332">牛肉片</text><text x="120" y="362">抽取式衛生紙</text><text x="120" y="392">地板清潔劑</text>
+                            <g text-anchor="end"><text x="312" y="272">45</text><text x="312" y="302">129</text><text x="312" y="332">318</text><text x="312" y="362">199</text><text x="312" y="392">89</text></g>
+                        </g>
+                        <text x="312" y="430" font-size="25" font-weight="900" text-anchor="end" fill="#12383a">總計 780</text>
+                    </g>
+                </g>
+
+                <!-- 手機 -->
+                <g class="phone">
+                    <g transform="rotate(6 440 300)">
+                        <rect x="354" y="124" width="206" height="372" rx="30" fill="#0c2a2c"/>
+                        <rect x="344" y="116" width="206" height="372" rx="30" fill="#12383a"/>
+                        <rect x="354" y="126" width="186" height="352" rx="22" fill="#f4fffc"/>
+                        <rect x="422" y="134" width="50" height="9" rx="4.500" fill="#12383a"/>
+                        <g fill="#12383a">
+                            <text x="372" y="182" font-size="17">這次花了</text>
+                            <text x="372" y="226" font-size="42" font-weight="900">$780</text>
+                        </g>
+                        <rect x="370" y="248" width="154" height="90" rx="16" fill="#ff7a66"/>
+                        <rect x="370" y="350" width="154" height="74" rx="16" fill="#7fd0f5"/>
+                        <g fill="#12383a">
+                            <text x="386" y="278" font-size="17" font-weight="700">飲食</text><text x="386" y="318" font-size="31" font-weight="900">$492</text>
+                            <text x="386" y="376" font-size="17" font-weight="700">生活用品</text><text x="386" y="409" font-size="28" font-weight="900">$288</text>
+                        </g>
+                        <rect x="370" y="438" width="154" height="26" rx="13" fill="#12383a"/>
+                        <path d="m438 451 7 7 13-14" fill="none" stroke="#ffe14d" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+                    </g>
+                </g>
+
+                <!-- 青花菜、橘子、衛生紙 -->
+                <g>
+                    <path fill="#8ccf4d" d="M44 470c4 22 8 38 4 54h34c-4-18 2-34 10-52z"/>
+                    <g fill="#2f9e5b"><circle cx="42" cy="452" r="27"/><circle cx="94" cy="452" r="28"/><circle cx="68" cy="430" r="33"/></g>
+                    <g fill="#53bd73"><circle cx="36" cy="444" r="13"/><circle cx="60" cy="420" r="17"/><circle cx="88" cy="442" r="12"/></g>
+                    <circle cx="150" cy="498" r="33" fill="#ff9f2e"/><path fill="#f0821a" d="M150 531a33 33 0 0 0 31-45c-4 22-20 36-46 41a33 33 0 0 0 15 4z"/><circle cx="139" cy="485" r="7" fill="#ffc67a"/><path fill="#2f9e5b" d="M150 467c2-14 14-20 28-18-2 14-14 20-28 18z"/>
+                    <path fill="#dff1f8" d="M232 462h84v62c0 16-84 16-84 0z"/><path fill="#c3e0ec" d="M290 474c12-1 26-4 26-12v62c0 6-12 10-26 11z"/><ellipse cx="274" cy="462" rx="42" ry="14" fill="#fff"/><ellipse cx="274" cy="462" rx="14" ry="5" fill="#c79a6b"/>
+                </g>
+            </svg>
         </div>
     </header>
 
-    <!-- 2. 情境共鳴：你是不是也這樣？ (Problem & Solution) -->
-    <section class="problem-solution-section" id="scenarios">
-        <div class="container">
-            <h2 class="section-title text-center">你是不是也常卡在這些記帳難題？</h2>
-            <p class="section-subtitle text-center">生活已經夠忙碌，不該再把時間花在繁瑣的文字輸入上</p>
-            
-            <div class="cards-grid">
-                <!-- 上班族卡片 -->
-                <div class="scenario-card">
-                    <div class="card-header-icon"><i class="fa-solid fa-briefcase"></i> 忙碌上班族 / 差旅報帳</div>
-                    <div class="problem-box">
-                        <h4><i class="fa-solid fa-circle-xmark color-danger"></i> 傳統痛點</h4>
-                        <p>出差加薪、請款、買辦公用品，皮夾塞滿各種感熱紙、計程車收據，每到月底報帳就頭大。</p>
-                    </div>
-                    <div class="solution-box">
-                        <h4><i class="fa-solid fa-circle-check color-success"></i> AI 發票收據記帳 解法</h4>
-                        <p>AI 支援繁體中文與手寫收據辨識，鏡頭一掃自動抓取日期與金額，一鍵打包產出費用報表。</p>
-                    </div>
-                </div>
+    <main>
+        <!-- 試玩 -->
+        <section class="demo" id="demo">
+            <div class="wrap">
+                <h2>選一張來試試</h2>
+                <p class="lead">先用範例發票看看效果，或直接放上自己的照片。</p>
 
-                <!-- 家庭主婦/主夫卡片 -->
-                <div class="scenario-card">
-                    <div class="card-header-icon"><i class="fa-solid fa-house-chimney-user"></i> 家庭主婦/主夫/大採購</div>
-                    <div class="problem-box">
-                        <h4><i class="fa-solid fa-circle-xmark color-danger"></i> 傳統痛點</h4>
-                        <p>去完好市多、全聯、菜市場，發票收據一大疊，想記帳卻看到密密麻麻的明細就放棄。</p>
-                    </div>
-                    <div class="solution-box">
-                        <h4><i class="fa-solid fa-circle-check color-success"></i> AI 發票收據記帳 解法</h4>
-                        <p>手掌揮過，多張發票同時讀取，連「買了幾顆蘋果、幾瓶牛奶」都自動幫你分類到「食品伙食費」。
-                    </div>
-                </div>
-            </div>
-        </div>
-    </section>
-
-    <!-- 3. 核心功能體驗區：無門檻互動 Demo (The Sandbox Demo) -->
-    <section class="demo-section" id="demo-section">
-        <div class="container">
-            <div class="demo-badge text-center">🌟 免註冊即時體驗</div>
-            <h2 class="section-title text-center">親自體驗 AI 影像辨識的黑科技</h2>
-            <p class="section-subtitle text-center">選擇預設關卡，或「直接拖放你的發票照片」進行真實 AI 辨識</p>
-
-            <!-- 步驟一：關卡與上傳模式切換 -->
-            <div class="demo-tabs">
-                <button class="tab-btn active" data-target="upload"><i class="fa-solid fa-cloud-arrow-up"></i> 試玩：上傳自己的發票</button>
-                <button class="tab-btn" data-target="office"><i class="fa-solid fa-file-invoice-dollar"></i> 預設：上班族報帳</button>
-                <button class="tab-btn" data-target="family"><i class="fa-solid fa-cart-shopping"></i> 預設：賣場大採購</button>
-            </div>
-
-            <!-- Demo 展示階段 -->
-            <div class="demo-stage">
-                <!-- 左側：圖片 / 上傳 -->
-                <div class="demo-viewport">
-                    <!-- 圖片預覽 -->
-                    <div class="demo-image-wrapper" id="imageWrapper">
-                        <img id="demoImage" src="{{ url_for('static', filename='images/demo_image02.jpg') }}" alt="Demo 發票" class="demo-img">
-                        <div class="demo-laser-line" id="laserLine" style="display:none;"></div>
-                    </div>
-                    <!-- 上傳區 -->
-                    <div class="dropzone-box" id="dropzoneBox" style="display:none;">
-                        <input type="file" id="invoiceFileInput" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" hidden>
-                        <div class="dropzone-content">
-                            <i class="fa-solid fa-cloud-arrow-up dropzone-icon"></i>
-                            <p>點擊選擇或將發票 / 收據拖放到這裡</p>
-                            <span class="dropzone-hint">支援 JPG、PNG、WEBP，最大 10MB</span>
-                            <button type="button" id="selectFileBtn" class="btn-neon-sm">選擇圖片</button>
+                <div class="demo-grid">
+                    <div>
+                        <div class="picks">
+                            <button type="button" class="pick" data-sample="{{ url_for('static', filename='images/sample_family.webp') }}">
+                                <img src="{{ url_for('static', filename='images/sample_family.webp') }}" alt="" loading="lazy">
+                                超市採買
+                            </button>
+                            <button type="button" class="pick" data-sample="{{ url_for('static', filename='images/sample_office.webp') }}">
+                                <img src="{{ url_for('static', filename='images/sample_office.webp') }}" alt="" loading="lazy">
+                                上班日小花費
+                            </button>
                         </div>
+                        <label class="dropzone" id="dropzone">
+                            <input type="file" id="invoiceFileInput" accept="image/jpeg,image/png,image/webp">
+                            <img id="demoImage" alt="你選擇的發票" hidden>
+                            <span id="dropzoneText"><strong>放上自己的發票</strong>點一下選照片，或把照片拖進來<br>JPG、PNG、WEBP，10MB 以內</span>
+                            <i id="laserLine" class="laser" hidden></i>
+                        </label>
                     </div>
-                    <!-- 上傳後圖片重新選擇 -->
-                    <div class="upload-actions" id="uploadActions" style="display:none;">
-                        <button type="button" id="changeFileBtn" class="btn-outline-light">重新選擇圖片</button>
-                    </div>
-                </div>
-                <!-- 右側：辨識結果 -->
-                <div class="demo-result-panel">
-                    <!-- 狀態 -->
-                    <div class="status-indicator">
-                        <span class="pulse-dot"></span>
-                        <span id="statusText">AI 模組就緒，請選擇情境或上傳檔案</span>
-                    </div>
-                    <!-- 結果 -->
-                    <div class="result-card" id="resultCard">
-                        <div class="result-header">
-                            <h3 id="resultTitle">等待辨識</h3>
-                            <div class="total-amount">總金額：<span id="resultAmount">$0</span></div>
-                        </div>
-                        <div class="result-body">
-                            <!-- 發票基本資料 -->
-                            <div class="invoice-info">
-                                <div class="invoice-field">
-                                    <span>發票號碼</span>
-                                    <strong id="invoiceNumber">—</strong>
-                                </div>
 
-                                <div class="invoice-field">
-                                    <span>開立日期</span>
-                                    <strong id="invoiceDate">—</strong>
-                                </div>
-
-                                <div class="invoice-field">
-                                    <span>隨機碼</span>
-                                    <strong id="invoiceRandom">—</strong>
-                                </div>
-
-                                <div class="invoice-field">
-                                    <span>賣方統編</span>
-                                    <strong id="sellerId">—</strong>
-                                </div>
-
-                                <div class="invoice-field">
-                                    <span>買方統編</span>
-                                    <strong id="buyerId">—</strong>
-                                </div>
-                            </div>
-
-                            <!-- AI 分類 -->
-                            <h4><i class="fa-solid fa-robot"></i>AI 智慧語意分類結果</h4>
-                            <ul class="category-list" id="categoryList">
-                                <li class="empty-result">尚未取得分類結果</li>
-                            </ul>
-                            <!-- 品項 -->
-                            <h4><i class="fa-solid fa-list"></i>發票品項</h4>
-                            <div class="items-result" id="itemsResult">
-                                <div class="empty-result">尚未取得品項</div>
-                            </div>
-                            <!-- 辨識資訊 -->
-                            <div class="recognition-meta">
-                                <span>
-                                    文件類型：
-                                    <strong id="documentType">
-                                        —
-                                    </strong>
-                                </span>
-                                <span>
-                                    辨識方式：
-                                    <strong id="recognitionMethod">
-                                        —
-                                    </strong>
-                                </span>
-                                <span>
-                                    編碼：
-                                    <strong id="encodingType">
-                                        —
-                                    </strong>
-                                </span>
-                                <span>
-                                    Demo 剩餘：
-                                    <strong id="remainingScans">
-                                        3
-                                    </strong>
-                                </span>
-                            </div>
-
-                            <!-- 節省時間 -->
-                            <div class="time-saved-badge">
-                                <i class="fa-solid fa-stopwatch"></i>
-                                <span>省下手動輸入時間：</span>
-                                <strong id="timeSaved">等待辨識</strong>
-                            </div>
-                        </div>
-                    </div>
-                    <!-- 登入轉換 -->
-                    <div class="easter-egg-box" id="conversionBox">
-                        <p><i class="fa-solid fa-lightbulb"></i> 體驗滿意嗎？現在免費註冊，這筆辨識結果即可一鍵匯入你的個人帳本！</p>
-                        <a href="{{ url_for('auth.login') }}" class="btn-trans" style="display: inline-block; margin-top: 8px;">免費註冊保存帳本</a>
+                    <div class="result">
+                        <p id="statusText" class="status" role="status">選一張發票，結果會出現在這裡。</p>
+                        <dl>
+                            <div class="total"><dt>總金額</dt><dd id="resultAmount">$0</dd></div>
+                            <div><dt>發票號碼</dt><dd id="invoiceNumber">—</dd></div>
+                            <div><dt>日期</dt><dd id="invoiceDate">—</dd></div>
+                            <div><dt>賣方統編</dt><dd id="sellerId">—</dd></div>
+                            <div><dt>辨識方式</dt><dd id="recognitionMethod">—</dd></div>
+                        </dl>
+                        <h3>買了什麼</h3>
+                        <ul id="itemsResult"><li class="empty">還沒有品項</li></ul>
+                        <p class="remaining">還可以試 <strong id="remainingScans">3</strong> 張，試玩的發票不會存進帳本。</p>
                     </div>
                 </div>
             </div>
-        </div>
-    </section>
+        </section>
 
-    <!-- 4. 產品三大核心優勢 (Product Benefits) -->
-    <section class="benefits-section" id="features">
-        <div class="container">
-            <h2 class="section-title text-center">為什麼選擇 SmartLedger AI？</h2>
-            <div class="benefits-grid">
-                <div class="benefit-item">
-                    <div class="benefit-icon"><i class="fa-solid fa-layer-group"></i></div>
-                    <h3>1. 影像多張並行 (Multi-OCR)</h3>
-                    <p>不需要一張一張排好、拍完再拍下一張。全部散放在桌上，鏡頭一掃，AI 自動偵測每張發票的邊界與角度。</p>
-                </div>
-                <div class="benefit-item">
-                    <div class="benefit-icon"><i class="fa-solid fa-brain"></i></div>
-                    <h3>2. AI 智慧語意分類</h3>
-                    <p>傳統記帳只記錄總金額。我們的 AI 能看懂明細，例如看到「隨緣泡麵」自動歸類到「乾糧補給」，看到「舒潔」歸類到「日用品」。</p>
-                </div>
-                <div class="benefit-item">
-                    <div class="benefit-icon"><i class="fa-solid fa-people-roof"></i></div>
-                    <h3>3. 家庭共享與載具同步</h3>
-                    <p>支援財政部電子發票載具綁定，更提供「家庭共同帳本」，老公掃發票、老婆看報表，理財目標一起達成。</p>
-                </div>
+        <!-- 怎麼用 -->
+        <section class="how" id="how">
+            <div class="wrap">
+                <h2>三個動作，記完一筆</h2>
+                <ol class="steps">
+                    <li>
+                        <svg viewBox="0 0 120 120" aria-hidden="true"><rect x="32" y="12" width="60" height="98" rx="12" fill="#12383a"/><rect x="38" y="20" width="48" height="80" rx="6" fill="#fff"/><path fill="#8fe3d0" d="M47 32h30v52l-5-4-5 4-5-4-5 4-5-4-5 4z"/><path stroke="#ff7a66" stroke-width="5" stroke-linecap="round" d="M26 60h72"/></svg>
+                        <h3>拍照上傳</h3>
+                        <p>有 QR Code 的電子發票讀得最準，拍照時讓 QR Code 清楚入鏡。</p>
+                    </li>
+                    <li>
+                        <svg viewBox="0 0 120 120" aria-hidden="true"><rect x="20" y="18" width="76" height="88" rx="10" fill="#e0bd1c"/><rect x="14" y="12" width="76" height="88" rx="10" fill="#fff"/><path stroke="#12383a" stroke-width="5" stroke-linecap="round" d="M28 34h34M28 52h48M28 70h28"/><circle cx="84" cy="84" r="24" fill="#ff7a66"/><path d="m73 84 8 8 15-16" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                        <h3>核對儲存</h3>
+                        <p>看一眼日期和金額，不對就直接改。同一張發票不會重複記。</p>
+                    </li>
+                    <li>
+                        <svg viewBox="0 0 120 120" aria-hidden="true"><rect x="12" y="20" width="96" height="80" rx="10" fill="#fff"/><path fill="#12383a" d="M22 20h76a10 10 0 0 1 10 10v10H12V30a10 10 0 0 1 10-10z"/><rect x="26" y="66" width="16" height="24" rx="4" fill="#7fd0f5"/><rect x="52" y="50" width="16" height="40" rx="4" fill="#ff7a66"/><rect x="78" y="58" width="16" height="32" rx="4" fill="#3cb89d"/></svg>
+                        <h3>匯出分析</h3>
+                        <p>下載 CSV，用 Excel 打開，或匯入 Google Sheet 做圖表。</p>
+                    </li>
+                </ol>
             </div>
-        </div>
-    </section>
+        </section>
 
-    <!-- 5. 終極催化劑與結尾 CTA (Final Conversion) -->
-    <footer class="final-cta-section">
-        <div class="container text-center">
-            <h2 class="cta-title">別再把時間浪費在對帳單上了。<br>把麻煩事交給 AI，把時間留給家人。</h2>
-            <a href="{{ url_for('auth.login') }}" class="btn-neon-large"><i class="fa-solid fa-bolt"></i> 免費開始！智能無腦記帳</a>
-            <div class="security-claim">
-                <p>🔒 採用傳輸層安全加密與嚴格權限控管，符合個資規範，保障您的消費隱私。</p>
+        <!-- 分析 -->
+        <section class="analysis" id="analysis">
+            <div class="wrap analysis-grid">
+                <div>
+                    <h2>一張發票，<br>分得清每一樣</h2>
+                    <p>在超市一次買齊的菜和衛生紙，會各自歸到自己的分類，不會全部算成「超市」。</p>
+                    <p>家人記的發票可以放在同一本帳，下載時看得到是誰記的。</p>
+                </div>
+                <figure>
+                    <div class="bar"><span>飲食</span><i style="width:100%"></i><b>$492</b></div>
+                    <div class="bar home"><span>生活用品</span><i style="width:58.5%"></i><b>$288</b></div>
+                    <table>
+                        <thead><tr><th>品項</th><th>分類</th><th>小計</th></tr></thead>
+                        <tbody>
+                            <tr><td>青花菜</td><td>飲食</td><td>45</td></tr>
+                            <tr><td>綜合水果盒</td><td>飲食</td><td>129</td></tr>
+                            <tr><td>牛肉片</td><td>飲食</td><td>318</td></tr>
+                            <tr><td>抽取式衛生紙</td><td>生活用品</td><td>199</td></tr>
+                            <tr><td>地板清潔劑</td><td>生活用品</td><td>89</td></tr>
+                        </tbody>
+                    </table>
+                    <figcaption>範例資料，取自上面的「超市採買」發票。</figcaption>
+                </figure>
             </div>
-            <p class="copyright">&copy; 2026 SmartLedger AI Inc. All rights reserved.</p>
+        </section>
+    </main>
+
+    <footer class="closing">
+        <div class="wrap">
+            <h2><span>皮夾裡那疊發票，</span><span>今天就清掉</span></h2>
+            <a href="{{ url_for('auth.login') }}" class="button lemon">登入開始記帳</a>
+            <p>&copy; 2026 SmartLedger AI</p>
         </div>
     </footer>
 
-    <!-- 引入互動 JS -->
     <script src="{{ url_for('static', filename='js/landing.js') }}"></script>
 </body>
 </html>
