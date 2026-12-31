@@ -2,42 +2,52 @@
 {% block title %}垃圾桶{% endblock %}
 
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-3">
-    <h3>垃圾桶（已刪除的發票紀錄）</h3>
-    <a href="{{ url_for('user.user_index') }}" class="btn btn-outline-secondary btn-sm">返回 Dashboard</a>
+<div class="page-head">
+    <h1 class="page-title">垃圾桶</h1>
+    <a href="{{ url_for('user.user_invoices') }}" class="btn btn-outline-dark btn-sm">返回全部發票</a>
 </div>
 
-<table class="table table-hover align-middle">
-    <thead>
-        <tr>
-            <th>發票號碼</th>
-            <th>日期</th>
-            <th>總金額</th>
-            <th>刪除時間</th>
-            <th class="text-end">操作</th>
-        </tr>
-    </thead>
-    <tbody>
-        {% for invoice in invoices %}
-        <tr>
-            <td>{{ invoice.invoice_num }}</td>
-            <td>{{ invoice.invoice_date }}</td>
-            <td>{{ invoice.total_amount }}</td>
-            <td>{{ invoice.deleted_at }}</td>
-            <td class="text-end">
-                {% if membership.can_edit_record(invoice) %}
-                <form method="POST" action="{{ url_for('user.user_restore_invoice', invoice_id=invoice.id) }}" class="d-inline">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <button type="submit" class="btn btn-outline-success btn-sm">復原</button>
-                </form>
-                {% else %}
-                <span class="text-muted small">無權限</span>
-                {% endif %}
-            </td>
-        </tr>
+<section class="card">
+    <div class="card-body">
+        <p class="text-muted">刪除的發票會留在這裡，不會算進花費，隨時可以復原。</p>
+        {% if invoices %}
+        <table class="table table-hover align-middle table-stack mb-0">
+            <thead>
+                <tr>
+                    <th scope="col">日期</th>
+                    <th scope="col">發票號碼</th>
+                    <th scope="col">記錄人</th>
+                    <th scope="col" class="text-end">總金額</th>
+                    <th scope="col">刪除時間</th>
+                    <th scope="col" class="text-end">操作</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for entry in invoices %}
+                {% set invoice = entry.invoice %}
+                <tr>
+                    <td data-label="日期">{{ entry.day or invoice.invoice_date or "讀不到" }}</td>
+                    <td data-label="發票號碼">{{ invoice.invoice_num }}</td>
+                    <td data-label="記錄人">{{ nicknames.get(invoice.user_id, invoice.owner.username) }}</td>
+                    <td data-label="總金額" class="amount">{{ entry.amount|money if entry.amount is not none else "讀不到" }}</td>
+                    <td data-label="刪除時間">{{ invoice.deleted_at.strftime("%Y-%m-%d %H:%M") if invoice.deleted_at else "-" }}</td>
+                    <td class="table-actions">
+                        {% if membership.can_edit_record(invoice) %}
+                        <form method="POST" action="{{ url_for('user.user_restore_invoice', invoice_id=invoice.id) }}" class="d-inline">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="btn btn-outline-success btn-sm" aria-label="復原發票 {{ invoice.invoice_num }}">復原</button>
+                        </form>
+                        {% else %}
+                        <span class="text-muted small">只能查看</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
         {% else %}
-        <tr><td colspan="5" class="text-center text-muted">垃圾桶是空的</td></tr>
-        {% endfor %}
-    </tbody>
-</table>
+        <p class="empty">垃圾桶是空的。</p>
+        {% endif %}
+    </div>
+</section>
 {% endblock %}

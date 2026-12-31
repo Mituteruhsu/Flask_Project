@@ -3,12 +3,12 @@
 {% block title %}編輯發票{% endblock %}
 
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-3">
-    <h3>編輯發票</h3>
-    <a href="{{ url_for('user.user_index') }}" class="btn btn-outline-secondary btn-sm">返回 Dashboard</a>
+<div class="page-head">
+    <h1 class="page-title">編輯發票</h1>
+    <a href="{{ back_url }}" class="btn btn-outline-dark btn-sm">返回</a>
 </div>
 
-<form method="POST" class="col-md-6">
+<form method="POST" class="card card-body form-card">
     {{ form.hidden_tag() }}
     {{ simple_field(form.invoice_num) }}
     {{ simple_field(form.invoice_date) }}
@@ -16,7 +16,7 @@
     {{ simple_field(form.buyer_invoice_num) }}
     {{ simple_field(form.seller_invoice_num) }}
     {{ simple_field(form.items_detail) }}
-    <p class="text-muted small">品項明細僅供備查；匯出的品項表以發票 QR Code 的原始內容為準，不受這裡的修改影響。</p>
+    <p class="text-muted">品項明細僅供備查；匯出的品項表以發票 QR Code 的原始內容為準，不受這裡的修改影響。</p>
     <button type="submit" class="btn btn-dark">儲存</button>
 </form>
 {% endblock %}

@@ -1,13 +1,50 @@
 # routes/user_bp.py
-from flask import Blueprint, render_template, redirect, url_for, flash, abort, g
+from flask import Blueprint, render_template, redirect, request, session, url_for, flash, abort, g
 from flask_login import login_required
 
 from forms.invoice_forms import InvoiceForm
 from database.models.family.family_member import FamilyMember
 from database.services.CRUD.services import invoice_service
+from routes.auth_bp import is_local_path
+from services import stats_service
 from utils.decorators import family_member_required
 
 user_bp = Blueprint("user", __name__, url_prefix="/user")
+
+RECENT_INVOICES = 5
+# 首頁可以切換的分析，第一個是預設
+VIEWS = {"spending": "錢花在哪裡", "items": "常買哪些東西"}
+
+
+# ---------- 模板用的顯示格式 ----------
+@user_bp.app_template_filter("money")
+def money(amount):
+    """ 1234.5 → NT$ 1,234.5；負數的減號放在最前面 """
+    digits = f"{abs(amount):,.2f}".rstrip("0").rstrip(".")
+    return f"{'−' if amount < 0 else ''}NT$ {digits}"
+
+@user_bp.app_template_filter("month_name")
+def month_name(month):
+    """ 2026-01 → 2026 年 1 月 """
+    return f"{int(month[:4])} 年 {int(month[5:7])} 月"
+
+def nicknames(family):
+    """ {user_id: 家庭內暱稱} """
+    return {member.user_id: member.nickname for member in family.members}
+
+def chosen_view():
+    """ 網址指定的分析優先，並記住供下次使用；沒有指定時用上次的選擇 """
+    view = request.args.get("view")
+    if view in VIEWS:
+        session["spending_view"] = view
+    elif view is None:
+        view = session.get("spending_view")
+    return view if view in VIEWS else next(iter(VIEWS))
+
+def back_url():
+    """ 編輯或刪除後回到原本的頁面（例如篩選過的發票列表），只接受站內路徑 """
+    target = request.values.get("next", "")
+    return target if is_local_path(target) else url_for("user.user_index")
 
 # ==========================================================
 #  使用者 Dashboard（家庭層：自己的家庭 / 發票紀錄）
@@ -17,20 +54,39 @@ user_bp = Blueprint("user", __name__, url_prefix="/user")
 @login_required
 @family_member_required
 def user_index():
-    """ 記帳主頁：完全改用 invoice_service 撈取該家庭最近 10 筆發票 """
+    """ 記帳主頁：某個月的花費，以及最近記下的幾張發票 """
     membership: FamilyMember = g.membership
     family = membership.family
-    recent_invoices = invoice_service.get_family_invoices(
-        family_id=family.id,
-        is_deleted=False,
-        limit=10
-    )
-    
+    invoices = invoice_service.get_family_invoices(family_id=family.id)
     return render_template(
         "dashboard/user/index.html",
         family=family,
         membership=membership,
-        invoices=recent_invoices,
+        nicknames=nicknames(family),
+        views=VIEWS,
+        view=chosen_view(),
+        report=stats_service.month_report(invoices, request.args.get("month")),
+        recent=stats_service.read_invoices(invoices[:RECENT_INVOICES]),
+    )
+
+# ---------- User：Invoice List（全部發票）----------
+@user_bp.route("/invoices")
+@login_required
+@family_member_required
+def user_invoices():
+    """ 全家的發票，可篩選與換頁 """
+    membership: FamilyMember = g.membership
+    family = membership.family
+    invoices = invoice_service.get_family_invoices(family_id=family.id)
+    criteria = stats_service.InvoiceFilter.from_args(request.args)
+    return render_template(
+        "dashboard/user/invoices.html",
+        membership=membership,
+        nicknames=nicknames(family),
+        criteria=criteria,
+        result=stats_service.search_invoices(invoices, criteria, request.args.get("page", 1, type=int)),
+        months=stats_service.months_with_invoices(invoices),
+        categories=stats_service.CATEGORIES,
     )
 
 # ---------- User：Invoice Edit（更新） ----------
@@ -55,8 +111,8 @@ def user_edit_invoice(invoice_id):
             # 將更新行為交給服務層，避免路由直接調用 db.session.commit()
             invoice_service.update_invoice_from_form(invoice_id, form)
             flash("發票資料已更新", "success")
-            return redirect(url_for("user.user_index"))
-    return render_template("dashboard/invoice_form.html", form=form, invoice=invoice)
+            return redirect(back_url())
+    return render_template("dashboard/invoice_form.html", form=form, invoice=invoice, back_url=back_url())
 
 # ---------- User：Invoice Delete（軟刪除）----------
 @user_bp.route("/invoices/<int:invoice_id>/delete", methods=["POST"])
@@ -75,7 +131,7 @@ def user_delete_invoice(invoice_id):
     # 💡 呼叫服務層執行軟刪除
     invoice_service.soft_delete(invoice_id)
     flash("發票紀錄已移至垃圾桶", "success")
-    return redirect(url_for("user.user_index"))
+    return redirect(back_url())
 
 # ---------- User：Invoice Trash（垃圾桶）----------
 @user_bp.route("/invoices/trash")
@@ -91,7 +147,8 @@ def user_invoice_trash():
     )
     
     return render_template(
-        "dashboard/user/trash.html", invoices=deleted_invoices, membership=membership
+        "dashboard/user/trash.html", invoices=stats_service.read_invoices(deleted_invoices),
+        nicknames=nicknames(family), membership=membership
     )
 
 # ---------- User：Invoice Restore（復原）----------
