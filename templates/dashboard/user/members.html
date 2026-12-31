@@ -8,7 +8,7 @@
         {% if membership.can_manage_members %}
         <a href="{{ url_for('family.family_invite') }}" class="btn btn-dark btn-sm">＋ 邀請家人</a>
         {% endif %}
-        <a href="{{ url_for('user.user_index') }}" class="btn btn-outline-dark btn-sm">返回每月花費</a>
+        <a href="{{ url_for('family.family_settings') }}" class="btn btn-outline-dark btn-sm">家庭設定</a>
     </div>
 </div>
 
@@ -43,7 +43,7 @@
                 <a href="{{ url_for('family.family_edit_member', member_id=member.id) }}" class="btn btn-outline-primary btn-sm">編輯</a>
                 {% if member.id != membership.id and not member.is_owner %}
                 <form method="POST" action="{{ url_for('family.family_delete_member', member_id=member.id) }}"
-                      onsubmit='return confirm({{ ("確定要將「" ~ member.nickname ~ "」移出家庭嗎？")|tojson }});' class="d-inline">
+                      onsubmit='return confirm({{ ("確定要將「" ~ member.nickname ~ "」移出家庭嗎？對方存的 " ~ saved_counts[member.id] ~ " 張單據會一起離開，不再算進家裡的花費。只是不想讓對方看的話，請按「編輯」取消「啟用中」。")|tojson }});' class="d-inline">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button type="submit" class="btn btn-outline-danger btn-sm">移除</button>
                 </form>

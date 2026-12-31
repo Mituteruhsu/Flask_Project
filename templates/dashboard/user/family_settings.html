@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% from "dashboard/form_modal.html" import simple_field %}
+{% block title %}家庭設定{% endblock %}
+
+{% block content %}
+{% set alone = family.members|length == 1 %}
+<div class="page-head">
+    <h1 class="page-title">家庭設定</h1>
+    <a href="{{ url_for('family.family_members') }}" class="btn btn-outline-dark btn-sm">返回成員列表</a>
+</div>
+
+<form method="POST" action="{{ url_for('family.family_settings', form='nickname') }}" class="card card-body form-card">
+    <h2 class="h4 mb-3">我的暱稱</h2>
+    {{ nickname.hidden_tag() }}
+    {{ simple_field(nickname.nickname) }}
+    <button type="submit" class="btn btn-dark">儲存暱稱</button>
+</form>
+
+{% if membership.can_manage_members %}
+<form method="POST" action="{{ url_for('family.family_settings', form='name') }}" class="card card-body form-card">
+    <h2 class="h4 mb-3">家庭名稱</h2>
+    {{ name.hidden_tag() }}
+    {{ simple_field(name.name) }}
+    <button type="submit" class="btn btn-dark">儲存名稱</button>
+</form>
+
+{% if heirs %}
+<form method="POST" action="{{ url_for('family.family_hand_over') }}" class="card card-body form-card"
+      onsubmit="return confirm('確定要交出主人嗎？之後只有新主人能管理家人，也只有對方能把主人交還給你。');">
+    <h2 class="h4 mb-2">把主人交給別人</h2>
+    <p>新主人會成為家長，可以邀請、修改和移除家人。你還是家長，但不能再管理家人。</p>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="form-label" for="member_id">新的主人</label>
+    <select id="member_id" name="member_id" class="form-select mb-3" required>
+        <option value="">請選擇</option>
+        {% for member in heirs %}<option value="{{ member.id }}">{{ member.nickname }}</option>{% endfor %}
+    </select>
+    <button type="submit" class="btn btn-outline-dark">交出主人</button>
+</form>
+{% endif %}
+{% endif %}
+
+<section class="card card-body form-card">
+    <h2 class="h4 mb-2">{{ '刪除這個家庭' if alone else '離開家庭' }}</h2>
+    {% if alone %}
+    <p>這個家只有你一個人，所以會直接刪除。你存的 {{ saved_count }} 張單據不會刪除，之後建立或加入別的家庭就看得到。</p>
+    {% elif membership.is_owner %}
+    <p class="mb-0">你是主人，請先把主人交給另一位家人，再離開。</p>
+    {% else %}
+    <p>你存的 {{ saved_count }} 張單據會跟著你離開，不再算進這個家的花費。要回來的話，需要主人再邀請你。</p>
+    {% endif %}
+    {% if alone or not membership.is_owner %}
+    <form method="POST" action="{{ url_for('family.family_leave') }}"
+          onsubmit="return confirm('{{ '確定要刪除這個家庭嗎？' if alone else '確定要離開這個家庭嗎？' }}');">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-outline-danger">{{ '刪除家庭' if alone else '離開家庭' }}</button>
+    </form>
+    {% endif %}
+</section>
+{% endblock %}

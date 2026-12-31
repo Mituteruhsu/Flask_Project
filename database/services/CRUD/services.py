@@ -34,10 +34,11 @@ class UserService(BaseService):
             (User.username == identifier) | (User.email == identifier), User.is_deleted.is_(False))
         return db.session.scalars(stmt).first()
 
-    def is_taken(self, **field) -> bool:
+    def is_taken(self, exclude_id: int = None, **field) -> bool:
         """ 帳號或 Email 是否已被使用，大小寫視為相同，避免 Admin 冒充 admin """
         [(name, value)] = field.items()
-        stmt = db.select(User.id).where(db.func.lower(getattr(User, name)) == value.strip().lower())
+        stmt = db.select(User.id).where(db.func.lower(getattr(User, name)) == value.strip().lower(),
+                                         User.id != (exclude_id or 0))
         return db.session.scalars(stmt).first() is not None
 
     def register(self, username: str, email: str, password: str, commit: bool = True):
@@ -50,6 +51,15 @@ class UserService(BaseService):
             db.session.rollback()
             return None
         return user
+
+    def update_account(self, user: User, username: str, email: str) -> bool:
+        """ 改帳號與 Email；剛好被別人搶先用掉時回傳 False """
+        try:
+            self.update(user.id, username=username, email=email)
+        except IntegrityError:
+            db.session.rollback()
+            return False
+        return True
 
     # 使用 BaseService 的 get_all 方法，傳入自訂的 stmt 這裡 "依照 id 升冪排序"
     def get_all_users(self):
@@ -84,6 +94,28 @@ class FamilyMemberService(BaseService):
         """ 是否為家庭中最後一位啟用中的家長 """
         parents = self.filter_by(family_id=member.family_id, family_role=FamilyRole.PARENT, is_active=True)
         return [parent.id for parent in parents] == [member.id]
+
+    def leave(self, member: FamilyMember) -> str | None:
+        """
+        離開家庭；沒有別人時整個家庭一起刪除。單據屬於存的人，會跟著離開，不會刪除。
+        不能離開時回傳原因
+        """
+        if len(member.family.members) == 1:
+            db.session.delete(member.family)
+        elif member.is_owner:
+            return "你是主人，請先把主人交給另一位家人，再離開"
+        elif self.is_last_active_parent(member):
+            return "家庭至少要有一位啟用中的家長，請主人先指定另一位家長"
+        else:
+            db.session.delete(member)
+        db.session.commit()
+        return None
+
+    def hand_over(self, member: FamilyMember):
+        """ 把家庭的主人交給另一位成員；主人一定是啟用中的家長 """
+        member.family.owner_user_id = member.user_id
+        member.family_role = FamilyRole.PARENT
+        db.session.commit()
 
 # FamilyRole 專用 Service
 class FamilyRoleService(BaseService):
@@ -192,6 +224,11 @@ class InvoiceService(BaseService):
                      if to_iso_date(record.invoice_date) == invoice_date
                      and to_number(record.total_amount) == to_number(total_amount)
                      and not is_another_invoice(record)), None)
+
+    def count_saved(self, user_id: int) -> int:
+        """ 這個人存過幾張單據，不含垃圾桶 """
+        return db.session.scalar(db.select(db.func.count(InvoiceRecord.id)).where(
+            InvoiceRecord.user_id == user_id, InvoiceRecord.is_deleted.is_(False)))
 
     def soft_delete(self, invoice_id: int) -> bool:
         """ 軟刪除：標記 is_deleted 並寫入刪除時間 """

@@ -11,6 +11,7 @@
             <h1 class="page-title mb-2">加入「{{ family.name }}」</h1>
             {% if has_family %}
             <p class="mb-3">你登入的帳號「{{ current_user.username }}」已經屬於一個家庭，不能再加入別的家庭。</p>
+            <p class="mb-3">想加入這個家庭的話，請先到<a href="{{ url_for('family.family_settings') }}">家庭設定</a>離開原本的家庭，再打開這條連結。</p>
             <p class="mb-3">如果這條連結是要給家人的，請把連結傳給對方，不要在這裡使用。</p>
             <a class="btn btn-dark" href="{{ url_for('dashboard.index') }}">回到我的家庭</a>
             {% else %}

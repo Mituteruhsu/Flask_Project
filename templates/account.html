@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "dashboard/form_modal.html" import simple_field %}
+{% block title %}我的帳號{% endblock %}
+
+{% block content %}
+<div class="page-head"><h1 class="page-title">我的帳號</h1></div>
+
+<form method="POST" action="{{ url_for('account.index', form='profile') }}" class="card card-body form-card">
+    <h2 class="h4 mb-3">帳號和 Email</h2>
+    {{ profile.hidden_tag() }}
+    {{ simple_field(profile.username) }}
+    {{ simple_field(profile.email) }}
+    {{ simple_field(profile.current) }}
+    <button type="submit" class="btn btn-dark">儲存</button>
+</form>
+
+<form method="POST" action="{{ url_for('account.index', form='password') }}" class="card card-body form-card">
+    <h2 class="h4 mb-3">改密碼</h2>
+    {{ password.hidden_tag() }}
+    {{ simple_field(password.current) }}
+    {{ simple_field(password.password) }}
+    {{ simple_field(password.confirm) }}
+    <button type="submit" class="btn btn-dark">改密碼</button>
+</form>
+{% endblock %}

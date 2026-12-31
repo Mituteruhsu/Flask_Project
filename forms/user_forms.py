@@ -8,4 +8,4 @@ class UserForm(FlaskForm):
     email = StringField("Email", validators=[DataRequired(), Email()])
     # 編輯時可留空＝不改密碼
     password = PasswordField("密碼", validators=[Optional(), Length(min=6)])
-    role_ids = SelectMultipleField("角色", coerce=int, validators=[DataRequired()])
+    role_ids = SelectMultipleField("角色（一般家人不用選）", coerce=int, validators=[Optional()])

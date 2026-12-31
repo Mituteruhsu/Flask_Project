@@ -122,12 +122,17 @@ def admin_edit_user(user_id):
     if request.method == "GET":
         form.role_ids.data = [r.id for r in user.roles]
 
-    if form.validate_on_submit() and account_is_available(form, user_id=user.id):
+    valid = form.validate_on_submit()
+    chosen_roles = Role.query.filter(Role.id.in_(form.role_ids.data or [])).all()
+    if valid and user.id == current_user.id and "admin" not in [role.name for role in chosen_roles]:
+        form.role_ids.errors = ["不能取消自己的 admin 角色，否則會進不了管理後台"]
+        valid = False
+    if valid and account_is_available(form, user_id=user.id):
         user.username = form.username.data
         user.email = form.email.data
         if form.password.data:  # 有填才改密碼
             user.password_hash = generate_password_hash(form.password.data)
-        user.roles = Role.query.filter(Role.id.in_(form.role_ids.data)).all()
+        user.roles = chosen_roles
         db.session.commit()
         flash(f"已更新使用者「{user.username}」", "success")
         return redirect(url_for("admin.admin_users"))

@@ -13,6 +13,7 @@ from routes.admin_bp import admin_bp
 from routes.user_bp import user_bp
 from routes.family_bp import family_bp
 from routes.invoice_bp import invoice_bp
+from routes.account_bp import account_bp
 from routes.help_bp import help_bp
 from routes.join_bp import join_bp
 
@@ -66,6 +67,7 @@ app.register_blueprint(admin_bp)
 app.register_blueprint(user_bp)
 app.register_blueprint(family_bp)
 app.register_blueprint(invoice_bp)
+app.register_blueprint(account_bp)
 app.register_blueprint(help_bp)
 app.register_blueprint(join_bp)
 # ===== ↑↑↑↑↑ Blueprints ↑↑↑↑↑ =====

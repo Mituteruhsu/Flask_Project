@@ -1,11 +1,12 @@
 # routes/user_bp.py
 from flask import Blueprint, request, render_template, redirect, session, url_for, flash, abort, g
-from flask_login import login_required
+from flask_login import current_user, login_required
 
 from forms.member_forms import FamilyMemberForm, InviteForm
+from forms.account_forms import FamilyNameForm, JoinForm
 from database.models.family.family_member import RELATIONS, FamilyMember, FamilyRole
 from utils.decorators import family_manager_required, family_member_required, get_active_membership
-from database.services.CRUD.services import family_member_service, invitation_service
+from database.services.CRUD.services import family_member_service, family_service, invitation_service, invoice_service
 
 family_bp = Blueprint("family", __name__, url_prefix="/family")
 
@@ -22,7 +23,8 @@ def family_members():
     membership: FamilyMember = g.membership
     members = family_member_service.filter_by(family_id=membership.family_id)
     return render_template(
-        "dashboard/user/members.html", members=members, membership=membership
+        "dashboard/user/members.html", members=members, membership=membership,
+        saved_counts={member.id: invoice_service.count_saved(member.user_id) for member in members},
     )
 
 # --------- 主人：Invite（產生邀請連結）----------
@@ -103,7 +105,8 @@ def family_edit_member(member_id):
                 return redirect(url_for("dashboard.index"))
             return redirect(url_for("family.family_members"))
 
-    return render_template("dashboard/user/member_form.html", form=form, mode="edit", target=target)
+    return render_template("dashboard/user/member_form.html", form=form, target=target,
+                           default_roles={key: role.value for key, (_, role) in RELATIONS.items()})
 
 # --------- User：Delete Member（刪除家庭成員）----------
 @family_bp.route("/members/<int:member_id>/delete", methods=["POST"])
@@ -127,5 +130,59 @@ def family_delete_member(member_id):
         return redirect(url_for("family.family_members"))
     nickname = target.nickname
     family_member_service.delete(target.id)
-    flash(f"已將「{nickname}」移出家庭", "success")
+    flash(f"已將「{nickname}」移出家庭，對方存的單據也一起離開了", "success")
     return redirect(url_for("family.family_members"))
+
+# --------- 所有成員：家庭設定（自己的暱稱、離開）；主人另外可以改名稱、交出主人 ----------
+@family_bp.route("/settings", methods=["GET", "POST"])
+@login_required
+@family_member_required
+def family_settings():
+    membership: FamilyMember = g.membership
+    family = membership.family
+    chosen = request.args.get("form") if request.method == "POST" else None
+    if chosen == "name" and not membership.can_manage_members:
+        abort(403)
+    nickname = JoinForm(None if chosen != "nickname" else request.form, obj=membership, prefix="nickname")
+    name = FamilyNameForm(None if chosen != "name" else request.form, obj=family, prefix="family")
+
+    if chosen == "nickname" and nickname.validate():
+        family_member_service.update(membership.id, nickname=nickname.nickname.data)
+        flash("暱稱已更新", "success")
+        return redirect(url_for("family.family_settings"))
+    if chosen == "name" and name.validate():
+        family_service.update(family.id, name=name.name.data)
+        flash("家庭名稱已更新", "success")
+        return redirect(url_for("family.family_settings"))
+    return render_template(
+        "dashboard/user/family_settings.html", membership=membership, family=family, nickname=nickname, name=name,
+        heirs=[member for member in family.members if member.is_active and not member.is_owner],
+        saved_count=invoice_service.count_saved(current_user.id),
+    )
+
+@family_bp.route("/hand-over", methods=["POST"])
+@login_required
+@family_member_required
+@family_manager_required
+def family_hand_over():
+    """ 把主人交給另一位啟用中的家人；自己仍是家長 """
+    target = family_member_service.get_by_id(request.form.get("member_id", 0, type=int))
+    if not target or target.family_id != g.membership.family_id or not target.is_active:
+        abort(403)
+    family_member_service.hand_over(target)
+    flash(f"「{target.nickname}」現在是家庭的主人", "success")
+    return redirect(url_for("family.family_settings"))
+
+@family_bp.route("/leave", methods=["POST"])
+@login_required
+def family_leave():
+    """ 離開家庭；被停用的成員也可以離開，才能加入別的家庭 """
+    member = next(iter(family_member_service.filter_by(user_id=current_user.id)), None)
+    if member is None:
+        return redirect(url_for("join.start"))
+    refused = family_member_service.leave(member)
+    if refused:
+        flash(refused, "warning")
+        return redirect(url_for("dashboard.index") if not member.is_active else url_for("family.family_settings"))
+    flash("你已經離開家庭。存過的單據都還在，建立或加入家庭後就看得到", "success")
+    return redirect(url_for("join.start"))
