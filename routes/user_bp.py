@@ -11,7 +11,8 @@ from routes.invoice_bp import back_url, detail_url, refuse
 from services import stats_service
 from services.document_kinds import DOCUMENT_KINDS
 from services.export_service import CATEGORY_LABELS
-from services.record_form import RecordError, parse_record, saved_form
+from services.invoice_fields import to_iso_date
+from services.record_form import RecordError, ask_about_date, parse_record, saved_form, version
 from utils.decorators import family_member_required
 
 user_bp = Blueprint("user", __name__, url_prefix="/user")
@@ -113,13 +114,22 @@ def user_edit_invoice(invoice_id):
                                back_url=back_url("user.user_index"),
                                kinds=DOCUMENT_KINDS, item_categories=CATEGORY_LABELS)
 
+    data = request.get_json(silent=True)
     try:
-        record = parse_record(request.get_json(silent=True))
+        record = parse_record(data)
         duplicate = invoice_service.find_duplicate(
             invoice.user_id, record["document_kind"], record["invoice_num"], record["invoice_date"],
             exclude_id=invoice.id)
         if duplicate:
             return refuse("已經有另一張號碼與日期相同的發票", 409, detail_url=detail_url(duplicate))
+        is_outdated = data.get("版本") != version(invoice)
+        old_date = None if record["invoice_date"] == to_iso_date(invoice.invoice_date) \
+            else ask_about_date(record["invoice_date"])
+        if is_outdated or (old_date and data.get("已確認") is not True):
+            outdated = is_outdated and "你編輯的時候，這張單據已經被改過了。要換成你現在寫的內容，請按「照樣儲存」。"
+            # 帶回最新的版本：使用者看過說明再按一次，就會存進去
+            return refuse("".join(filter(None, [outdated, old_date])), 409, needs_confirm=True, 版本=version(invoice),
+                          detail_url=detail_url(invoice) if is_outdated else None)
         invoice_service.update(invoice.id, **record)
     except RecordError as error:
         return refuse(str(error), 400)

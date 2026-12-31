@@ -20,6 +20,7 @@ from services.invoice_service import InvoiceService, method_label
 MAX_ITEMS = 200
 MAX_NAME = 200
 MAX_AMOUNT = 9_999_999
+OLD_AFTER_DAYS = 366        # 日期比這更早時先問使用者，可能是年份打錯
 
 # 掃描讀到、使用者不能修改的原文：{JSON 的名稱: 資料庫欄位}
 ORIGINALS = {
@@ -71,6 +72,7 @@ def saved_form(invoice):
     unreadable = {"開立日期": invoice.invoice_date if day is None else None,
                   "推算總金額": invoice.total_amount if total is None else None}
     return {
+        "版本": version(invoice),
         "單據種類": invoice.document_kind,
         "發票號碼": None if invoice.invoice_num == NO_NUMBER else invoice.invoice_num,
         "店名": invoice.shop_name,
@@ -84,6 +86,11 @@ def saved_form(invoice):
         "看不懂的原文": {name: text for name, text in unreadable.items() if text},
         "以前寫的品項": None if items else invoice.items_detail,
     }
+
+
+def version(invoice):
+    """這張單據最後修改的時間；送回來時不一樣，代表編輯的時候別人也改過"""
+    return invoice.updated_at.isoformat() if invoice.updated_at else ""
 
 
 def _facts(method, random_code, detail):
@@ -156,6 +163,14 @@ def _parse_date(value):
     if day > (stats_service.today() + timedelta(days=1)).isoformat():
         raise RecordError("日期還沒到，請再檢查一次")
     return day
+
+
+def ask_about_date(day):
+    """日期很久以前時要問使用者的話，不用問時回傳 None"""
+    if day >= (stats_service.today() - timedelta(days=OLD_AFTER_DAYS)).isoformat():
+        return None
+    year, month, date = day.split("-")
+    return f"日期是 {int(year)} 年 {int(month)} 月 {int(date)} 日，超過一年了，請看一下年份有沒有打錯。沒有錯的話，請按「照樣儲存」。"
 
 
 def _parse_total(value):

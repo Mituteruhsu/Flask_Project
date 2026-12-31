@@ -1,3 +1,5 @@
+import hashlib
+
 from core.database import db
 from flask_login import UserMixin
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -28,6 +30,12 @@ class User(UserMixin,TimestampMixin, SoftDeleteMixin, db.Model):
 
     # 多對多關聯：一個使用者可以有多個角色，一個角色也可以給多個使用者
     roles: Mapped[list["Role"]] = relationship("Role", secondary=user_roles, back_populates="users")
+
+    def get_id(self) -> str:
+        """ 登入狀態記住的識別碼；帶有密碼的指紋，改密碼後其他裝置的登入就會失效 """
+        if not self.password_hash:
+            return str(self.id)
+        return f"{self.id}.{hashlib.sha256(self.password_hash.encode()).hexdigest()[:16]}"
 
     @property
     def is_admin(self) -> bool:

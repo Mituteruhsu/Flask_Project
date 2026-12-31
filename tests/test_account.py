@@ -160,7 +160,7 @@ def test_a_family_made_by_mistake_can_be_deleted_to_join_the_right_one():
 def test_leaving_takes_only_your_own_records():
     mom, kid = add_user("mom", "許家", FamilyRole.PARENT), add_user("kid", "許家", FamilyRole.CHILD)
     save(mom)
-    save(kid, 發票號碼="CD12345678", 確認不是重複=True)
+    save(kid, 發票號碼="CD12345678", 已確認=True)
     assert "你存的 1 張單據" in page(kid.get("/family/settings"))
     kid.post("/family/leave")
     assert [row["記錄人"] for row in export(mom, "invoices")] == ["mom"]

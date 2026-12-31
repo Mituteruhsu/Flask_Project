@@ -18,7 +18,7 @@ ROLES = {
 SECTIONS = {
     "家長": {"scan", "spending", "invoices", "change", "members", "download"},
     "小孩": {"scan", "spending", "invoices", "change", "download"},
-    "唯讀家人": {"spending", "invoices"},
+    "唯讀家人": {"spending", "invoices", "change"},
     "尚未加入家庭": {"scan", "download"},
     "尚未加入家庭、管理員": {"scan", "download", "admin"},
     "家長、管理員": {"scan", "spending", "invoices", "change", "members", "download", "admin"}}

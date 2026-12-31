@@ -10,6 +10,7 @@ from database.models.family.family import Family
 from database.models.subscription.plan import Plan
 from database.services.CRUD.services import user_service, family_service, family_member_service
 from core.database import db
+from core.login import renew_login
 from sqlalchemy import inspect, text
 
 from forms.user_forms import UserForm
@@ -132,6 +133,8 @@ def admin_edit_user(user_id):
         user.email = form.email.data
         if form.password.data:  # 有填才改密碼
             user.password_hash = generate_password_hash(form.password.data)
+            if user.id == current_user.id:
+                renew_login(user)
         user.roles = chosen_roles
         db.session.commit()
         flash(f"已更新使用者「{user.username}」", "success")

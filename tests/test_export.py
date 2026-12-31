@@ -5,6 +5,7 @@ import os
 import sys
 import tempfile
 from dataclasses import asdict
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -19,6 +20,7 @@ from database.models.family.family_member import FamilyMember, FamilyRole
 from database.models.invoice import InvoiceRecord
 from database.models.user import User
 from run import app
+from services import stats_service
 from services.export_service import items_from_qr
 from services.invoice_fields import to_iso_date, to_number
 from services.qr_service import QRService
@@ -34,7 +36,9 @@ def qr_invoice(number="AB12345678", items="鮮 奶:2:90:衛生紙:1:199:", total
 
 
 @pytest.fixture(autouse=True)
-def clean_database():
+def clean_database(monkeypatch):
+    # 日期超過一年會先問，固定今天，測試資料才不會變舊
+    monkeypatch.setattr(stats_service, "today", lambda: date(2026, 12, 31))
     with app.app_context():
         for model in (InvoiceRecord, FamilyMember, Family):
             db.session.query(model).delete()
@@ -83,10 +87,10 @@ def download(client, **conditions):
 
 
 def export(client, part):
-    """part 是 invoices（每張發票的第一列）或 items（有品項的列）"""
+    """part 是 invoices（每張發票的第一列）或 items（有品項的列，不含差額）"""
     rows = download(client)
     if part == "items":
-        return [row for row in rows if row["品項"]]
+        return [row for row in rows if row["品項"] and row["品項"] != "（和總金額的差額）"]
     return list({row["發票編號"]: row for row in reversed(rows)}.values())[::-1]
 
 

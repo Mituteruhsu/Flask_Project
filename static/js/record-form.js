@@ -71,7 +71,7 @@ function createRecordForm(data, { saveText, url, onSaved, onChange }) {
     const kindInputs = [...form.querySelectorAll(".kind-picker input")];
     const itemRows = () => [...form.querySelectorAll(".item-row")];
     const chosenKind = () => kindInputs.find((input) => input.checked);
-    let confirmed = false;        // 使用者看過「可能重複」的說明了
+    let confirmed = false;        // 使用者看過網站問的事（可能重複、日期很久以前、別人也改過）了
     linkLabels(form);
 
     // 沒填的必填欄位，照畫面上的順序
@@ -208,7 +208,7 @@ function createRecordForm(data, { saveText, url, onSaved, onChange }) {
         setSaving(true);
         showMessage("");
         try {
-            const reply = await post(url, JSON.stringify({ ...data, ...values(), 確認不是重複: confirmed }),
+            const reply = await post(url, JSON.stringify({ ...data, ...values(), 已確認: confirmed }),
                 { headers: { "Content-Type": "application/json" } });
             if (reply.success) {
                 onSaved(reply);
@@ -216,6 +216,7 @@ function createRecordForm(data, { saveText, url, onSaved, onChange }) {
             }
             if (reply.needs_confirm) {
                 confirmed = true;
+                if ("版本" in reply) data["版本"] = reply["版本"];
                 saveButton.textContent = "照樣儲存";
             }
             showMessage(reply.message, reply.detail_url);

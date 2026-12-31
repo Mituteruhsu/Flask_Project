@@ -103,6 +103,8 @@ class FamilyMemberService(BaseService):
         if len(member.family.members) == 1:
             db.session.delete(member.family)
         elif member.is_owner:
+            if not any(other.is_active for other in member.family.members if other is not member):
+                return "其他家人都已停用，沒有人可以當主人。請先在家庭成員把家人改回啟用中，或移除他們"
             return "你是主人，請先把主人交給另一位家人，再離開"
         elif self.is_last_active_parent(member):
             return "家庭至少要有一位啟用中的家長，請主人先指定另一位家長"
@@ -157,17 +159,22 @@ class InvitationService(BaseService):
         invitation = FamilyInvitation.query.filter_by(token_hash=hash_token(token)).first()
         return invitation if invitation and not invitation.is_expired else None
 
-    def accept(self, invitation: FamilyInvitation, user: User, nickname: str) -> bool:
-        """ 用掉邀請並加入家庭。先刪除邀請，刪得到的人才算數，所以同時點也只有一個人能加入 """
+    def accept(self, invitation: FamilyInvitation, user: User, nickname: str) -> int | None:
+        """
+        用掉邀請並加入家庭。先刪除邀請，刪得到的人才算數，所以同時點也只有一個人能加入。
+        回傳因為家人已經存過而放進垃圾桶的發票張數；沒有加入成功時回傳 None
+        """
         family_id, relation = invitation.family_id, invitation.relation
         claimed = db.session.execute(db.delete(FamilyInvitation).where(FamilyInvitation.id == invitation.id))
         if claimed.rowcount != 1:
             db.session.rollback()
-            return False
+            return None
         db.session.add(FamilyMember(family_id=family_id, user_id=user.id, nickname=nickname,
                                     relation=relation, family_role=RELATIONS[relation][1]))
+        db.session.flush()
+        moved = invoice_service.trash_duplicates(user.id)
         db.session.commit()
-        return True
+        return moved
 
 # 發票專用服務層，繼承 BaseService 並擴充業務方法
 class InvoiceService(BaseService):
@@ -209,6 +216,17 @@ class InvoiceService(BaseService):
             InvoiceRecord.invoice_num == invoice_num, InvoiceRecord.invoice_date == invoice_date,
             InvoiceRecord.is_deleted.is_(False), InvoiceRecord.id != (exclude_id or 0))
         return db.session.scalars(stmt).first()
+
+    def trash_duplicates(self, user_id: int) -> int:
+        """ 剛加入家庭的人和家人存過同一張發票時，把這個人的那張放進垃圾桶，回傳張數；由呼叫的人 commit """
+        moved = 0
+        for invoice in self.filter_by(user_id=user_id, is_deleted=False):
+            if self.find_duplicate(user_id, invoice.document_kind, invoice.invoice_num, invoice.invoice_date,
+                                   exclude_id=invoice.id):
+                invoice.is_deleted, invoice.deleted_at = True, datetime.now()
+                db.session.flush()
+                moved += 1
+        return moved
 
     def find_similar(self, user_id: int, membership: FamilyMember, document_kind: str, invoice_num: str,
                      invoice_date: str, total_amount: str):

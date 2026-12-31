@@ -45,7 +45,12 @@
     {% if alone %}
     <p>這個家只有你一個人，所以會直接刪除。你存的 {{ saved_count }} 張單據不會刪除，之後建立或加入別的家庭就看得到。</p>
     {% elif membership.is_owner %}
+    {% if heirs %}
     <p class="mb-0">你是主人，請先把主人交給另一位家人，再離開。</p>
+    {% else %}
+    <p>其他家人都已停用，沒有人可以當主人，所以現在不能離開。請先把一位家人改回「啟用中」再交出主人，或移除所有家人，就可以刪除家庭。</p>
+    <a href="{{ url_for('family.family_members') }}" class="btn btn-outline-dark">管理家庭成員</a>
+    {% endif %}
     {% else %}
     <p>你存的 {{ saved_count }} 張單據會跟著你離開，不再算進這個家的花費。要回來的話，需要主人再邀請你。</p>
     {% endif %}

@@ -3,6 +3,7 @@ from flask import Blueprint, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from core.login import renew_login
 from database.services.CRUD.services import user_service
 from forms.account_forms import PasswordForm, ProfileForm
 from routes.auth_bp import LOGIN_LIMIT
@@ -27,7 +28,8 @@ def index():
         profile.username.errors = ["這個帳號或 Email 剛剛被使用了，請換一個"]
     elif chosen == "password" and password.validate() and knows_password(password):
         user_service.update(current_user.id, password_hash=generate_password_hash(password.password.data))
-        flash("密碼已更新，下次請用新密碼登入", "success")
+        renew_login(current_user._get_current_object())
+        flash("密碼已更新。其他手機和電腦已經登出，要用新密碼重新登入", "success")
         return redirect(url_for("account.index"))
     return render_template("account.html", profile=profile, password=password)
 

@@ -8,6 +8,7 @@
 import csv
 import io
 import json
+from collections import defaultdict
 from dataclasses import dataclass
 
 from services.ai_parser_service import AIParserService
@@ -89,10 +90,29 @@ def whole_category(invoice):
     return CATEGORY_LABELS.get(invoice.category, UNCATEGORIZED)
 
 
+def _difference_row(items, total):
+    """品項加起來和總金額不同時多一列，小計加起來才會等於總金額；分類的規則和每月花費相同，見 stats_service"""
+    if total is None or not items:
+        return []
+    amounts = defaultdict(float)
+    for item in items:
+        amounts[item.label] += item.subtotal or 0
+    difference = to_number(round(total - sum(amounts.values()), 2))
+    if not difference:
+        return []
+    largest = max(amounts, key=amounts.get)
+    if abs(difference) < 1 and amounts[largest] > 0:
+        label = largest
+    else:
+        label = UNCATEGORIZED if difference > 0 else "折扣"
+    return [("（和總金額的差額）", None, None, difference, label)]
+
+
 def full_table(invoices, nicknames):
     """
     整張表：一個品項一列，沒有品項的單據也有一列，分類和小計就是整張的分類和總金額。
     整張單據才有的數字只寫在該張的第一列，直接加總就是正確的花費，不會因為品項多而重複計算。
+    小計加起來也等於總金額，見 _difference_row。
     nicknames：{user_id: 家庭內暱稱}，不在裡面的記錄人寫帳號。
     """
     rows = []
@@ -102,6 +122,7 @@ def full_table(invoices, nicknames):
         total = to_number(invoice.total_amount)
         totals = [total, to_number(invoice.total_item_count), len(items)]
         details = [(item.name, item.quantity, item.price, item.subtotal, item.label) for item in items]
+        details += _difference_row(items, total)
         for position, detail in enumerate(details or [(None, None, None, total, whole_category(invoice))]):
             rows.append([
                 invoice.id, invoice.invoice_num, day, month,

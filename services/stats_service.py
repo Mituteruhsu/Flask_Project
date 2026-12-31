@@ -212,6 +212,7 @@ def _compare(chosen, by_month, month, until):
         # 已經有日期更晚的單據時，比較範圍要跟著延長，否則兩邊的天數不同
         until = max([until, *(int(entry.day[8:]) for entry in chosen)])
         previous = [entry for entry in previous if int(entry.day[8:]) <= until]
+        until = min(until, monthrange(int(previous_month[:4]), int(previous_month[5:]))[1])      # 上個月可能比較短
     if not chosen or not previous:
         return None
     before, after = _category_totals(previous), _category_totals(chosen)

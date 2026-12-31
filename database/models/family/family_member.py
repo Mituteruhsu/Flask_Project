@@ -6,7 +6,7 @@ from database.mixins import TimestampMixin
 class FamilyRole(enum.Enum):
     PARENT = "parent"   # 家長：可編輯/刪除所有帳目（成員只有主人能管理）
     CHILD = "child"      # 小孩：只能新增/編輯自己的帳目
-    VIEWER = "viewer"    # 唯讀家人：只能查看，不能異動
+    VIEWER = "viewer"    # 唯讀家人：只能查看，不能新增；自己以前存的帳目可以編輯
 
 # 稱謂 → (顯示文字, 用邀請連結加入時的預設身份)
 RELATIONS = {
@@ -55,12 +55,10 @@ class FamilyMember(db.Model, TimestampMixin):
         return self.family_role == FamilyRole.PARENT and not owner_is_here
 
     def can_edit_record(self, record) -> bool:
-        """業務層權限判斷：家長可編輯自己家庭的全部，小孩只能編輯自己的"""
+        """業務層權限判斷：家長可編輯自己家庭的全部，其他人只能編輯自己的（唯讀家人是加入前存的）"""
         if self.family_role == FamilyRole.PARENT:
             return any(member.user_id == record.user_id for member in self.family.members)
-        if self.family_role == FamilyRole.CHILD:
-            return record.user_id == self.user_id
-        return False  # VIEWER
+        return record.user_id == self.user_id
 
     def __repr__(self):
         return f"<FamilyMember {self.nickname} ({self.family_role.value})>"

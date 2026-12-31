@@ -12,7 +12,7 @@ from services.document_kinds import DOCUMENT_KINDS
 from services.export_service import CATEGORY_LABELS, full_table, read_items, to_csv, whole_category
 from services.image_service import UnreadableImage
 from services.invoice_service import InvoiceService, method_label
-from services.record_form import RecordError, parse_record, scan_originals, scanned_form
+from services.record_form import RecordError, ask_about_date, parse_record, scan_originals, scanned_form
 from services.stats_service import InvoiceFilter, filter_invoices, today
 from utils.decorators import get_active_membership
 
@@ -76,11 +76,13 @@ def save_invoice():
             message = ("這張發票已經存過了" if duplicate.user_id == current_user.id
                        else "家人已經存過這張發票，不用再存一次")
             return refuse(message, 409, detail_url=detail_url(duplicate))
-        if data.get("確認不是重複") is not True:
+        if data.get("已確認") is not True:
             similar = invoice_service.find_similar(
                 current_user.id, membership, kind, number, day, record["total_amount"])
-            if similar:
-                return refuse(_ask_about(similar, membership), 409, needs_confirm=True, detail_url=detail_url(similar))
+            questions = [ask_about_date(day), similar and _ask_about(similar, membership)]
+            if any(questions):
+                return refuse("".join(filter(None, questions)), 409, needs_confirm=True,
+                              detail_url=similar and detail_url(similar))
         saved = invoice_service.create(**record, **scan_originals(data), user_id=current_user.id)
     except SQLAlchemyError:
         db.session.rollback()

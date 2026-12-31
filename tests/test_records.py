@@ -126,7 +126,8 @@ def test_date_may_be_tomorrow_but_not_later(mom):
 def test_missing_numbers_and_discounts_are_kept(mom):
     keep(mom, total=80, items=[{**MILK, "quantity": None, "price": ""},
                                {"name": "折價券", "quantity": 1, "price": -10, "category": "FOOD"}], 整張分類="MEDICAL")
-    assert table(mom) == [("鮮奶", "", "", "", "飲食"), ("折價券", "1", "-10", "-10", "折扣")]
+    assert table(mom) == [("鮮奶", "", "", "", "飲食"), ("折價券", "1", "-10", "-10", "折扣"),
+                          ("（和總金額的差額）", "", "", "90", "未分類")]
 
 
 @pytest.mark.parametrize("odd", [{"a": [1]}, ["x"], True, 10**400, 1.5, "\ud800\x00壞", "9" * 5000])
@@ -140,7 +141,7 @@ def test_odd_scan_values_are_never_an_error(mom, odd):
             assert len(getattr(record, column) or "") <= InvoiceRecord.__table__.c[column].type.length
     assert mom.get(response.get_json()["detail_url"]).status_code == 200
     # 使用者填的欄位放進奇怪的型別時，不是存成功就是說明原因
-    for field in ("店名", "發票號碼", "開立日期", "推算總金額", "賣方統編", "品項", "整張分類", "確認不是重複"):
+    for field in ("店名", "發票號碼", "開立日期", "推算總金額", "賣方統編", "品項", "整張分類", "已確認"):
         assert keep(mom, **{field: odd}).status_code in (200, 400, 409), field
 
 
@@ -167,7 +168,7 @@ def test_two_equal_receipts_on_one_day_are_saved_after_asking(mom):
     assert asked.status_code == 409 and reply["needs_confirm"] is True and reply["detail_url"] == first
     assert "家裡已經有一張同一天、同金額的單據（收據，你存的）" in reply["message"]
     assert len(saved()) == 1
-    second = keep(mom, 確認不是重複=True).get_json()["detail_url"]
+    second = keep(mom, 已確認=True).get_json()["detail_url"]
     assert saved() == [("receipt", "NA", "2026-01-06", "350")] * 2
     # 兩張都能刪除再復原
     for url in (first, second):
@@ -211,7 +212,7 @@ def test_other_families_are_never_mentioned(mom):
 
 def test_the_same_invoice_is_refused_even_when_confirmed(mom):
     url = save(mom).get_json()["detail_url"]
-    refused = save(mom, 確認不是重複=True)
+    refused = save(mom, 已確認=True)
     assert refused.status_code == 409 and "needs_confirm" not in refused.get_json()
     assert refused.get_json()["detail_url"] == url
     # 其他種類的號碼只是剛好相同，不是同一張

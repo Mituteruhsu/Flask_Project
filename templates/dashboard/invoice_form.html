@@ -14,8 +14,21 @@
 <script type="application/json" id="recordData">{{ data|tojson }}</script>
 <script src="{{ url_for('static', filename='js/record-form.js') }}"></script>
 <script>
+    let unsaved = false;
     document.getElementById("editor").append(createRecordForm(
-        JSON.parse(document.getElementById("recordData").textContent),
-        { saveText: "儲存", url: location.href, onSaved: (reply) => location.assign(reply.redirect) }));
+        JSON.parse(document.getElementById("recordData").textContent), {
+            saveText: "儲存", url: location.href,
+            onChange: () => { unsaved = true; },
+            onSaved: (reply) => {
+                unsaved = false;
+                location.assign(reply.redirect);
+            },
+        }));
+    unsaved = false;                          // 建立表單時也會呼叫 onChange，那不算修改
+    window.addEventListener("beforeunload", (event) => {
+        if (!unsaved) return;
+        event.preventDefault();
+        event.returnValue = true;             // 舊版瀏覽器要設定這個才會詢問
+    });
 </script>
 {% endblock %}

@@ -16,6 +16,7 @@
 
 <form method="POST" action="{{ url_for('account.index', form='password') }}" class="card card-body form-card">
     <h2 class="h4 mb-3">改密碼</h2>
+    <p>改好後，其他手機和電腦會自動登出，這裡不用重新登入。</p>
     {{ password.hidden_tag() }}
     {{ simple_field(password.current) }}
     {{ simple_field(password.password) }}

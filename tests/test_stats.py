@@ -358,7 +358,7 @@ def test_every_invoice_can_be_reached_by_paging(mom):
 
 # ==================== 權限與返回 ====================
 @pytest.mark.parametrize("role, own, others", [
-    (FamilyRole.PARENT, True, True), (FamilyRole.CHILD, True, False), (FamilyRole.VIEWER, False, False)])
+    (FamilyRole.PARENT, True, True), (FamilyRole.CHILD, True, False), (FamilyRole.VIEWER, True, False)])
 def test_list_offers_only_permitted_changes(mom, role, own, others):
     actor = add_user("actor", "許家", role)
     ids = {"actor": add("actor", "2026-06-01", "1"), "mom": add("mom", "2026-06-01", "2")}

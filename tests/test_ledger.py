@@ -139,10 +139,10 @@ KEEP_ONE_PARENT = "家庭至少要有一位啟用中的家長"
 
 def login_admin():
     with app.app_context():
-        user_id = User.query.filter_by(username="admin").one().id
+        login_id = User.query.filter_by(username="admin").one().get_id()
     client = app.test_client()
     with client.session_transaction() as session:
-        session["_user_id"] = str(user_id)
+        session["_user_id"] = login_id
     return client
 
 

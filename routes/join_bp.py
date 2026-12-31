@@ -54,10 +54,13 @@ def join(token):
                     form.username.errors = ["這個帳號或 Email 剛剛被使用了，請換一個"]
                     return render_template("join/join.html", **page)
             family_name = invitation.family.name
-            if not invitation_service.accept(invitation, user, form.nickname.data):
+            moved = invitation_service.accept(invitation, user, form.nickname.data)
+            if moved is None:
                 return render_template("join/invalid.html"), 404
             if not current_user.is_authenticated:
                 login_user(user)
             flash(f"歡迎加入「{family_name}」", "success")
+            if moved:
+                flash(f"你有 {moved} 張發票家人已經存過，已移到垃圾桶，花費不會重複計算", "info")
             return redirect(url_for("user.user_index"))
     return render_template("join/join.html", **page)
