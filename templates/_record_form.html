@@ -1,6 +1,6 @@
 {#
   單據表單：掃描頁與編輯頁共用，由 static/js/record-form.js 複製使用。
-  需要 kinds（單據種類）與 item_categories（分類），由路由傳入。
+  需要 kinds（單據種類）、item_categories（分類）與 payers（可以選的付款人），由路由傳入。
 #}
 <template id="recordForm" data-csrf-token="{{ csrf_token() }}">
     <form class="record-form" novalidate>
@@ -38,6 +38,14 @@
                 <input class="form-control" maxlength="100" autocomplete="off" data-field="店名">
                 <p class="form-text mb-0">之後找單據比較好認</p>
             </div>
+            {% if payers|length > 1 %}
+            <div class="col-12 col-md-6">
+                <label class="form-label">誰付的錢</label>
+                <select class="form-select" data-field="付款人" data-default="{{ current_user.id }}">
+                    {% for user_id, name in payers.items() %}<option value="{{ user_id }}">{{ name }}{% if user_id == current_user.id %}（你）{% endif %}</option>{% endfor %}
+                </select>
+            </div>
+            {% endif %}
         </div>
 
         <h3>買了什麼</h3>

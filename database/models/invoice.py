@@ -37,11 +37,17 @@ class InvoiceRecord(db.Model, TimestampMixin, SoftDeleteMixin):
     shop_name: Mapped[str] = mapped_column(String(100), nullable=True)                         # 店名，使用者自己填
     items_json: Mapped[str] = mapped_column(Text, nullable=True)                               # 品項，格式見 export_service.read_items；NULL 是還沒核對過的舊資料，[] 是沒有品項
     category: Mapped[str] = mapped_column(String(20), nullable=True)                           # 整張的分類 (CATEGORY_LABELS 的 key)，有品項時是 NULL
+    payer_user_id: Mapped[int] = mapped_column(Integer, ForeignKey('users.id'), nullable=True)  # 付錢的人；NULL 是沒有指定的舊資料，見 payer_id
     
     # --- 系統管理與第三方整合必備欄位 ---
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)               # 本地資料庫建立時間
     user_id: Mapped[int] = mapped_column(Integer, ForeignKey('users.id'), nullable=False)       # 隸屬的使用者 ID
     is_synced_to_sheet: Mapped[bool] = mapped_column(Boolean, default=False)                   # 是否同步至 Google Sheet
     synced_at: Mapped[datetime] = mapped_column(DateTime, nullable=True)                       # 同步時間
+
+    @property
+    def payer_id(self) -> int:
+        """ 付錢的人；沒有指定時當作記錄的人自己付 """
+        return self.payer_user_id or self.user_id
 
     # --- 軟刪除欄位由 SoftDeleteMixin 提供：is_deleted / deleted_at ---

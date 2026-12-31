@@ -160,7 +160,7 @@ class MonthReport:
     trend: list                   # [(月份, 金額)]，舊到新
     items: list                   # [ItemSummary]，次數多到少
     itemless_count: int           # 沒有品項明細、無法列入常買品項的張數
-    members: list                 # [(user_id, 金額)]，金額大到小
+    payers: list                  # [(付錢的人的 user_id, 金額)]，金額大到小
     kinds: list                   # [(單據種類的 key, 金額, 張數)]，金額大到小
     undated_count: int            # 全部單據中日期讀不到的張數
     unpriced_count: int           # 這個月金額讀不到的張數
@@ -198,7 +198,7 @@ def month_report(invoices, month=None, now=None):
         trend=_trend(by_month, month, current),
         items=_top_items(chosen),
         itemless_count=sum(not read_items(entry.invoice) for entry in chosen),
-        members=_by_member(chosen),
+        payers=_by_payer(chosen),
         kinds=_by_kind(chosen),
         undated_count=sum(entry.day is None for entry in entries),
         unpriced_count=sum(entry.month == month and entry.amount is None for entry in entries),
@@ -251,10 +251,10 @@ def _top_items(entries):
     return sorted(items.values(), key=lambda item: (-item.times, -item.amount, item.name))[:TOP_ITEMS]
 
 
-def _by_member(entries):
+def _by_payer(entries):
     totals = defaultdict(float)
     for entry in entries:
-        totals[entry.invoice.user_id] += entry.amount
+        totals[entry.invoice.payer_id] += entry.amount
     return sorted(((user_id, _tidy(amount)) for user_id, amount in totals.items()),
                   key=lambda pair: -pair[1])
 
@@ -274,9 +274,10 @@ class InvoiceFilter:
     end: str | None = None
     kind: str | None = None
     category: str | None = None
-    member: int | None = None
+    member: int | None = None     # 記錄人
     number: str = ""              # 號碼、店名或品項的一部分
     unreadable: bool = False      # 只看日期或金額讀不到的
+    payer: int | None = None      # 付錢的人
 
     @classmethod
     def from_args(cls, args):
@@ -291,7 +292,7 @@ class InvoiceFilter:
         return cls(start, end, kind if kind in DOCUMENT_KINDS else None,
                    category if category in CATEGORIES else None,
                    args.get("member", type=int), args.get("number", "").strip(),
-                   bool(args.get("unreadable")))
+                   bool(args.get("unreadable")), args.get("payer", type=int))
 
     def to_args(self):
         """換頁連結用的參數，沒有填的不放"""
@@ -331,6 +332,7 @@ def filter_invoices(invoices, criteria):
     for entry in read_invoices(invoices):
         invoice = entry.invoice
         if ((criteria.member and invoice.user_id != criteria.member)
+                or (criteria.payer and invoice.payer_id != criteria.payer)
                 or (criteria.kind and invoice.document_kind != criteria.kind)
                 or not _text_matches(criteria.number, invoice)
                 or (criteria.unreadable and entry.readable)):

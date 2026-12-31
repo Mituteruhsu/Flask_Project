@@ -30,6 +30,7 @@
             {{ fact("買方統編", invoice.buyer_invoice_num) }}
             {{ fact("隨機碼", invoice.random_code) }}
             {{ fact("讀取方式", method) }}
+            {{ fact("付款人", payer_name(invoice, nicknames)) }}
             {{ fact("記錄人", nicknames.get(invoice.user_id, invoice.owner.username)) }}
             {{ fact("記錄時間", invoice.created_at|taiwan_time) }}
         </dl>

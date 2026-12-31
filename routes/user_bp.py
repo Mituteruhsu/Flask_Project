@@ -7,12 +7,12 @@ from sqlalchemy.exc import SQLAlchemyError
 from core.database import db
 from database.models.family.family_member import FamilyMember
 from database.services.CRUD.services import invoice_service
-from routes.invoice_bp import back_url, detail_url, refuse
+from routes.invoice_bp import back_url, detail_url, payer_choices, refuse
 from services import stats_service
 from services.document_kinds import DOCUMENT_KINDS
-from services.export_service import CATEGORY_LABELS
+from services.export_service import CATEGORY_LABELS, FORMER_MEMBER, payer_name
 from services.invoice_fields import to_iso_date
-from services.record_form import RecordError, ask_about_date, parse_record, saved_form, version
+from services.record_form import RecordError, ask_about_date, parse_payer, parse_record, saved_form, version
 from utils.decorators import family_member_required
 
 user_bp = Blueprint("user", __name__, url_prefix="/user")
@@ -44,6 +44,8 @@ def taiwan_time(moment):
     """ 資料庫存的是主機當地時間（雲端主機是 UTC），顯示時換成台灣時間 """
     return moment.astimezone(stats_service.TAIWAN).strftime("%Y-%m-%d %H:%M")
 
+user_bp.add_app_template_global(payer_name)
+
 def chosen_view():
     """ 網址指定的分析優先，並記住供下次使用；沒有指定時用上次的選擇 """
     view = request.args.get("view")
@@ -70,6 +72,7 @@ def user_index():
         family=family,
         membership=membership,
         nicknames=family.nicknames,
+        former_member=FORMER_MEMBER,
         views=VIEWS,
         view=chosen_view(),
         report=stats_service.month_report(invoices, request.args.get("month")),
@@ -90,6 +93,7 @@ def user_invoices():
         "dashboard/user/invoices.html",
         membership=membership,
         nicknames=family.nicknames,
+        former_member=FORMER_MEMBER,
         criteria=criteria,
         result=stats_service.search_invoices(invoices, criteria, request.args.get("page", 1, type=int)),
         months=stats_service.months_with_invoices(invoices),
@@ -112,11 +116,13 @@ def user_edit_invoice(invoice_id):
     if request.method == "GET":
         return render_template("dashboard/invoice_form.html", data=saved_form(invoice),
                                back_url=back_url("user.user_index"),
+                               payers=payer_choices(membership, invoice),
                                kinds=DOCUMENT_KINDS, item_categories=CATEGORY_LABELS)
 
     data = request.get_json(silent=True)
     try:
         record = parse_record(data)
+        record["payer_user_id"] = parse_payer(data, payer_choices(membership, invoice), invoice.payer_id)
         duplicate = invoice_service.find_duplicate(
             invoice.user_id, record["document_kind"], record["invoice_num"], record["invoice_date"],
             exclude_id=invoice.id)

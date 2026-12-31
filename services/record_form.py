@@ -79,6 +79,7 @@ def saved_form(invoice):
         "開立日期": day,
         "推算總金額": total,
         "賣方統編": invoice.seller_invoice_num,
+        "付款人": invoice.payer_id,
         "買方統編": invoice.buyer_invoice_num,
         "品項": [asdict(item) for item in items],
         "整張分類": invoice.category,
@@ -124,6 +125,17 @@ def parse_record(data):
         "items_json": json.dumps([asdict(item) for item in items], ensure_ascii=False),
         "category": None if items else category,
     }
+
+
+def parse_payer(data, allowed, default):
+    """付錢的人的 user_id；沒有填時用 default，只能選 allowed 裡的人"""
+    value = data.get("付款人")
+    if value in (None, ""):
+        return default
+    payer = {str(user_id): user_id for user_id in allowed}.get(_text(value))
+    if payer is None:
+        raise RecordError("付款人不在家庭裡，請重新選擇")
+    return payer
 
 
 def scan_originals(data):

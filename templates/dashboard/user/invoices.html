@@ -41,6 +41,14 @@
             </select>
         </div>
         <div>
+            <label class="form-label" for="payer">誰付的錢</label>
+            <select id="payer" name="payer" class="form-select">
+                <option value="">全部</option>
+                {% for user_id, nickname in nicknames.items() %}<option value="{{ user_id }}"{% if user_id == criteria.payer %} selected{% endif %}>{{ nickname }}</option>{% endfor %}
+                {% if criteria.payer and criteria.payer not in nicknames %}<option value="{{ criteria.payer }}" selected>{{ former_member }}</option>{% endif %}
+            </select>
+        </div>
+        <div>
             <label class="form-label" for="member">記錄人</label>
             <select id="member" name="member" class="form-select">
                 <option value="">全部家人</option>

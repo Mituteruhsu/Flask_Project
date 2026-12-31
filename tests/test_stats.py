@@ -103,10 +103,10 @@ def test_every_part_of_the_report_shows_the_same_total(mom):
     add("kid", "1150603", "300", document_kind="receipt")
     result = report()
     assert result.total == 774.5
-    for parts in (result.categories, result.members):
+    for parts in (result.categories, result.payers):
         assert sum(amount for _, amount in parts) == result.total
     assert result.trend[-1] == ("2026-06", result.total)
-    assert result.members == [(user_id("mom"), 474.5), (user_id("kid"), 300)]
+    assert result.payers == [(user_id("mom"), 474.5), (user_id("kid"), 300)]
     assert result.kinds == [("invoice", 474.5, 2), ("receipt", 300, 1)]
     page = text(mom.get("/user/"))
     assert "momNT$474.5kidNT$300合計NT$774.5" in page
@@ -257,7 +257,7 @@ def test_items_view_shows_only_items_and_keeps_the_summary(mom):
     assert current_view(response) == ["常買哪些東西"]
     page = text(response)
     assert ITEMS in page and "家裡花了NT$90" in page
-    assert SPENDING not in page and "6個月的變化" not in page and "每個人記了多少" not in page
+    assert SPENDING not in page and "6個月的變化" not in page and "誰付了多少" not in page
 
 
 def test_changing_month_keeps_the_view(mom):

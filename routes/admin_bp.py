@@ -8,7 +8,7 @@ from database.models.user import User
 from database.models.RBAC.role import Role
 from database.models.family.family import Family
 from database.models.subscription.plan import Plan
-from database.services.CRUD.services import user_service, family_service, family_member_service
+from database.services.CRUD.services import user_service, family_service, family_member_service, invoice_service
 from core.database import db
 from core.login import renew_login
 from sqlalchemy import inspect, text
@@ -154,6 +154,9 @@ def admin_delete_user(user_id):
     # 單據與家庭都指向這個帳號，直接刪除會讓家人的帳目遺失，所以拒絕
     if user.invoices:
         flash(f"「{username}」存過單據，不能刪除", "warning")
+        return redirect(url_for("admin.admin_users"))
+    if invoice_service.filter_by(payer_user_id=user.id):
+        flash(f"有單據的付款人是「{username}」，不能刪除", "warning")
         return redirect(url_for("admin.admin_users"))
     if user.family_memberships or family_service.filter_by(owner_user_id=user.id):
         flash(f"「{username}」屬於一個家庭，請先移出家庭或刪除家庭", "warning")

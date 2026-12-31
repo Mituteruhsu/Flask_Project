@@ -9,10 +9,10 @@ from database.models.family.family_member import FamilyMember, FamilyRole
 from database.services.CRUD.services import invoice_service
 from routes.auth_bp import is_local_path
 from services.document_kinds import DOCUMENT_KINDS
-from services.export_service import CATEGORY_LABELS, full_table, read_items, to_csv, whole_category
+from services.export_service import CATEGORY_LABELS, full_table, payer_name, read_items, to_csv, whole_category
 from services.image_service import UnreadableImage
 from services.invoice_service import InvoiceService, method_label
-from services.record_form import RecordError, ask_about_date, parse_record, scan_originals, scanned_form
+from services.record_form import RecordError, ask_about_date, parse_payer, parse_record, scan_originals, scanned_form
 from services.stats_service import InvoiceFilter, filter_invoices, today
 from utils.decorators import get_active_membership
 
@@ -50,6 +50,15 @@ def detail_url(invoice):
     """ 明細頁的網址；看不到的單據（例如已停用的成員）回傳 None """
     return url_for("invoice.invoice_detail", invoice_id=invoice.id) if _can_view(invoice) else None
 
+def payer_choices(membership, invoice=None):
+    """ 可以選的付款人 {user_id: 名字}：啟用中的家人，編輯時再加上這張單據原本的付款人 """
+    if membership is None:
+        return {current_user.id: current_user.username}
+    choices = {member.user_id: member.nickname for member in membership.family.members if member.is_active}
+    if invoice:
+        choices.setdefault(invoice.payer_id, payer_name(invoice, membership.family.nicknames))
+    return choices
+
 def back_url(default):
     """ 處理完後回到原本的頁面（例如篩選過的單據列表），只接受站內路徑 """
     target = request.values.get("next", "")
@@ -66,6 +75,7 @@ def save_invoice():
     data = request.get_json(silent=True)
     try:
         record = parse_record(data)
+        record["payer_user_id"] = parse_payer(data, payer_choices(membership), current_user.id)
     except RecordError as error:
         return refuse(str(error), 400)
 
@@ -104,7 +114,7 @@ def base_view():
 @login_required
 def upload_view():
     return render_template('upload.html', kinds=DOCUMENT_KINDS, item_categories=CATEGORY_LABELS,
-                           today=today().isoformat())
+                           today=today().isoformat(), payers=payer_choices(get_active_membership()))
 
 @invoice_bp.route('/<int:invoice_id>', methods=['GET'])
 @login_required

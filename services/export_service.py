@@ -29,6 +29,7 @@ CATEGORY_LABELS = {
     "OTHER": "其他",
 }
 UNCATEGORIZED = "未分類"
+FORMER_MEMBER = "以前的家人"
 
 
 @dataclass(frozen=True)
@@ -108,6 +109,13 @@ def _difference_row(items, total):
     return [("（和總金額的差額）", None, None, difference, label)]
 
 
+def payer_name(invoice, nicknames):
+    """付錢的人；付錢的人已經離開家庭時不寫帳號，因為現在的家人可能不認識"""
+    if invoice.payer_id in nicknames:
+        return nicknames[invoice.payer_id]
+    return invoice.owner.username if invoice.payer_id == invoice.user_id else FORMER_MEMBER
+
+
 def full_table(invoices, nicknames):
     """
     整張表：一個品項一列，沒有品項的單據也有一列，分類和小計就是整張的分類和總金額。
@@ -131,11 +139,12 @@ def full_table(invoices, nicknames):
                 invoice.seller_invoice_num, invoice.buyer_invoice_num,
                 nicknames.get(invoice.user_id, invoice.owner.username), invoice.method,
                 DOCUMENT_KINDS[invoice.document_kind].label, invoice.shop_name,
+                payer_name(invoice, nicknames),
             ])
     return ExportTable(
         ["發票編號", "發票號碼", "日期", "月份", "發票總金額", "品項總筆數", "已取得品項數",
          "品項", "數量", "單價", "小計", "分類", "賣方統編", "買方統編", "記錄人", "辨識方法",
-         "單據種類", "店名"],
+         "單據種類", "店名", "付款人"],
         rows,
     )
 

@@ -161,16 +161,16 @@
         </div>
     </section>
 
-    {% if report.members %}
-    <section class="card" aria-labelledby="memberTitle">
+    {% if report.payers %}
+    <section class="card" aria-labelledby="payerTitle">
         <div class="card-body">
-            <h2 id="memberTitle">每個人記了多少</h2>
+            <h2 id="payerTitle">誰付了多少</h2>
             {% set rows = [] %}
-            {% for user_id, amount in report.members %}
-            {{- rows.append({"name": nicknames[user_id], "amount": amount, "url": url_for('user.user_invoices', month=report.month, member=user_id)}) or "" -}}
+            {% for user_id, amount in report.payers %}
+            {{- rows.append({"name": nicknames.get(user_id, former_member), "amount": amount, "url": url_for('user.user_invoices', month=report.month, payer=user_id)}) or "" -}}
             {% endfor %}
             {{ bar_list(rows, report.total) }}
-            <p class="chart-note">以存單據的人計算，不一定是付錢的人。</p>
+            <p class="chart-note">沒有選過付款人的單據，當作記錄的人付的。編輯單據就能修改。</p>
         </div>
     </section>
 

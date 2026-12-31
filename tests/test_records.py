@@ -141,7 +141,7 @@ def test_odd_scan_values_are_never_an_error(mom, odd):
             assert len(getattr(record, column) or "") <= InvoiceRecord.__table__.c[column].type.length
     assert mom.get(response.get_json()["detail_url"]).status_code == 200
     # 使用者填的欄位放進奇怪的型別時，不是存成功就是說明原因
-    for field in ("店名", "發票號碼", "開立日期", "推算總金額", "賣方統編", "品項", "整張分類", "已確認"):
+    for field in ("店名", "發票號碼", "開立日期", "推算總金額", "賣方統編", "品項", "整張分類", "付款人", "已確認"):
         assert keep(mom, **{field: odd}).status_code in (200, 400, 409), field
 
 
@@ -390,7 +390,7 @@ OLD_HEADERS = ["發票編號", "發票號碼", "日期", "月份", "發票總金
 
 def test_new_columns_are_added_after_the_old_ones(papers):
     rows = download(papers)
-    assert list(rows[0]) == [*OLD_HEADERS, "單據種類", "店名"]
+    assert list(rows[0]) == [*OLD_HEADERS, "單據種類", "店名", "付款人"]
     assert {(row["單據種類"], row["店名"]) for row in rows} == {
         ("發票", ""), ("收據", "7-ELEVEN 門市"), ("三聯單", ""), ("其他單據", "巷口麵店")}
 

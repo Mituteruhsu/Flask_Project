@@ -26,7 +26,8 @@ class User(UserMixin,TimestampMixin, SoftDeleteMixin, db.Model):
     target_sheet_id: Mapped[str] = mapped_column(String(100), nullable=True)
     
     # 一對多關聯：一個使用者擁有多筆發票紀錄
-    invoices: Mapped[list["InvoiceRecord"]] = relationship("InvoiceRecord", backref="owner", lazy=True)
+    invoices: Mapped[list["InvoiceRecord"]] = relationship(
+        "InvoiceRecord", backref="owner", lazy=True, foreign_keys="InvoiceRecord.user_id")
 
     # 多對多關聯：一個使用者可以有多個角色，一個角色也可以給多個使用者
     roles: Mapped[list["Role"]] = relationship("Role", secondary=user_roles, back_populates="users")

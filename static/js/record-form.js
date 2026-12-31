@@ -264,7 +264,9 @@ function createRecordForm(data, { saveText, url, onSaved, onChange, onRefused })
         input.name = kindName;
         input.checked = input.value === data["單據種類"];
     }
-    for (const input of form.querySelectorAll("[data-field]")) input.value = data[input.dataset.field] ?? "";
+    for (const input of form.querySelectorAll("[data-field]")) {
+        input.value = data[input.dataset.field] ?? input.dataset.default ?? "";
+    }
     for (const error of form.querySelectorAll("[data-error]")) {
         error.id = newId();
         (field(error.dataset.error) ?? find("fieldset")).setAttribute("aria-describedby", error.id);
