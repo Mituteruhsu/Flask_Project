@@ -1,4 +1,4 @@
-// static/js/upload.js：選照片 → 一張一張讀取 → 在各自的卡片核對 → 儲存打勾的（表單在 record-form.js）
+// static/js/upload.js：選照片 → 一張一張讀取 → 在各自的卡片核對 → 一張一張存，或一次儲存打勾的（表單在 record-form.js）
 // 「自己填寫」的沒有照片，直接從核對開始。存好的卡片會消失，沒有存的留在畫面上，可以繼續修改或刪除
 const MAX_UNSAVED = 10;
 const READ_TIMEOUT = 90000;       // 毫秒；太久沒有回應就當作失敗，讓下一張繼續
@@ -31,13 +31,14 @@ function showProgress() {
 
 function showChosen() {
     const ready = readyPhotos(), chosen = chosenPhotos();
+    const isBusy = isSaving || ready.some(({ root }) => root.inert);      // 同一張不能同時存兩次
     const total = roundMoney(chosen.reduce((sum, photo) => sum + (photo.total ?? 0), 0));
     saveBar.hidden = !ready.length;
     chosenText.textContent = isSaving ? "儲存中…"
         : chosen.length ? `已勾選 ${chosen.length} 張，共 ${formatMoney(total)}` : "核對好的單據請打勾";
     chooseAll.textContent = ready.length && chosen.length === ready.length ? "全部不選" : "全選";
-    chooseAll.disabled = isSaving;
-    saveChosen.disabled = isSaving || !chosen.length;
+    chooseAll.disabled = isBusy;
+    saveChosen.disabled = isBusy || !chosen.length;
 }
 
 function button(text, onClick) {
@@ -82,7 +83,11 @@ function showForm(photo, data) {
     photo.pick.addEventListener("change", showChosen);
     photo.state = "ready";
     const form = photo.form = createRecordForm(data, {
-        url: SAVE_URL,
+        saveText: "儲存這張", url: SAVE_URL,
+        onSaving: (isOn) => {
+            photo.root.inert = isOn;                              // 儲存中不能修改這張
+            showChosen();
+        },
         onSaved: () => {
             savedCount += 1;
             remove(photo);
@@ -94,6 +99,10 @@ function showForm(photo, data) {
             setHead(photo, ...(complete ? ["請核對", "check"] : ["要補資料", "problem"]), photo.parts);
             showChosen();
         },
+    });
+    // 核對到一半按 Enter 不會存，要按「儲存這張」
+    form.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" && !event.isComposing && event.target.matches("input")) event.preventDefault();
     });
     form.querySelector(".save-bar").append(button("刪除這張", () => drop(photo)));
 

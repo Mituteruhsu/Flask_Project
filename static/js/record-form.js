@@ -77,9 +77,9 @@ function linkLabels(root) {
  * 建立一張單據的表單。
  * data：掃描結果，或編輯頁的 form_data；送出的 JSON 也用同樣的名稱，看不懂的欄位原樣送回。
  * 一開始和每次內容改變時，用 { kind, day, total, complete } 呼叫 onChange；網站沒有接受時呼叫 onRefused。
- * 沒有給 saveText 時不顯示儲存鈕，由外面呼叫 form.save()；網站問問題時才出現「照樣儲存」。
+ * saveText 是儲存鈕的字，網站問問題時會換成「照樣儲存」。外面也能呼叫 form.save()；開始和結束儲存時呼叫 onSaving。
  */
-function createRecordForm(data, { saveText, url, onSaved, onChange, onRefused }) {
+function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, onRefused }) {
     const form = recordTemplate.content.cloneNode(true).firstElementChild;
     const find = (selector) => form.querySelector(selector);
     const field = (name) => find(`[data-field="${name}"]`);
@@ -170,8 +170,7 @@ function createRecordForm(data, { saveText, url, onSaved, onChange, onRefused })
     }
 
     function showSaveButton(text) {
-        saveButton.textContent = text ?? "";
-        saveButton.hidden = !text;
+        saveButton.textContent = text;
     }
 
     // 改過內容後，之前的說明與「照樣儲存」就不算數
@@ -209,6 +208,7 @@ function createRecordForm(data, { saveText, url, onSaved, onChange, onRefused })
     // 儲存中，表單下方的按鈕都不能按
     function setSaving(isSaving) {
         for (const button of form.querySelectorAll(".save-bar button")) button.disabled = isSaving;
+        onSaving?.(isSaving);
     }
 
     // 有沒填好的欄位時，把游標移過去並回傳 true；關起來的品項要先打開，游標才放得進去
@@ -260,7 +260,7 @@ function createRecordForm(data, { saveText, url, onSaved, onChange, onRefused })
     form.save = () => save(false);                  // 一次存好幾張時，每個問題都要重新問
     form.addEventListener("submit", (event) => {
         event.preventDefault();
-        if (!saveButton.hidden) save(confirmed);    // 沒有儲存鈕時，在欄位按 Enter 不會送出
+        save(confirmed);
     });
     form.addEventListener("input", changed);
     find("[data-add]").addEventListener("click", () => {
