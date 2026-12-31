@@ -19,8 +19,17 @@ from routes.invoice_bp import invoice_bp
 # ===========================
 app = Flask(__name__)
 
-# 隨機產生一個 SECRET_KEY，確保 CSRF 保護的安全性
-app.config['SECRET_KEY'] = os.urandom(24)
+# 正式環境 (APP_ENV=production) 的機密一律由環境變數提供，缺少時直接拒絕啟動
+IS_PRODUCTION = os.environ.get('APP_ENV') == 'production'
+if IS_PRODUCTION:
+    missing = [k for k in ('SECRET_KEY', 'DATABASE_URL', 'ADMIN_PASSWORD') if not os.environ.get(k)]
+    if missing:
+        raise RuntimeError(f"正式環境缺少必要的環境變數: {', '.join(missing)}")
+    app.config['SESSION_COOKIE_SECURE'] = True
+    app.config['REMEMBER_COOKIE_SECURE'] = True
+
+# 本機開發未設定 SECRET_KEY 時才隨機產生（重啟後需重新登入）
+app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY') or os.urandom(24)
 csrf = CSRFProtect(app)
 # print(f"Flask App 啟動中，使用的 SECRET_KEY 為: {app.config['SECRET_KEY']}")
 
@@ -38,7 +47,17 @@ DB_PATH = os.path.join(PROJECT_DIR, 'invoices.db')
 # ========================
 # 程式啟動時，立即初始化或檢查資料庫
 # 配置 Flask-SQLAlchemy 連線路徑
-app.config['SQLALCHEMY_DATABASE_URI'] = f"sqlite:///{DB_PATH}"
+# 有 DATABASE_URL 就用外部資料庫（PostgreSQL），否則使用本機 SQLite
+DATABASE_URL = os.environ.get('DATABASE_URL')
+if DATABASE_URL:
+    # 統一改用 psycopg 3 驅動
+    for prefix in ('postgres://', 'postgresql://'):
+        if DATABASE_URL.startswith(prefix):
+            DATABASE_URL = 'postgresql+psycopg://' + DATABASE_URL[len(prefix):]
+            break
+    # 連線閒置被資料庫關閉時自動重連
+    app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {'pool_pre_ping': True, 'pool_recycle': 280}
+app.config['SQLALCHEMY_DATABASE_URI'] = DATABASE_URL or f"sqlite:///{DB_PATH}"
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 
 # 核心：初始化 db 並與 app 綁定，防呆資料庫初始化，自動檢查並建立所有資料表

@@ -1,0 +1,17 @@
+.git
+.env*
+.dev.vars*
+.wrangler
+node_modules
+**/__pycache__
+*.db
+uploads
+routes/uploads
+docs
+worker
+package*.json
+wrangler.jsonc
+test_*.py
+*.jpg
+*.txt
+!requirements.txt

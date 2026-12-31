@@ -1,3 +1,4 @@
+import os
 from sqlalchemy import  inspect
 from core.database import db
 
@@ -8,6 +9,10 @@ class DatabaseSync:
     @staticmethod
     def sync_datatable():
         """ 核心：自動比對資料表結構，若有任何不符則自動重建 """
+        if os.environ.get('APP_ENV') == 'production':
+            DatabaseSync.sync_production()
+            return
+
         inspector = inspect(db.engine)
         need_rebuild = False
         
@@ -44,6 +49,17 @@ class DatabaseSync:
             
         else:
             print(" 資料庫多表結構完整性檢查通過，所有 Table 與欄位完全一致。")
+
+    @staticmethod
+    def sync_production():
+        """ 正式環境：只建立缺少的資料表，絕不刪除既有資料 """
+        db.create_all()
+        inspector = inspect(db.engine)
+        for table_name, table in db.metadata.tables.items():
+            db_columns = {col['name'] for col in inspector.get_columns(table_name)}
+            missing = set(table.columns.keys()) - db_columns
+            if missing:
+                raise RuntimeError(f"資料表 [{table_name}] 缺少欄位 {missing}，請先手動遷移資料庫")
 
     @staticmethod
     def rebuild():

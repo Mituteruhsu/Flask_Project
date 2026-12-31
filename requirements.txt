@@ -8,3 +8,7 @@ pyzbar==0.1.9
 rapidocr==3.9.0
 SQLAlchemy==2.0.51
 Werkzeug==3.1.8
+flashtext==2.7
+gunicorn==27.0.1
+onnxruntime==1.32.0
+psycopg[binary]==3.3.11

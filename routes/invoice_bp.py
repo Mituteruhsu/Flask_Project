@@ -1,7 +1,6 @@
 # routes/invoice_bp.py
 import os
-import sqlite3
-from flask_login import login_required
+from flask_login import current_user, login_required
 from flask import Blueprint, request, render_template, redirect, url_for, flash, jsonify
 
 from core.database import db
@@ -17,7 +16,6 @@ invoice_bp = Blueprint("invoice", __name__, url_prefix="/invoice")
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
 UPLOAD_FOLDER = os.path.join(PROJECT_DIR, 'uploads')
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)  # 確保資料夾存在
-DB_PATH = os.path.join(PROJECT_DIR, 'invoices.db')
 
 # 路由 1：負責「圖片上傳與辨識」，不負責存入資料庫
 @invoice_bp.route('/', methods=['GET', 'POST'])
@@ -54,6 +52,7 @@ def scan():
 
 # 路由 2（新增）：前端確認無誤後，按下確認儲存，發送 POST 請求到這裡
 @invoice_bp.route('/api/save_invoice', methods=['POST'])
+@login_required
 def save_invoice():
     """ 接收前端確認後的資料，並正式寫入 SQLAlchemy 資料庫 """
     try:
@@ -81,7 +80,7 @@ def save_invoice():
             item_quantity=data.get("品項數量"),
             items_price=data.get("品項單價"),
             method=data.get("辨識方法", "QR Code"),
-            user_id=None  # 初期尚未串接登入系統，先設為 None
+            user_id=current_user.id
         )
 
         db.session.add(new_record)
@@ -112,23 +111,22 @@ def upload_file():
 
 # 新增一個 API，讓前端隨時可以查閱歷史發票紀錄
 @invoice_bp.route('/history', methods=['GET'])
+@login_required
 def get_history():
-    """ 讀取資料庫，並依時間由新到舊回傳前 50 筆發票紀錄 """
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row  # 讓讀出來的資料可以用欄位名稱選取
-    cursor = conn.cursor()
-    cursor.execute('SELECT * FROM invoice_records ORDER BY created_at DESC LIMIT 50')
-    rows = cursor.fetchall()
-    conn.close()
+    """ 依時間由新到舊回傳目前使用者的前 50 筆發票紀錄 """
+    rows = (InvoiceRecord.query
+            .filter_by(user_id=current_user.id, is_deleted=False)
+            .order_by(InvoiceRecord.created_at.desc())
+            .limit(50).all())
 
     history_list = []
     for row in rows:
         history_list.append({
-            "序號": row["id"],
-            "發票號碼": row["invoice_num"],
-            "總金額": row["total_amount"],
-            "辨識管道": row["method"],
-            "記錄時間": row["created_at"]
+            "序號": row.id,
+            "發票號碼": row.invoice_num,
+            "總金額": row.total_amount,
+            "辨識管道": row.method,
+            "記錄時間": row.created_at.strftime("%Y-%m-%d %H:%M:%S")
         })
     return jsonify(history_list)
 # ===== ↑↑↑↑↑ 前端路由 與 API 串接 ↑↑↑↑↑ =====

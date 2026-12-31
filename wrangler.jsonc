@@ -1,0 +1,23 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "flask-project",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-17",
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "containers": [
+    {
+      "class_name": "FlaskContainer",
+      "scheduling_policy": "durable_object",
+      "images": { "base": { "dockerfile": "./Dockerfile" } }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "FLASK_CONTAINER", "class_name": "FlaskContainer" }]
+  },
+  "exports": {
+    "FlaskContainer": { "type": "durable-object", "storage": "sqlite" }
+  },
+  // 缺少任何一個機密時，部署會直接失敗
+  "secrets": { "required": ["DATABASE_URL", "SECRET_KEY", "ADMIN_PASSWORD"] }
+}
