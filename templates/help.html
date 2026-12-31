@@ -1,0 +1,218 @@
+{% extends "base.html" %}
+{% block title %}使用說明{% endblock %}
+
+{#
+  role：parent 家長 / child 小孩 / viewer 唯讀家人 / None 尚未加入家庭；is_admin 可以和任何一種同時成立。
+  每一段只顯示給能做這件事的人，連結也只放對方打得開的頁面。
+#}
+{% set can_save = role != 'viewer' %}
+{% macro page(endpoint, name) %}<a href="{{ url_for(endpoint) }}">{{ name }}</a>{% endmacro %}
+{% macro section(id, title) %}
+<section id="{{ id }}" class="card mb-4">
+    <div class="card-body text-dark">
+        <h2 class="h4">{{ title }}</h2>
+        {{ caller() }}
+    </div>
+</section>
+{% endmacro %}
+
+{% block content %}
+<h1 class="h3 text-dark mb-3">使用說明</h1>
+
+{% call section('role', '你的身份：' ~ ({'parent': '家長', 'child': '小孩', 'viewer': '唯讀家人'}.get(role, '尚未加入家庭')) ~ ('、管理員' if is_admin else '')) %}
+<p>
+    你的帳號是「{{ current_user.username }}」{% if family %}，你的家庭是「{{ family.name }}」{% endif %}。你可以：
+</p>
+<ul>
+    {% if can_save %}
+    <li>掃描並儲存發票：{{ page('invoice.upload_view', '掃描與匯出') }}</li>
+    {% endif %}
+    {% if role %}
+    <li>看全家最近的發票：{{ page('user.user_index', '我的 Dashboard') }}</li>
+    {% endif %}
+    {% if role == 'parent' %}
+    <li>編輯、刪除全家的發票，在{{ page('user.user_invoice_trash', '垃圾桶') }}復原</li>
+    <li>新增、編輯、移除家人：{{ page('family.family_members', '家庭成員管理') }}</li>
+    {% elif role == 'child' %}
+    <li>編輯、刪除自己的發票，在{{ page('user.user_invoice_trash', '垃圾桶') }}復原</li>
+    <li>看家裡有哪些成員：{{ page('family.family_members', '家庭成員管理') }}</li>
+    {% elif role == 'viewer' %}
+    <li>看被刪除的發票：{{ page('user.user_invoice_trash', '垃圾桶') }}</li>
+    <li>看家裡有哪些成員：{{ page('family.family_members', '家庭成員管理') }}</li>
+    {% endif %}
+    {% if can_save %}
+    <li>下載{{ '全家' if role else '自己' }}的發票檔案：{{ page('invoice.upload_view', '掃描與匯出') }}</li>
+    {% endif %}
+    {% if is_admin %}
+    <li>建立和修改帳號：{{ page('admin.admin_users', '使用者管理') }}</li>
+    <li>建立和修改家庭：{{ page('admin.admin_families', '家庭管理') }}</li>
+    {% endif %}
+</ul>
+{% if role == 'viewer' %}
+<p>你只能看，不能新增、修改、刪除或下載發票。需要的話，請家長幫你改身份。</p>
+{% elif not role %}
+<p>你還沒有加入家庭，所以網站上看不到已存的發票，也不能修改或刪除。想確認存了什麼，請下載檔案來看。</p>
+<p>想和家人一起記帳，請把你的帳號告訴家長，請對方把你加入。{% if is_admin %}你也可以自己新增一個家庭，並擔任家長。{% endif %}加入後，家人會看到你存過的發票。</p>
+{% endif %}
+<p class="mb-0">遇到問題時，請看下面的<a href="#problems">常見問題</a>。</p>
+{% endcall %}
+
+{% if can_save %}
+{% call section('scan', '掃描並儲存發票') %}
+<ol>
+    <li>打開{{ page('invoice.upload_view', '掃描與匯出') }}。</li>
+    <li>在「選擇發票照片」選一張照片，等候辨識完成。</li>
+    <li>拿紙本核對發票號碼、日期、總金額。不對就直接改。</li>
+    <li>按「確認並儲存」。看到「發票紀錄儲存成功！」才算存好。</li>
+</ol>
+<p class="mb-0">
+    照片有讀到 QR Code 時，資料比較準。沒有讀到時，網站會改用文字辨識，<strong>金額常會出錯，一定要對照紙本</strong>。
+</p>
+{% endcall %}
+{% endif %}
+
+{% if role %}
+{% call section('invoices', '看全家的發票') %}
+<p>打開{{ page('user.user_index', '我的 Dashboard') }}，「最近的發票紀錄」會列出全家最後存入的 10 張發票，也會寫出是誰記錄的。</p>
+{% if can_save %}
+<p class="mb-0">更早的發票不會列在這裡，也沒辦法修改。想看全部，請<a href="#download">下載檔案</a>。</p>
+{% else %}
+<p class="mb-0">更早的發票不會列在這裡。想看全部，請家長下載檔案給你。</p>
+{% endif %}
+{% endcall %}
+{% endif %}
+
+{# 新功能說明放這裡（一）：每月花費圖表、全部發票列表。完成後請一併修改上面「更早的發票不會列在這裡」 #}
+{# 新功能說明放這裡（二）：單張發票的詳細內容與品項 #}
+
+{% if role in ('parent', 'child') %}
+{% call section('change', '修改、刪除、復原發票') %}
+<p>{{ '你可以處理全家的發票。' if role == 'parent' else '你只能處理自己存的發票。家人的發票會顯示「無權限」。' }}</p>
+<ul class="mb-0">
+    <li><strong>修改：</strong>在{{ page('user.user_index', '我的 Dashboard') }}找到發票，按「編輯」，改好後按「儲存」。</li>
+    <li><strong>刪除：</strong>按「刪除」，再按確定。發票會先放進垃圾桶。</li>
+    <li><strong>復原：</strong>打開{{ page('user.user_invoice_trash', '垃圾桶') }}，按「復原」。</li>
+</ul>
+{% endcall %}
+{% endif %}
+
+{% if role == 'parent' %}
+{% call section('members', '新增或修改家人') %}
+<ol>
+    <li>先確認對方已經有帳號。帳號要由管理員建立，網站不能自己註冊。</li>
+    <li>打開{{ page('family.family_members', '家庭成員管理') }}，按{{ page('family.family_add_member', '＋ 新增成員') }}。</li>
+    <li>填對方的帳號或 Email 和暱稱，選擇身份，按「儲存」。</li>
+</ol>
+<p>要改暱稱或身份，在名單上按「編輯」。</p>
+<p>不想讓對方再看家裡的發票，可以取消勾選「啟用中」。對方存過的發票會留在家裡。</p>
+<p class="mb-0">按「移除」則會讓對方離開家庭，對方存的發票也不會再出現在家裡。家裡至少要有一位啟用中的家長。</p>
+{% endcall %}
+{% endif %}
+
+{% if can_save %}
+{% call section('download', '下載檔案，用 Excel 或 Google Sheet 打開') %}
+<ol>
+    <li>打開{{ page('invoice.upload_view', '掃描與匯出') }}，找到下方的「匯出 CSV」。</li>
+    <li>
+        想看每張發票的總金額，按「下載發票總表」。<br>
+        想看買了哪些東西，按「下載品項明細」。
+    </li>
+    <li>用 Excel 直接打開檔案。用 Google Sheet 的話，要自己從「檔案 → 匯入」選這個檔案。</li>
+</ol>
+<ul class="mb-0">
+    <li>檔案裡是{{ '全家' if role else '你自己' }}的發票，不包含已刪除的。</li>
+    <li>檔案不會自動更新。有新發票時，請重新下載。</li>
+    <li>品項明細只有從 QR Code 讀到的品項，可能不完整。算總花費請用發票總表。</li>
+</ul>
+{% endcall %}
+{% endif %}
+
+{% if is_admin %}
+{% call section('admin', '管理員：建立帳號和家庭') %}
+<ol>
+    <li>打開{{ page('admin.admin_users', '使用者管理') }}，按{{ page('admin.admin_create_user', '＋ 新增使用者') }}。</li>
+    <li>填帳號、Email、密碼。<strong>密碼一定要填</strong>，至少 6 個字，再告訴對方。</li>
+    <li>「角色」只有選 admin 的人會成為管理員。一般家人請選其他角色。</li>
+    <li>打開{{ page('admin.admin_families', '家庭管理') }}，按{{ page('admin.admin_create_family', '＋ 新增家庭') }}，填家庭名稱和家長的帳號。</li>
+    <li>其他家人由家長自己加入。家裡的身份也由家長設定。</li>
+</ol>
+<ul class="mb-0">
+    <li><strong>有人忘記密碼：</strong>在使用者管理按「編輯」，填新密碼後儲存。</li>
+    <li><strong>刪除帳號：</strong>已經存過發票或加入家庭的帳號，目前刪不掉。</li>
+    <li><strong>刪除家庭：</strong>家庭和成員名單會消失，不能復原。每個人的發票還在。</li>
+    <li>管理員不會自動看到別人家的帳本。要先加入那個家庭。</li>
+</ul>
+{% endcall %}
+{% endif %}
+
+{% call section('who', '誰可以做什麼') %}
+<div class="table-responsive">
+    <table class="table table-sm small align-middle text-center mb-2">
+        <thead>
+            <tr>
+                <th scope="col" class="text-start">要做的事</th>
+                <th scope="col" class="text-nowrap">家長</th>
+                <th scope="col">小孩</th>
+                <th scope="col">唯讀家人</th>
+                <th scope="col">未加入家庭</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for task, answers in [
+                ('儲存發票', ['可以', '可以', '不行', '可以']),
+                ('看發票', ['全家', '全家', '全家', '不行']),
+                ('修改、刪除、復原', ['全家', '自己的', '不行', '不行']),
+                ('下載檔案', ['全家', '全家', '不行', '自己的']),
+                ('看成員名單', ['可以', '可以', '可以', '不行']),
+                ('管理成員', ['可以', '不行', '不行', '不行']),
+            ] %}
+            <tr>
+                <th scope="row" class="text-start">{{ task }}</th>
+                {% for answer in answers %}<td class="text-nowrap">{{ answer }}</td>{% endfor %}
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+<p class="mb-0">管理員另外可以管理帳號和家庭。管理員也有自己的家庭身份，看發票時照上表。</p>
+{% endcall %}
+
+{% call section('problems', '常見問題') %}
+{% if can_save %}
+<h3 class="h6 fw-bold">讀不到 QR Code</h3>
+<p>請把發票攤平，在亮的地方重拍，讓左邊的 QR Code 清楚、完整。再選新照片試一次。還是不行，就對照紙本自己填。</p>
+
+<h3 class="h6 fw-bold">金額不對</h3>
+<p>
+    還沒儲存時，直接在「總金額」改。
+    {%- if role %}已經儲存的話，到{{ page('user.user_index', '我的 Dashboard') }}按「編輯」修改。
+    {%- else %}已經儲存的話，要先加入家庭才能修改。{% endif %}
+</p>
+
+<h3 class="h6 fw-bold">顯示「這張發票已經存過了」</h3>
+<p>你已經存過號碼和日期相同的發票，不用再存。{% if role %}但是網站不會檢查家人存過的發票。同一張發票請只由一個人存，不然會重複計算。{% endif %}</p>
+
+<h3 class="h6 fw-bold">刷卡單存不進去</h3>
+<p>儲存時一定要有發票號碼。刷卡單上沒有發票號碼，所以不能存。請改拍發票。</p>
+{% endif %}
+
+{% if role in ('parent', 'child') %}
+<h3 class="h6 fw-bold">不小心刪掉發票</h3>
+<p>打開{{ page('user.user_invoice_trash', '垃圾桶') }}，找到那張發票，按「復原」。{% if role == 'child' %}家人的發票要請家長復原。{% endif %}</p>
+{% elif role == 'viewer' %}
+<h3 class="h6 fw-bold">發票不見了</h3>
+<p>先看{{ page('user.user_invoice_trash', '垃圾桶') }}。如果在裡面，請家長幫忙復原。</p>
+{% endif %}
+
+{% if role == 'parent' or is_admin %}
+<h3 class="h6 fw-bold">家人加不進來</h3>
+<p>先檢查帳號或 Email 有沒有打錯，再確認對方已經有帳號。一個人只能屬於一個家庭，要先離開原本的家庭才能加入。</p>
+{% endif %}
+
+<h3 class="h6 fw-bold">想改密碼，或忘記密碼</h3>
+<p>{% if is_admin %}到{{ page('admin.admin_users', '使用者管理') }}修改。{% else %}網站目前不能自己改密碼，請管理員幫你改。{% endif %}</p>
+
+<h3 class="h6 fw-bold">可以設定預算嗎</h3>
+<p class="mb-0">目前沒有預算功能。</p>
+{% endcall %}
+{% endblock %}
