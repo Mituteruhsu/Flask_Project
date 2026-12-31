@@ -60,9 +60,10 @@ function linkLabels(root) {
 /**
  * 建立一張單據的表單。
  * data：掃描結果，或編輯頁的 form_data；送出的 JSON 也用同樣的名稱，看不懂的欄位原樣送回。
- * 一開始和每次內容改變時，用 { kind, day, total, complete } 呼叫 onChange。
+ * 一開始和每次內容改變時，用 { kind, day, total, complete } 呼叫 onChange；網站沒有接受時呼叫 onRefused。
+ * 沒有給 saveText 時不顯示儲存鈕，由外面呼叫 form.save()；網站問問題時才出現「照樣儲存」。
  */
-function createRecordForm(data, { saveText, url, onSaved, onChange }) {
+function createRecordForm(data, { saveText, url, onSaved, onChange, onRefused }) {
     const form = recordTemplate.content.cloneNode(true).firstElementChild;
     const find = (selector) => form.querySelector(selector);
     const field = (name) => find(`[data-field="${name}"]`);
@@ -151,10 +152,15 @@ function createRecordForm(data, { saveText, url, onSaved, onChange }) {
         });
     }
 
+    function showSaveButton(text) {
+        saveButton.textContent = text ?? "";
+        saveButton.hidden = !text;
+    }
+
     // 改過內容後，之前的說明與「照樣儲存」就不算數
     function changed() {
         confirmed = false;
-        saveButton.textContent = saveText;
+        showSaveButton(saveText);
         showMessage("");
         refresh();
     }
@@ -202,29 +208,39 @@ function createRecordForm(data, { saveText, url, onSaved, onChange }) {
         return true;
     }
 
-    form.addEventListener("submit", async (event) => {
-        event.preventDefault();
-        if (focusFirstProblem()) return;
+    // 回傳 "saved"、"refused"（要修改或確認）或 "broken"（網路中斷、登入過期，其他張也存不了）
+    async function save(isConfirmed) {
+        if (focusFirstProblem()) return "refused";
         setSaving(true);
         showMessage("");
         try {
-            const reply = await post(url, JSON.stringify({ ...data, ...values(), 已確認: confirmed }),
+            const reply = await post(url, JSON.stringify({ ...data, ...values(), 已確認: isConfirmed }),
                 { headers: { "Content-Type": "application/json" } });
             if (reply.success) {
                 onSaved(reply);
-                return;
+                return "saved";
             }
             if (reply.needs_confirm) {
                 confirmed = true;
                 if ("版本" in reply) data["版本"] = reply["版本"];
-                saveButton.textContent = "照樣儲存";
+                showSaveButton("照樣儲存");
             }
             showMessage(reply.message, reply.detail_url);
+            onRefused?.();
+            return "refused";
         } catch (error) {
             showMessage(error.message);
+            onRefused?.();
+            return "broken";
         } finally {
             setSaving(false);
         }
+    }
+
+    form.save = () => save(false);                  // 一次存好幾張時，每個問題都要重新問
+    form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        if (!saveButton.hidden) save(confirmed);    // 沒有儲存鈕時，在欄位按 Enter 不會送出
     });
     form.addEventListener("input", changed);
     find("[data-add]").addEventListener("click", () => {
@@ -269,7 +285,7 @@ function createRecordForm(data, { saveText, url, onSaved, onChange }) {
         element("dt", name, "col-5 col-md-3"), element("dd", value, "col-7 col-md-9 text-break"),
     ]));
     for (const item of data["品項"] ?? []) addItem(item, item.quantity === null || item.price === null);
-    saveButton.textContent = saveText;
+    showSaveButton(saveText);
     refresh();
     return form;
 }

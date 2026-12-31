@@ -226,6 +226,18 @@ summary.photo-head { grid-template-columns: 56px minmax(0, 1fr) auto 20px; curso
 summary.photo-head::-webkit-details-marker { display: none; }
 .photo-thumb { width: 56px; height: 56px; border: 1px solid var(--line); border-radius: 12px; object-fit: cover; }
 .photo-title { font-weight: 700; }
+.photo-item { position: relative; }
+.photo-pick { position: absolute; z-index: 1; inset: 0 auto auto 0; display: grid; place-items: center; width: 56px; height: 80px; cursor: pointer; }
+.photo-pick input { width: 26px; height: 26px; margin: 0; border: 2px solid var(--ink); cursor: pointer; }
+.photo-item summary.photo-head { padding-left: 60px; }
+.photo-item .save-bar { position: static; }          /* 儲存鈕固定在整頁下方，卡片裡的不用再固定 */
+.choose-bar { position: sticky; bottom: 0; z-index: 2; display: flex; flex-flow: row wrap; align-items: center; gap: 10px; padding: 12px 16px; box-shadow: 0 -4px 16px rgb(0 0 0 / .12); }
+.choose-bar[hidden] { display: none; }
+.choose-bar p { flex: 1 1 220px; }
+@media (max-width: 575px) {
+    .choose-bar p { flex-basis: 100%; }
+    .choose-bar .btn { flex: 1; }
+}
 .photo-sub { display: block; color: var(--ink-soft); font-size: .95rem; overflow-wrap: anywhere; }
 .photo-sub span { display: inline-block; }         /* 日期和金額不會從中間斷行 */
 .photo-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 16px 16px; }
@@ -233,7 +245,6 @@ summary.photo-head::-webkit-details-marker { display: none; }
 .state { padding: 4px 12px; border-radius: 14px; background: var(--mint-pale); font-size: .92rem; font-weight: 700; white-space: nowrap; }
 .state[data-state="check"] { background: var(--lemon); }
 .state[data-state="problem"] { background: #fbe3df; color: #8a2015; }
-.state[data-state="saved"] { background: var(--mint); }
 .photo-body { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 0 28px; padding: 4px 26px 0; border-top: 1px solid var(--line); }
 .photo-body .scan-preview { align-self: start; position: sticky; top: 12px; }
 .scan-preview { margin-top: 16px; }

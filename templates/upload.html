@@ -16,11 +16,23 @@
         <p class="form-text">發票、收據、三聯單都可以。照片只用來讀取內容，不會儲存。</p>
         <p id="tooMany" class="field-error" role="alert" hidden></p>
         <p id="progress" class="mb-0 fw-bold" role="status"></p>
+        <p id="savedLink" class="mt-2 mb-0" hidden>
+            {%- if current_user.family_memberships|selectattr('is_active')|list -%}
+            <a href="{{ url_for('user.user_invoices') }}" target="_blank">看已儲存的單據（開新分頁）</a>
+            {%- else -%}
+            建立或加入家庭後，就能看到存好的單據。
+            {%- endif -%}
+        </p>
     </div>
 </section>
 <div id="cards"></div>
+<div id="saveBar" class="card choose-bar" hidden>
+    <p id="chosen" class="m-0 fw-bold" role="status"></p>
+    <button type="button" id="chooseAll" class="btn btn-outline-dark">全選</button>
+    <button type="button" id="saveChosen" class="btn btn-dark">儲存打勾的</button>
+</div>
 
-{# 等待中、讀取中、讀取失敗、已儲存 #}
+{# 等待中、讀取中、讀取失敗 #}
 <template id="photoRow">
     <section class="card">
         <div class="photo-head">{{ photo_head() }}</div>
@@ -28,9 +40,11 @@
     </section>
 </template>
 
-{# 讀好了，等使用者核對 #}
+{# 讀好了，等使用者核對並打勾。勾選框放在 summary 外面，打勾時卡片才不會跟著開關 #}
 <template id="photoForm">
-    <details class="card photo-card">
+    <section class="card photo-item">
+    <label class="photo-pick"><input type="checkbox" class="form-check-input"></label>
+    <details class="photo-card">
         <summary class="photo-head">{{ photo_head() }}</summary>
         <div class="photo-body">
             <details class="scan-preview">
@@ -39,6 +53,7 @@
             </details>
         </div>
     </details>
+    </section>
 </template>
 {% include "_record_form.html" %}
 {% endblock %}

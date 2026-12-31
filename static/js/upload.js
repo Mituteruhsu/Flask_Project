@@ -1,24 +1,43 @@
-// static/js/upload.js：選照片 → 一張一張讀取 → 在各自的卡片核對、儲存（表單在 record-form.js）
+// static/js/upload.js：選照片 → 一張一張讀取 → 在各自的卡片核對 → 儲存打勾的（表單在 record-form.js）
+// 存好的卡片會消失，沒有存的留在畫面上，可以繼續修改或刪除
 const MAX_UNSAVED = 10;
 const READ_TIMEOUT = 90000;       // 毫秒；太久沒有回應就當作失敗，讓下一張繼續
 const ROW_STATES = {
-    waiting: ["等待中", ""], reading: ["讀取中…", ""], failed: ["讀取失敗", "problem"], saved: ["已儲存", "saved"],
+    waiting: ["等待中", ""], reading: ["讀取中…", ""], failed: ["讀取失敗", "problem"],
 };
 const photoInput = document.getElementById("photos");
 const tooMany = document.getElementById("tooMany");
 const progressText = document.getElementById("progress");
 const cards = document.getElementById("cards");
-const photos = [];                // state：waiting → reading → ready 或 failed → saved
+const saveBar = document.getElementById("saveBar");
+const chosenText = document.getElementById("chosen");
+const chooseAll = document.getElementById("chooseAll");
+const saveChosen = document.getElementById("saveChosen");
+const photos = [];                // 還沒儲存的；state：waiting → reading → ready 或 failed
 let lastNumber = 0;
+let savedCount = 0;
+let isSaving = false;
 
-const unsaved = () => photos.filter(({ state }) => state !== "saved");
+const readyPhotos = () => photos.filter(({ state }) => state === "ready");
+const chosenPhotos = () => readyPhotos().filter(({ pick }) => pick.checked);
 
 function showProgress() {
-    const left = unsaved().length;
-    const done = photos.length - left;
-    progressText.textContent = !photos.length ? ""
-        : left ? `共 ${photos.length} 張，已儲存 ${done} 張。還有 ${left} 張沒有儲存，離開這一頁就會不見。`
-            : `${done} 張都存好了。`;
+    const done = savedCount ? `已儲存 ${savedCount} 張。` : "";
+    const left = photos.length ? `還有 ${photos.length} 張沒有儲存，離開這一頁就會不見。` : "";
+    progressText.textContent = done + left;
+    document.getElementById("savedLink").hidden = !savedCount;
+    showChosen();
+}
+
+function showChosen() {
+    const ready = readyPhotos(), chosen = chosenPhotos();
+    const total = roundMoney(chosen.reduce((sum, photo) => sum + (photo.total ?? 0), 0));
+    saveBar.hidden = !ready.length;
+    chosenText.textContent = isSaving ? "儲存中…"
+        : chosen.length ? `已勾選 ${chosen.length} 張，共 ${formatMoney(total)}` : "核對好的單據請打勾";
+    chooseAll.textContent = ready.length && chosen.length === ready.length ? "全部不選" : "全選";
+    chooseAll.disabled = isSaving;
+    saveChosen.disabled = isSaving || !chosen.length;
 }
 
 function button(text, onClick) {
@@ -56,18 +75,27 @@ function showRow(photo, state, parts, ...actions) {
 
 function showForm(photo, data) {
     const nothingOpen = !cards.querySelector(".photo-card[open]");
-    photo.state = "ready";
     place(photo, "photoForm");
-    const form = createRecordForm(data, {
-        saveText: "儲存這張",
+    photo.card = photo.root.querySelector(".photo-card");
+    photo.pick = photo.root.querySelector(".photo-pick input");
+    photo.pick.setAttribute("aria-label", `要儲存第 ${photo.number} 張`);
+    photo.pick.addEventListener("change", showChosen);
+    photo.state = "ready";
+    const form = photo.form = createRecordForm(data, {
         url: SAVE_URL,
-        onSaved: (reply) => showSaved(photo, reply),
+        onSaved: () => {
+            savedCount += 1;
+            remove(photo);
+        },
+        onRefused: () => setHead(photo, "還沒儲存", "problem", photo.parts),
         onChange: ({ kind, day, total, complete }) => {
+            photo.total = total;
             photo.parts = [kind ?? "還沒選種類", day || "沒有日期", total === null ? "沒有金額" : formatMoney(total)];
             setHead(photo, ...(complete ? ["請核對", "check"] : ["要補資料", "problem"]), photo.parts);
+            showChosen();
         },
     });
-    form.querySelector(".save-bar").append(button("不存這張", () => drop(photo)));
+    form.querySelector(".save-bar").append(button("刪除這張", () => drop(photo)));
 
     const preview = photo.root.querySelector(".scan-preview");
     const image = preview.querySelector("img");
@@ -75,37 +103,67 @@ function showForm(photo, data) {
     image.addEventListener("error", () => preview.remove());      // 打不開的圖片不要留下破圖
     image.src = preview.querySelector("a").href = photo.url;
     photo.root.querySelector(".photo-body").append(form);
-    photo.root.open = nothingOpen;
+    photo.card.open = nothingOpen;
     showProgress();
 }
 
-// ==================== 儲存、不存 ====================
-// 打開下一張可以核對的卡片；後面沒有了就從頭找，都沒有時回傳 false
-function openNext(photo) {
-    const at = photos.indexOf(photo);
-    const next = [...photos.slice(at + 1), ...photos.slice(0, at)].find(({ state }) => state === "ready");
-    if (!next) return false;
-    next.root.open = true;
-    next.root.scrollIntoView({ block: "start" });
-    next.root.querySelector("summary").focus({ preventScroll: true });
-    return true;
+// ==================== 儲存、刪除 ====================
+function openCard(photo) {
+    photo.card.open = true;
+    photo.root.scrollIntoView({ block: "start" });
+    photo.card.querySelector("summary").focus({ preventScroll: true });
 }
 
-function showSaved(photo, reply) {
-    const link = element("a", "看明細", "btn btn-outline-dark");
-    Object.assign(link, { href: reply.detail_url, target: "_blank" });       // 開新分頁，其他卡片才不會不見
-    showRow(photo, "saved", photo.parts, link);
-    URL.revokeObjectURL(photo.url);
-    if (!openNext(photo)) link.focus();
-}
-
-function drop(photo) {
+function remove(photo) {
     photo.root.remove();
-    if (!cards.querySelector(".photo-card[open]") && !openNext(photo)) photoInput.focus();
     photos.splice(photos.indexOf(photo), 1);
     URL.revokeObjectURL(photo.url);
     showProgress();
+    if (!isSaving) focusNext();
 }
+
+// 一張處理完後，讓鍵盤和螢幕閱讀器停在下一個能用的地方
+function focusNext() {
+    const [next] = readyPhotos();
+    if (next && !cards.querySelector(".photo-card[open]")) openCard(next);
+    else if (!next) photoInput.focus();
+}
+
+function drop(photo) {
+    if (confirm(`要刪除第 ${photo.number} 張嗎？這張還沒有儲存，刪除後要重新選照片。`)) remove(photo);
+}
+
+// 打勾的一張一張存：存好的消失，沒存成功的留著並說明原因
+async function saveAllChosen() {
+    const chosen = chosenPhotos();
+    const problems = [];
+    isSaving = cards.inert = true;                                // 儲存中不能修改
+    showChosen();
+    for (const photo of chosen) {
+        const result = await photo.form.save();
+        if (result !== "saved") problems.push(photo);
+        if (result === "broken") break;                           // 其他張也會失敗，先不試
+    }
+    isSaving = cards.inert = false;
+    showProgress();
+    if (problems.length) {
+        progressText.textContent += `第 ${problems.map(({ number }) => number).join("、")} 張沒有存成功，請看卡片裡的說明。`;
+        openCard(problems[0]);
+        // 原因在卡片裡面，捲到看得見的地方
+        problems[0].root.querySelector(".save-message:not([hidden]), .field-error:not([hidden])")
+            ?.scrollIntoView({ block: "center" });
+    } else {
+        focusNext();
+    }
+}
+
+saveChosen.addEventListener("click", saveAllChosen);
+chooseAll.addEventListener("click", () => {
+    const ready = readyPhotos();
+    const checked = !ready.every(({ pick }) => pick.checked);
+    for (const { pick } of ready) pick.checked = checked;
+    showChosen();
+});
 
 // ==================== 讀取：一次只送一張 ====================
 function wait(photo) {
@@ -119,10 +177,10 @@ function showFailed(photo, message) {
     });
     const fillIn = button("自己填寫", () => {
         showForm(photo, {});
-        photo.root.open = true;
+        photo.card.open = true;
         photo.root.querySelector(".record-form input").focus();
     });
-    showRow(photo, "failed", [message], retry, fillIn, button("不存這張", () => drop(photo)));
+    showRow(photo, "failed", [message], retry, fillIn, button("刪除這張", () => drop(photo)));
 }
 
 async function readNext() {
@@ -153,7 +211,7 @@ function addPhoto(file) {
 
 photoInput.addEventListener("change", () => {
     const files = [...photoInput.files];
-    const room = MAX_UNSAVED - unsaved().length;
+    const room = MAX_UNSAVED - photos.length;
     photoInput.value = "";                                        // 同一張照片可以再選一次
     files.slice(0, room).forEach(addPhoto);
     tooMany.hidden = files.length <= room;
@@ -162,7 +220,7 @@ photoInput.addEventListener("change", () => {
 });
 
 window.addEventListener("beforeunload", (event) => {
-    if (!unsaved().length) return;
+    if (!photos.length) return;
     event.preventDefault();
     event.returnValue = true;                                     // 舊版瀏覽器要設定這個才會詢問
 });
