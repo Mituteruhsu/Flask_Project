@@ -64,6 +64,31 @@ Service Layer
 
 ---
 
+## 🚀 安裝與執行
+
+需要 Python 3.12 以上（建議 3.13）。
+
+```bash
+pip install -r requirements.txt
+```
+
+```bash
+python run.py
+```
+
+啟動後用瀏覽器開啟 <http://localhost:8000>。
+
+讀取 QR Code 需要 zbar。Windows 會一起裝好；Mac 與 Linux 要另外安裝，否則網站無法啟動：
+
+- Mac：`brew install zbar`（只支援 Apple 晶片、macOS 14 以上）
+- Ubuntu / Debian：`sudo apt install libzbar0 libgl1`
+
+執行測試：
+
+```bash
+python -m pytest tests
+```
+
 ## 🧭 專案資訊 (Project Information)
 | 分類 | 說明 |
 |------|------|
