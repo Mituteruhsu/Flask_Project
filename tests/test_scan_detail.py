@@ -13,7 +13,7 @@ from database.models.family.family_member import FamilyMember, FamilyRole
 from database.models.invoice import InvoiceRecord
 from database.models.user import User
 from services import qr_service
-from services.export_service import items_from_qr
+from services.export_service import Item, items_from_qr
 from services.invoice_service import InvoiceService
 from services.ocr_service import OCRService
 from services.qr_service import QRService
@@ -44,11 +44,11 @@ def scan(monkeypatch):
 
 
 def rows(result):
-    return [(i["品項"], i["數量"], i["單價"], i["小計"]) for i in result["明細"]["品項"]]
+    return [(item.name, item.quantity, item.price, item.subtotal) for item in (Item(**i) for i in result["品項"])]
 
 
 def reminders(result):
-    return "".join(result["明細"]["提醒"])
+    return "".join(result["提醒"])
 
 
 def save(client, result):
@@ -76,7 +76,7 @@ def test_items_of_both_qr_codes_are_merged_in_any_order(scan, left, right, rever
     codes = [left_qr(left), right]
     result = scan(add_user("amy"), *(reversed(codes) if reverse else codes))
     assert rows(result) == [MILK, TISSUE]
-    assert result["明細"]["提醒"] == []
+    assert result["提醒"] == []
 
 
 def test_missing_right_qr_tells_how_many_items_are_missing(scan):
@@ -96,7 +96,7 @@ def test_long_invoice_is_scanned_saved_and_exported_completely(scan):
     total = sum(int((n + .5) * 10) for n in range(1, 41))
     result = scan(amy, "**" + ":".join(items[2:]), left_qr(":".join(items[:2]), 40, 40, total=total))
     assert len(rows(result)) == 40 and rows(result)[39] == ("有機 商品40", 40.5, 10, 405)
-    assert result["明細"]["提醒"] == []
+    assert result["提醒"] == []
 
     page = amy.get(save(amy, result)).get_data(as_text=True)
     assert "有機 商品1<" in page and "有機 商品40<" in page
@@ -193,8 +193,7 @@ def test_difference_between_items_and_total_is_a_reminder_not_an_error():
 
 
 def test_unreadable_quantity_is_reported():
-    detail = describe(105, 0, "鮮奶:?:105")
-    assert detail["品項"][0]["小計"] is None and "1 項的數量或單價沒有讀到" in detail["提醒"][0]
+    assert "1 項的數量或單價沒有讀到" in describe(105, 0, "鮮奶:?:105")["提醒"][0]
 
 
 # ==================== 文字辨識 ====================

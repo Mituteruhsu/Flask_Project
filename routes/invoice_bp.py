@@ -1,6 +1,5 @@
 # routes/invoice_bp.py
 import os
-from dataclasses import asdict
 from flask_login import current_user, login_required
 from flask import Blueprint, Response, abort, current_app, flash, jsonify, redirect, render_template, request, url_for
 from sqlalchemy.exc import SQLAlchemyError
@@ -9,11 +8,10 @@ from core.database import db
 from database.models.family.family_member import FamilyMember, FamilyRole
 from database.services.CRUD.services import invoice_service
 from services.document_kinds import DOCUMENT_KINDS
-from services.export_service import full_table, items_from_qr, read_items, to_csv, whole_category
-from services.invoice_fields import to_iso_date, to_number
+from services.export_service import CATEGORY_LABELS, full_table, read_items, to_csv, whole_category
 from services.image_service import UnreadableImage
-from services.invoice_service import InvoiceService
-from services.record_form import RecordError, parse_record, scan_originals
+from services.invoice_service import InvoiceService, method_label
+from services.record_form import RecordError, parse_record, scan_originals, scanned_form
 from services.stats_service import InvoiceFilter, filter_invoices, today
 from utils.decorators import get_active_membership
 
@@ -32,36 +30,16 @@ def index():
 @invoice_bp.route('/scan', methods=['POST'])
 @login_required
 def scan():
-    if request.method == 'POST':
-        img_file = request.files.get('file')
-        if not img_file or img_file.filename == '':
-            return refuse("沒有收到照片，請重新選擇", 400)
-
-        try:
-            result = InvoiceService.recognize(img_file)
-            # 前端的日期與金額欄位需要標準格式，辨識不到時留空讓使用者填寫
-            result["開立日期"] = to_iso_date(result.get("開立日期"))
-            result["推算總金額"] = to_number(result.get("推算總金額"))
-            if result.get("發票號碼") == "未偵測到":
-                result["發票號碼"] = None
-            # 什麼都沒讀到時，使用者仍可自己填寫
-            result.setdefault("辨識方法", "手動輸入")
-            items = items_from_qr(result.get("77個字元後的資料"))
-            result["品項"] = [asdict(item) for item in items]
-            result["明細"] = InvoiceService.describe(
-                items, result["推算總金額"], result.get("銷售額"),
-                result.get("品項總筆數"), result.get("已讀右方QR"))
-            if result.get("照片中發票數", 1) > 1:
-                result["明細"]["提醒"].insert(
-                    0, "照片裡不只一張發票，這裡只讀了其中一張，右邊 QR Code 的品項也沒有加入。請一次拍一張。")
-            return jsonify(result)
-
-        except UnreadableImage as error:
-            return refuse(str(error), 400)
-
-        except Exception:
-            current_app.logger.exception("照片辨識失敗")
-            return refuse("照片沒有讀成功，請稍後再試一次", 500)
+    img_file = request.files.get('file')
+    if not img_file or img_file.filename == '':
+        return refuse("沒有收到照片，請重新選擇", 400)
+    try:
+        return jsonify(scanned_form(InvoiceService.recognize(img_file)))
+    except UnreadableImage as error:
+        return refuse(str(error), 400)
+    except Exception:
+        current_app.logger.exception("照片辨識失敗")
+        return refuse("照片沒有讀成功，請稍後再試一次", 500)
 
 def refuse(message, status, **details):
     """ 沒有成功時的回覆；message 會直接顯示給使用者 """
@@ -118,7 +96,7 @@ def base_view():
 @invoice_bp.route('/upload', methods=['GET'])
 @login_required
 def upload_view():
-    return render_template('upload.html', kinds=DOCUMENT_KINDS)
+    return render_template('upload.html', kinds=DOCUMENT_KINDS, item_categories=CATEGORY_LABELS)
 
 @invoice_bp.route('/<int:invoice_id>', methods=['GET'])
 @login_required
@@ -127,10 +105,11 @@ def invoice_detail(invoice_id):
     invoice = invoice_service.get_by_id(invoice_id)
     if not invoice or invoice.is_deleted or not _can_view(invoice):
         abort(404)
+    items = read_items(invoice)
     detail = InvoiceService.describe(
-        read_items(invoice), invoice.total_amount, invoice.sales_amount, invoice.total_item_count)
-    return render_template('invoice_detail.html', invoice=invoice, detail=detail,
-                           whole_category=whole_category(invoice))
+        items, invoice.total_amount, invoice.sales_amount, invoice.total_item_count)
+    return render_template('invoice_detail.html', invoice=invoice, items=items, detail=detail,
+                           whole_category=whole_category(invoice), method=method_label(invoice.method))
 
 def _can_view(invoice):
     if invoice.user_id == current_user.id:

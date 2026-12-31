@@ -7,12 +7,15 @@ from sqlalchemy.exc import OperationalError
 
 # test_export 會先指定測試用的資料庫再載入 app，必須第一個匯入
 from test_export import add_user, app, clean_database, download, save  # noqa: F401
+from test_ledger import edit_invoice, form_content
+from test_scan_detail import left_qr, scan  # noqa: F401
 from test_stats import add, text
 from core.database import db
 from database.models.family.family_member import FamilyRole
 from database.models.invoice import InvoiceRecord
 from database.services.CRUD.services import invoice_service
 from services import stats_service
+from services.ocr_service import OCRService
 
 
 def table(client, **conditions):
@@ -169,6 +172,9 @@ def test_two_equal_receipts_on_one_day_are_saved_after_asking(mom):
     for url in (first, second):
         mom.post(f"/user/invoices/{url.rsplit('/', 1)[1]}/restore")
     assert len(table(mom)) == 2
+    # 也都能編輯，不會互相當成重複
+    for url in (first, second):
+        assert edit_invoice(mom, url.rsplit("/", 1)[1], 店名="巷口麵店").status_code == 200
 
 
 @pytest.mark.parametrize("changes", [{"total": 351}, {"day": "2026-01-07"}])
@@ -216,3 +222,97 @@ def test_searching_na_finds_only_documents_without_a_number(mom):
     assert totals("na") == ["1"]
     assert totals("NA1") == ["2"] and totals("a") == ["2"]
     assert len(totals("")) == 2
+
+
+# ==================== 編輯 ====================
+def original(record):
+    """掃描讀到的原文，編輯後不可以改變"""
+    with app.app_context():
+        invoice = db.session.get(InvoiceRecord, record)
+        return invoice.after77_data, invoice.random_code, invoice.sales_amount, invoice.items_detail, invoice.method
+
+
+def test_editing_changes_the_report_the_detail_page_and_the_export(mom):
+    record = add("mom", "2026-01-06", "379", "鮮奶:2:90:衛生紙:1:199")       # 以前存的，還沒有核對過的品項
+    before = original(record)
+    items = form_content(mom.get(f"/user/invoices/{record}/edit"))["品項"]
+    assert [(item["name"], item["category"]) for item in items] == [("鮮奶", "FOOD"), ("衛生紙", "HOUSEHOLD_GOODS")]
+
+    items[0].update(name="貓罐頭", quantity=3, price=60, category="ENTERTAINMENT")
+    assert edit_invoice(mom, record, 品項=items).status_code == 200
+    assert table(mom) == [("貓罐頭", "3", "60", "180", "娛樂"), ("衛生紙", "1", "199", "199", "生活用品")]
+    detail = text(mom.get(f"/invoice/{record}"))
+    assert "貓罐頭娛樂360180" in detail and "鮮奶" not in detail
+    assert "生活用品NT$199娛樂NT$180合計NT$379" in text(mom.get("/user/?month=2026-01"))
+    assert "貓罐頭1次3NT$180" in text(mom.get("/user/?month=2026-01&view=items"))
+    assert original(record) == before
+
+
+def test_removing_every_item_uses_the_whole_category(mom):
+    record = add("mom", "2026-01-06", "379", "鮮奶:2:90:衛生紙:1:199")
+    assert edit_invoice(mom, record, 品項=[], 整張分類="EDUCATION").status_code == 200
+    assert table(mom) == [("", "", "", "379", "教育")]
+    assert "教育NT$379合計NT$379" in text(mom.get("/user/?month=2026-01"))
+    # 又加了品項之後，整張的分類就不再算
+    edit_invoice(mom, record, 品項=[MILK])
+    assert "未分類NT$284飲食NT$95合計NT$379" in text(mom.get("/user/?month=2026-01"))
+
+
+def test_unreadable_old_values_are_shown_but_not_filled_in(mom):
+    record = add("mom", "未偵測到", "看不清楚")
+    with app.app_context():
+        db.session.get(InvoiceRecord, record).items_detail = "牛奶 一瓶"
+        db.session.commit()
+    content = form_content(mom.get(f"/user/invoices/{record}/edit"))
+    assert content["開立日期"] is None and content["推算總金額"] is None
+    assert content["看不懂的原文"] == {"開立日期": "未偵測到", "推算總金額": "看不清楚"}
+    assert content["以前寫的品項"] == "牛奶 一瓶"
+    assert edit_invoice(mom, record, 開立日期="2026-01-06", 推算總金額=30).status_code == 200
+    content = form_content(mom.get(f"/user/invoices/{record}/edit"))
+    assert content["看不懂的原文"] == {} and content["推算總金額"] == 30
+
+
+def test_item_names_cannot_break_out_of_the_edit_page(mom):
+    record = add("mom", "2026-01-06", "1")
+    evil = "</script><script>alert(1)</script>"
+    edit_invoice(mom, record, 店名=evil, 品項=[{**MILK, "name": evil}])
+    page = mom.get(f"/user/invoices/{record}/edit")
+    assert evil not in page.text and form_content(page)["品項"][0]["name"] == evil
+
+
+def test_failed_edit_keeps_the_old_values(mom, monkeypatch):
+    record = add("mom", "2026-01-06", "100")
+
+    def broken(*_, **__):
+        raise OperationalError("UPDATE invoice_records", {}, Exception("disk full"))
+    monkeypatch.setattr(invoice_service, "update", broken)
+    response = edit_invoice(mom, record, 推算總金額=5)
+    assert response.status_code == 500 and response.get_json()["message"] == "沒有存成功，請稍後再試一次"
+    assert saved()[0][3] == "100"
+
+
+# ==================== 掃描結果放進表單 ====================
+def test_text_reading_fills_the_form_without_guessing(mom, scan, monkeypatch):
+    monkeypatch.setattr(OCRService, "ocr_process", lambda image: "安心診所 醫療費用收據\n就診日期 115/01/06\n總計 350")
+    form = scan(mom)
+    assert (form["單據種類"], form["發票號碼"], form["開立日期"], form["推算總金額"], form["整張分類"]) == (
+        "receipt", None, "2026-01-06", 350, "MEDICAL")
+    assert form["品項"] == [] and not form.get("店名")
+    assert "金額常會出錯" in form["提醒"][0] and ["讀取方式", "文字辨識"] in form["更多資料"]
+    url = mom.post("/invoice/api/save_invoice", json=form).get_json()["detail_url"]
+    assert "分類醫療" in text(mom.get(url)) and table(mom) == [("", "", "", "350", "醫療")]
+
+
+def test_unreadable_photo_leaves_everything_to_the_user(mom, scan, monkeypatch):
+    monkeypatch.setattr(OCRService, "ocr_process", lambda image: None)
+    form = scan(mom)
+    assert [form.get(key) for key in ("單據種類", "發票號碼", "開立日期", "推算總金額", "整張分類")] == [None] * 5
+    assert "讀不到內容" in form["提醒"][0]
+
+
+def test_scan_leaves_the_sum_check_to_the_form(mom, scan):
+    form = scan(mom, left_qr("鮮 奶:2:90:毛巾:?:5", count=2, total_count=3), "**湯匙:1:10")
+    assert [text for text in form["提醒"] if "小計" in text or "單價" in text] == []
+    assert dict(form["更多資料"])["隨機碼"] == "1234"
+    page = text(mom.get(mom.post("/invoice/api/save_invoice", json=form).get_json()["detail_url"]))
+    assert "品項小計加起來是190元" in page and "1項的數量或單價沒有讀到" in page

@@ -175,7 +175,50 @@ a.bar-row:hover .bar-name { text-decoration: underline; }
 .trend a[aria-current] { font-weight: 900; }
 .trend a[aria-current] i { background: var(--ink); }
 
-/* ===== 掃描發票 ===== */
+/* ===== 單據表單（掃描頁與編輯頁共用） ===== */
+html { scroll-padding-bottom: 90px; }            /* 用鍵盤跳欄位時，不會被固定在下面的按鈕蓋住 */
+.record-form h3 { margin: 24px 0 8px; font-size: 1.2rem; }
+.field-error { color: #a82a1c; font-weight: 700; }
+.more-toggle { min-height: 44px; padding: 9px 0; font-weight: 700; }
+
+/* 單據種類：大按鈕，說明直接寫在按鈕裡 */
+.kind-picker { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.kind-picker label { display: block; height: 100%; padding: 8px 12px; border: 1px solid #7c9a98; border-radius: 12px; background: #fff; cursor: pointer; }
+.kind-picker strong, .kind-picker small { display: block; }
+.kind-picker small { color: var(--ink-soft); line-height: 1.4; }
+.kind-picker input:checked + label { border-color: var(--ink); background: var(--ink); color: #fff; }
+.kind-picker input:checked + label small { color: #d5e8e5; }
+.kind-picker input:focus-visible + label { outline: 3px solid var(--ink); outline-offset: 3px; }
+.kind-picker.is-invalid label { border-color: #a82a1c; }
+
+/* 品項：平常只看一行，點開才修改 */
+.item-list { border-top: 1px solid var(--line); }
+.item-list:empty { border-top: 0; }
+.item-row { border-bottom: 1px solid var(--line); }
+.item-row > summary { display: grid; grid-template-columns: minmax(0, 1fr) auto 20px; gap: 2px 12px; align-items: center; min-height: 52px; padding: 8px 4px; cursor: pointer; list-style: none; }
+.item-row > summary::-webkit-details-marker { display: none; }
+.item-row > summary::after { content: ""; width: 10px; height: 10px; border: solid var(--ink); border-width: 0 3px 3px 0; transform: rotate(45deg); justify-self: center; }
+.item-row[open] > summary::after { transform: rotate(-135deg); }
+.item-row > summary:hover { background: var(--mint-pale); }
+.item-name { display: block; font-weight: 700; overflow-wrap: anywhere; }
+.item-category { color: var(--ink-soft); font-size: .92rem; }
+.item-category i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 50%; background: var(--category, #b7c6c5); }
+.item-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.2fr) minmax(0, .7fr) minmax(0, .8fr) auto; gap: 10px 12px; align-items: end; padding: 4px 4px 16px; }
+.items-sum { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 16px; margin: 12px 4px 0; font-weight: 700; }
+.items-note { margin: 2px 4px 0; color: var(--ink-soft); }
+
+.save-bar { position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 20px; padding: 12px 0; border-top: 1px solid var(--line); background: #fff; }
+.save-bar .save-message { flex: 1 0 100%; margin: 0; }
+
+@media (max-width: 767.98px) {
+    .kind-picker { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .item-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .item-fields > .wide { grid-column: 1 / -1; }
+    .item-fields .btn { justify-self: start; }
+    .save-bar .btn { flex: 1; }
+}
+
+/* ===== 掃描單據 ===== */
 .scan-preview { margin-top: 16px; }
 .scan-preview summary { min-height: 44px; padding: 9px 0; font-weight: 700; }
 .scan-preview a { display: block; width: fit-content; max-width: 100%; }

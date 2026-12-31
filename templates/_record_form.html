@@ -1,0 +1,94 @@
+{#
+  單據表單：掃描頁與編輯頁共用，由 static/js/record-form.js 複製使用。
+  需要 kinds（單據種類）與 item_categories（分類），由路由傳入。
+#}
+<template id="recordForm" data-csrf-token="{{ csrf_token() }}">
+    <form class="record-form" novalidate>
+        <ul class="alert alert-warning ps-4 mt-3" data-reminders hidden></ul>
+        <fieldset class="my-3">
+            <legend class="form-label fs-6">單據種類</legend>
+            <div class="kind-picker">
+                {% for key, kind in kinds.items() %}
+                <div><input type="radio" value="{{ key }}" class="visually-hidden"><label><strong>{{ kind.label }}</strong><small>{{ kind.hint }}</small></label></div>
+                {% endfor %}
+            </div>
+            <p class="field-error mb-0" data-error="單據種類" hidden>請選一種</p>
+        </fieldset>
+        <div class="row g-3">
+            <div class="col-6">
+                <label class="form-label">日期</label>
+                <input type="date" class="form-control" data-field="開立日期">
+                <p class="field-error mb-0" data-error="開立日期" hidden>請填日期</p>
+                <p class="form-text mb-0" data-original="開立日期" hidden></p>
+            </div>
+            <div class="col-6">
+                {# 不加 inputmode：iPhone 的數字鍵盤沒有負號 #}
+                <label class="form-label">總金額</label>
+                <input type="number" step="any" class="form-control" data-field="推算總金額">
+                <p class="field-error mb-0" data-error="推算總金額" hidden>請填金額</p>
+                <p class="form-text mb-0" data-original="推算總金額" hidden></p>
+            </div>
+            <div class="col-6">
+                <label class="form-label" data-number-label></label>
+                <input class="form-control" maxlength="50" placeholder="NA" autocomplete="off" data-field="發票號碼">
+                <p class="form-text mb-0" data-number-hint></p>
+            </div>
+            <div class="col-6">
+                <label class="form-label">店名</label>
+                <input class="form-control" maxlength="100" autocomplete="off" data-field="店名">
+                <p class="form-text mb-0">之後找單據比較好認</p>
+            </div>
+        </div>
+
+        <h3>買了什麼</h3>
+        <p class="text-break" data-old-items hidden></p>
+        <div data-whole>
+            <label class="form-label">這張單據算在哪一類</label>
+            <select class="form-select" data-field="整張分類">
+                <option value="">還沒決定（算在未分類）</option>
+                {% for key, label in item_categories.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+            </select>
+            <p class="form-text">想分開記的話，可以加品項。</p>
+        </div>
+        <div class="item-list"></div>
+        <p class="items-sum" hidden><span>品項合計</span><span data-sum></span></p>
+        <p class="items-note" role="status" hidden></p>
+        <button type="button" class="btn btn-outline-dark btn-sm mt-3" data-add>＋ 加品項</button>
+
+        <details class="mt-3">
+            <summary class="more-toggle">更多資料</summary>
+            <div class="row g-3 mt-0">
+                <div class="col-6"><label class="form-label">賣方統編</label><input class="form-control" maxlength="20" autocomplete="off" data-field="賣方統編"></div>
+                <div class="col-6"><label class="form-label">買方統編</label><input class="form-control" maxlength="20" autocomplete="off" data-field="買方統編"></div>
+            </div>
+            <dl class="row mt-3 mb-0" data-facts></dl>
+        </details>
+
+        <div class="save-bar">
+            <p class="save-message alert alert-warning" role="alert" hidden></p>
+            <button type="submit" class="btn btn-dark"></button>
+        </div>
+    </form>
+</template>
+
+<template id="itemRow">
+    <details class="item-row">
+        <summary>
+            <span><span class="item-name"></span><span class="item-category"><i></i><span></span></span></span>
+            <span class="amount"></span>
+        </summary>
+        <div class="item-fields">
+            <div class="wide"><label class="form-label">品名</label><input class="form-control" maxlength="200" autocomplete="off" data-item="name"></div>
+            <div class="wide">
+                <label class="form-label">分類</label>
+                <select class="form-select" data-item="category">
+                    <option value="">自動判斷</option>
+                    {% for key, label in item_categories.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+                </select>
+            </div>
+            <div><label class="form-label">數量</label><input type="number" step="any" class="form-control" data-item="quantity"></div>
+            <div><label class="form-label">單價</label><input type="number" step="any" class="form-control" data-item="price"></div>
+            <button type="button" class="btn btn-outline-danger btn-sm" data-remove>刪除</button>
+        </div>
+    </details>
+</template>

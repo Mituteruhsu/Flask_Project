@@ -22,8 +22,8 @@
             {{ fact("賣方統編", invoice.seller_invoice_num) }}
             {{ fact("買方統編", invoice.buyer_invoice_num) }}
             {{ fact("隨機碼", invoice.random_code) }}
-            {% if not detail["品項"] %}{{ fact("分類", whole_category) }}{% endif %}
-            {{ fact("讀取方式", {"AI-OCR": "文字辨識"}.get(invoice.method, invoice.method)) }}
+            {% if not items %}{{ fact("分類", whole_category) }}{% endif %}
+            {{ fact("讀取方式", method) }}
             {{ fact("記錄人", invoice.owner.username) }}
             {{ fact("記錄時間", invoice.created_at.strftime("%Y-%m-%d %H:%M")) }}
         </dl>
@@ -35,7 +35,7 @@
         {% endif %}
 
         <h5>品項明細</h5>
-        {% if detail["品項"] %}
+        {% if items %}
         <table class="table align-middle">
             <thead>
                 <tr>
@@ -46,12 +46,12 @@
                 </tr>
             </thead>
             <tbody>
-                {% for item in detail["品項"] %}
+                {% for item in items %}
                 <tr>
-                    <td class="text-break">{{ item["品項"] }}<div class="small text-muted">{{ item["分類"] }}</div></td>
-                    <td class="text-end">{{ amount(item["數量"]) }}</td>
-                    <td class="text-end">{{ amount(item["單價"]) }}</td>
-                    <td class="text-end">{{ amount(item["小計"]) }}</td>
+                    <td class="text-break">{{ item.name }}<div class="small text-muted">{{ item.label }}</div></td>
+                    <td class="text-end">{{ amount(item.quantity) }}</td>
+                    <td class="text-end">{{ amount(item.price) }}</td>
+                    <td class="text-end">{{ amount(item.subtotal) }}</td>
                 </tr>
                 {% endfor %}
             </tbody>

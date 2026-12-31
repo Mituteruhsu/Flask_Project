@@ -193,15 +193,6 @@ class InvoiceService(BaseService):
                      and to_number(record.total_amount) == to_number(total_amount)
                      and not is_another_invoice(record)), None)
 
-    def update_invoice_from_form(self, invoice_id: int, form) -> InvoiceRecord:
-        """ 處理發票表單更新並提交資料庫 """
-        invoice = self.get_by_id(invoice_id)
-        if not invoice:
-            return None
-        form.populate_obj(invoice)
-        db.session.commit()
-        return invoice
-
     def soft_delete(self, invoice_id: int) -> bool:
         """ 軟刪除：標記 is_deleted 並寫入刪除時間 """
         invoice = self.get_by_id(invoice_id)

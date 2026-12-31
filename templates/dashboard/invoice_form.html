@@ -1,22 +1,21 @@
 {% extends "base.html" %}
-{% from "dashboard/form_modal.html" import simple_field %}
-{% block title %}編輯發票{% endblock %}
+{% block title %}編輯單據{% endblock %}
 
 {% block content %}
 <div class="page-head">
-    <h1 class="page-title">編輯發票</h1>
+    <h1 class="page-title">編輯單據</h1>
     <a href="{{ back_url }}" class="btn btn-outline-dark btn-sm">返回</a>
 </div>
+<section class="card"><div class="card-body pb-0" id="editor"></div></section>
+{% include "_record_form.html" %}
+{% endblock %}
 
-<form method="POST" class="card card-body form-card">
-    {{ form.hidden_tag() }}
-    {{ simple_field(form.invoice_num) }}
-    {{ simple_field(form.invoice_date) }}
-    {{ simple_field(form.total_amount) }}
-    {{ simple_field(form.buyer_invoice_num) }}
-    {{ simple_field(form.seller_invoice_num) }}
-    {{ simple_field(form.items_detail) }}
-    <p class="text-muted">品項明細僅供備查；匯出的品項表以發票 QR Code 的原始內容為準，不受這裡的修改影響。</p>
-    <button type="submit" class="btn btn-dark">儲存</button>
-</form>
+{% block extra_js %}
+<script type="application/json" id="recordData">{{ data|tojson }}</script>
+<script src="{{ url_for('static', filename='js/record-form.js') }}"></script>
+<script>
+    document.getElementById("editor").append(createRecordForm(
+        JSON.parse(document.getElementById("recordData").textContent),
+        { saveText: "儲存", url: location.href, onSaved: (reply) => location.assign(reply.redirect) }));
+</script>
 {% endblock %}

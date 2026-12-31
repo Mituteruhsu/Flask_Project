@@ -1,5 +1,7 @@
 """家庭帳本測試。執行方式：python -m pytest tests"""
+import json
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -233,9 +235,18 @@ def invoice_id(client):
     return export(client, "invoices")[0]["發票編號"]
 
 
-def edit_invoice(client, record_id, **changes):
-    data = {"invoice_num": "AB12345678", "invoice_date": "2026-01-06", "total_amount": "379", **changes}
-    return client.post(f"/user/invoices/{record_id}/edit", data=data, follow_redirects=True)
+def form_content(page):
+    """編輯頁交給表單的內容"""
+    return json.loads(re.search(r'id="recordData">(.*?)</script>', page.text, re.S).group(1))
+
+
+def edit_invoice(client, record_id, next_page="", **changes):
+    """打開編輯頁、改幾個欄位再送出；打不開的人直接送出"""
+    url = f"/user/invoices/{record_id}/edit"
+    page = client.get(url)
+    content = form_content(page) if page.status_code == 200 else {
+        "單據種類": "invoice", "發票號碼": "AB12345678", "開立日期": "2026-01-06", "推算總金額": 379}
+    return client.post(url, query_string={"next": next_page}, json={**content, **changes})
 
 
 def test_invoice_edit_uses_the_same_format_as_saving():
@@ -243,23 +254,24 @@ def test_invoice_edit_uses_the_same_format_as_saving():
     save(mom)
     record = invoice_id(mom)
     assert f"/user/invoices/{record}/edit" in mom.get("/user/").text
-    assert 'value="AB12345678"' in mom.get(f"/user/invoices/{record}/edit").text
-    page = edit_invoice(mom, record, invoice_num="cd-87654321", invoice_date="115/2/3", total_amount="NT$ 1,250")
-    assert "發票資料已更新" in page.text
+    assert form_content(mom.get(f"/user/invoices/{record}/edit"))["發票號碼"] == "AB12345678"
+    reply = edit_invoice(mom, record, 發票號碼="cd-87654321", 開立日期="115/2/3", 推算總金額="NT$ 1,250").get_json()
+    assert "單據已更新" in mom.get(reply["redirect"]).text
     [row] = export(mom, "invoices")
     assert (row["發票號碼"], row["日期"], row["發票總金額"]) == ("CD87654321", "2026-02-03", "1250")
     assert len(export(mom, "items")) == 2       # 品項資料不受影響
 
 
 @pytest.mark.parametrize("field, value, message", [
-    ("invoice_num", "A" * 51, "最多 50 個字"),
-    ("invoice_date", "", "請填寫開立日期"), ("invoice_date", "2026-13-40", "日期格式不正確"),
-    ("total_amount", "", "請填寫總金額"), ("total_amount", "很多", "總金額必須是數字")])
+    ("單據種類", None, "請選擇單據種類"), ("發票號碼", "A" * 51, "最多 50 個字"),
+    ("開立日期", "", "請填寫日期和總金額"), ("開立日期", "2026-13-40", "日期看不懂"),
+    ("推算總金額", None, "請填寫日期和總金額"), ("推算總金額", "很多", "總金額必須是數字")])
 def test_invalid_invoice_edit_changes_nothing(field, value, message):
     mom = add_user("mom", "許家", FamilyRole.PARENT)
     save(mom)
     before = export(mom, "invoices")
-    assert message in edit_invoice(mom, invoice_id(mom), **{field: value}).text
+    refused = edit_invoice(mom, invoice_id(mom), **{field: value})
+    assert refused.status_code == 400 and message in refused.get_json()["message"]
     assert export(mom, "invoices") == before
 
 
@@ -268,7 +280,8 @@ def test_invoice_cannot_be_edited_into_a_duplicate_of_its_owner():
     save(kid)
     save(kid, 發票號碼="CD12345678")
     record = next(row["發票編號"] for row in export(kid, "invoices") if row["發票號碼"] == "CD12345678")
-    assert "號碼與日期相同" in edit_invoice(mom, record).text
+    refused = edit_invoice(mom, record, 發票號碼="AB12345678")
+    assert refused.status_code == 409 and "號碼與日期相同" in refused.get_json()["message"]
     assert sorted(row["發票號碼"] for row in export(kid, "invoices")) == ["AB12345678", "CD12345678"]
 
 
@@ -281,9 +294,9 @@ def test_who_can_change_an_invoice(family, role, status):
     record = invoice_id(kid)
     assert actor.get(f"/user/invoices/{record}/edit").status_code == status
     assert (f"/user/invoices/{record}/edit" in actor.get("/user/").text) is (status == 200)
-    assert edit_invoice(actor, record, total_amount="1").status_code == status
+    assert edit_invoice(actor, record, 推算總金額=1).status_code == status
     assert export(kid, "invoices")[0]["發票總金額"] == ("1" if status == 200 else "379")
-    assert edit_invoice(kid, record, total_amount="2").status_code == 200
+    assert edit_invoice(kid, record, 推算總金額=2).status_code == 200
     if status == 403:
         assert actor.post(f"/user/invoices/{record}/delete").status_code == 403
         kid.post(f"/user/invoices/{record}/delete")
@@ -296,7 +309,7 @@ def test_deleted_invoice_must_be_restored_before_editing():
     save(mom)
     record = invoice_id(mom)
     mom.post(f"/user/invoices/{record}/delete")
-    assert edit_invoice(mom, record, total_amount="1").status_code == 404
+    assert edit_invoice(mom, record, 推算總金額=1).status_code == 404
 
 
 def test_old_history_endpoint_is_gone():

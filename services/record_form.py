@@ -1,7 +1,10 @@
 # services/record_form.py
 """
-單據表單：掃描後儲存與編輯共用同一套檢查。
-資料來自瀏覽器，一律當成不可信；檢查不過時丟出 RecordError，內容就是要給使用者看的話。
+單據表單：掃描頁與編輯頁共用。
+
+- scanned_form、saved_form 準備表單一開始的內容，兩者格式相同，也就是 static/js/record-form.js 的 data
+- parse_record、scan_originals 檢查表單送回來的 JSON。資料來自瀏覽器，一律當成不可信；
+  檢查不過時丟出 RecordError，內容就是要給使用者看的話
 """
 import json
 from dataclasses import asdict
@@ -10,8 +13,9 @@ from datetime import timedelta
 from database.models.invoice import InvoiceRecord
 from services import stats_service
 from services.document_kinds import DOCUMENT_KINDS
-from services.export_service import CATEGORY_LABELS, make_item
+from services.export_service import CATEGORY_LABELS, items_from_qr, make_item, read_items
 from services.invoice_fields import NO_NUMBER, to_document_num, to_iso_date, to_number
+from services.invoice_service import InvoiceService, method_label
 
 MAX_ITEMS = 200
 MAX_NAME = 200
@@ -29,6 +33,68 @@ class RecordError(ValueError):
     """填寫的內容不能儲存；訊息是給使用者看的"""
 
 
+# ==================== 表單一開始的內容 ====================
+METHOD_REMINDERS = {
+    "AI-OCR": "沒有讀到 QR Code，以下是文字辨識的結果，金額常會出錯，請對照紙本。",
+    "手動輸入": "這張照片讀不到內容，請換一張清楚的照片，或直接自己填寫。",
+}
+
+
+def scanned_form(scan):
+    """InvoiceService.recognize 的結果，加上表單需要的內容；讀不到的留空，讓使用者填寫"""
+    method = scan.get("辨識方法", "手動輸入")
+    number = to_document_num(scan.get("發票號碼"))
+    total = to_number(scan.get("推算總金額"))
+    items = items_from_qr(scan.get("77個字元後的資料"))
+    detail = InvoiceService.describe(items, total, scan.get("銷售額"), scan.get("品項總筆數"), scan.get("已讀右方QR"))
+    reminders = [METHOD_REMINDERS[method]] if method in METHOD_REMINDERS else []
+    if scan.get("照片中發票數", 1) > 1:
+        reminders.append("照片裡不只一張發票，這裡只讀了其中一張，右邊 QR Code 的品項也沒有加入。請一次拍一張。")
+    return {
+        **scan,
+        "辨識方法": method,
+        "發票號碼": None if number == NO_NUMBER else number,
+        "開立日期": to_iso_date(scan.get("開立日期")),
+        "推算總金額": total,
+        "品項": [asdict(item) for item in items],
+        "整張分類": scan.get("分類") if scan.get("分類") != "OTHER" else None,
+        "提醒": [*reminders, *detail["提醒"]],
+        "更多資料": _facts(method, scan.get("隨機碼"), detail),
+    }
+
+
+def saved_form(invoice):
+    """已儲存的單據；以前存的日期或金額看不懂時留空，另外附上原文"""
+    items = read_items(invoice)
+    day, total = to_iso_date(invoice.invoice_date), to_number(invoice.total_amount)
+    detail = InvoiceService.describe(items, total, invoice.sales_amount, invoice.total_item_count)
+    unreadable = {"開立日期": invoice.invoice_date if day is None else None,
+                  "推算總金額": invoice.total_amount if total is None else None}
+    return {
+        "單據種類": invoice.document_kind,
+        "發票號碼": None if invoice.invoice_num == NO_NUMBER else invoice.invoice_num,
+        "店名": invoice.shop_name,
+        "開立日期": day,
+        "推算總金額": total,
+        "賣方統編": invoice.seller_invoice_num,
+        "買方統編": invoice.buyer_invoice_num,
+        "品項": [asdict(item) for item in items],
+        "整張分類": invoice.category,
+        "更多資料": _facts(invoice.method, invoice.random_code, detail),
+        "看不懂的原文": {name: text for name, text in unreadable.items() if text},
+        "以前寫的品項": None if items else invoice.items_detail,
+    }
+
+
+def _facts(method, random_code, detail):
+    """「更多資料」裡只能看的內容；沒有的就不列出來"""
+    facts = [("讀取方式", method_label(method)), ("隨機碼", random_code)]
+    facts += [(name, f"{detail[key]:,}") for name, key in (("銷售額（未稅）", "銷售額"), ("稅額", "稅額"))
+              if detail[key] is not None]
+    return [fact for fact in facts if fact[1]]
+
+
+# ==================== 檢查送回來的內容 ====================
 def parse_record(data):
     """檢查表單送來的 JSON，回傳 {資料庫欄位: 值}"""
     if not isinstance(data, dict):

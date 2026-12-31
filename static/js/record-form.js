@@ -1,0 +1,266 @@
+// static/js/record-form.js：單據表單，掃描頁與編輯頁共用（畫面在 templates/_record_form.html）
+// 單據內容來自外部，一律用 textContent 或 value 放進畫面，不可使用 innerHTML
+const recordTemplate = document.getElementById("recordForm");
+const itemTemplate = document.getElementById("itemRow");
+let csrfToken = recordTemplate.dataset.csrfToken;
+let lastId = 0;
+
+const newId = () => `record${++lastId}`;
+const readNumber = (input) => (input.value === "" ? null : Number(input.value));
+const formatMoney = (amount) =>
+    `${amount < 0 ? "−" : ""}NT$ ${Math.abs(amount).toLocaleString("zh-TW", { maximumFractionDigits: 2 })}`;
+const roundMoney = (amount) => Math.round(amount * 100) / 100;
+
+function element(tag, text, className = "") {
+    const node = document.createElement(tag);
+    node.textContent = text;
+    node.className = className;
+    return node;
+}
+
+// ==================== 和伺服器溝通 ====================
+// 重新登入後，這一頁原本的安全碼可能失效；重新讀取這一頁，換成新的
+async function renewToken() {
+    const page = new DOMParser().parseFromString(await (await fetch(location.href)).text(), "text/html");
+    const fresh = page.getElementById("recordForm")?.dataset.csrfToken;
+    csrfToken = fresh ?? csrfToken;
+    return Boolean(fresh);
+}
+
+async function send(url, options) {
+    try {
+        return await fetch(url, options);
+    } catch {
+        throw new Error("網路中斷，沒有完成，請再試一次");
+    }
+}
+
+// 回傳伺服器的 JSON；success 是 false 時由呼叫的人處理。沒有得到 JSON 就丟出可以直接顯示的錯誤
+async function post(url, body, options = {}, mayRetry = true) {
+    const response = await send(url, {
+        method: "POST", body, ...options, headers: { "X-CSRFToken": csrfToken, ...options.headers },
+    });
+    if (response.headers.get("Content-Type")?.includes("application/json")) return response.json();
+    const expired = response.redirected || response.status === 400;      // 被帶到登入頁，或安全碼失效
+    if (!expired) throw new Error("沒有成功，請稍後再試一次");
+    if (mayRetry && await renewToken()) return post(url, body, options, false);
+    throw new Error("登入已過期，請在新分頁登入後，回來再按一次");
+}
+
+// ==================== 表單 ====================
+function linkLabels(root) {
+    for (const label of root.querySelectorAll(".form-label:not(legend)")) {
+        label.nextElementSibling.id = label.htmlFor = newId();
+    }
+}
+
+/**
+ * 建立一張單據的表單。
+ * data：掃描結果，或編輯頁的 form_data；送出的 JSON 也用同樣的名稱，看不懂的欄位原樣送回。
+ * 內容改變時送出 recordchange 事件，detail 是 { kind, day, total, complete }。
+ */
+function createRecordForm(data, { saveText, url, onSaved }) {
+    const form = recordTemplate.content.cloneNode(true).firstElementChild;
+    const find = (selector) => form.querySelector(selector);
+    const field = (name) => find(`[data-field="${name}"]`);
+    const saveButton = find("[type=submit]");
+    const message = find(".save-message");
+    const kindInputs = [...form.querySelectorAll(".kind-picker input")];
+    const itemRows = () => [...form.querySelectorAll(".item-row")];
+    const chosenKind = () => kindInputs.find((input) => input.checked);
+    let confirmed = false;        // 使用者看過「可能重複」的說明了
+    linkLabels(form);
+
+    // 沒填的必填欄位，照畫面上的順序
+    const missingFields = () => [
+        ["單據種類", kindInputs[0], !chosenKind()],
+        ["開立日期", field("開立日期"), !field("開立日期").value],
+        ["推算總金額", field("推算總金額"), readNumber(field("推算總金額")) === null],
+    ].filter(([, , missing]) => missing);
+
+    function showMessage(text, link) {
+        message.replaceChildren(text);
+        if (link) {
+            const anchor = element("a", "看那一張（開新分頁）");
+            Object.assign(anchor, { href: link, target: "_blank" });
+            message.append(" ", anchor);
+        }
+        message.hidden = !text;
+    }
+
+    function readItem(row) {
+        const input = (name) => row.querySelector(`[data-item="${name}"]`);
+        return {
+            name: input("name").value, quantity: readNumber(input("quantity")), price: readNumber(input("price")),
+            category: input("category").value || null,
+        };
+    }
+
+    function refreshItem(row) {
+        const { name, quantity, price } = readItem(row);
+        const select = row.querySelector("select");
+        const subtotal = quantity === null || price === null ? null : roundMoney(quantity * price);
+        const isDiscount = price !== null && price * (quantity ?? 1) < 0;
+        const label = isDiscount ? "折扣" : select.selectedOptions[0].text;
+        row.querySelector(".item-name").textContent = name.trim() || "（還沒填品名）";
+        const category = row.querySelector(".item-category");
+        category.dataset.category = label;
+        category.lastElementChild.textContent =
+            label + (subtotal !== null && quantity !== 1 ? `・${quantity} × ${price.toLocaleString("zh-TW")}` : "");
+        const amount = row.querySelector(".amount");
+        amount.textContent = subtotal === null ? "沒有讀到" : formatMoney(subtotal);
+        amount.classList.toggle("unreadable", subtotal === null);
+        return subtotal;
+    }
+
+    function describeGap(sum, unread, total) {
+        const gap = roundMoney(total - sum);
+        const start = unread ? `有 ${unread} 項沒有數量或單價。` : "";
+        if (Math.abs(gap) < 1) return `${start}和總金額一樣。`;
+        return start + (gap > 0
+            ? `比總金額少 ${formatMoney(gap)}，這個差額會算在「未分類」。可能是稅，或有品項沒讀到。`
+            : `比總金額多 ${formatMoney(-gap)}，這個差額會算在「折扣與差額」。`);
+    }
+
+    function refresh() {
+        const subtotals = itemRows().map(refreshItem);
+        const known = subtotals.filter((subtotal) => subtotal !== null);
+        const sum = roundMoney(known.reduce((total, subtotal) => total + subtotal, 0));
+        const total = readNumber(field("推算總金額"));
+        const hasItems = subtotals.length > 0;
+        find("[data-whole]").hidden = hasItems;
+        find(".items-sum").hidden = !hasItems;
+        find("[data-sum]").textContent = formatMoney(sum);
+        find(".items-note").hidden = !hasItems || total === null;
+        find(".items-note").textContent = describeGap(sum, subtotals.length - known.length, total);
+
+        const kind = chosenKind();
+        const isInvoice = !kind || kind.value === "invoice";
+        find("[data-number-label]").textContent = isInvoice ? "發票號碼" : "單據號碼";
+        find("[data-number-hint]").textContent = isInvoice ? "找不到就留空，會記成 NA" : "沒有就留空，會記成 NA";
+
+        const missing = missingFields().map(([name]) => name);
+        for (const error of form.querySelectorAll("[data-error]")) error.hidden = !missing.includes(error.dataset.error);
+        find(".kind-picker").classList.toggle("is-invalid", !kind);
+        form.dispatchEvent(new CustomEvent("recordchange", { bubbles: true, detail: {
+            kind: kind?.nextElementSibling.firstElementChild.textContent, day: field("開立日期").value, total,
+            complete: missing.length === 0,
+        } }));
+    }
+
+    // 改過內容後，之前的說明與「照樣儲存」就不算數
+    function changed() {
+        confirmed = false;
+        saveButton.textContent = saveText;
+        showMessage("");
+        refresh();
+    }
+
+    function addItem(item, open) {
+        const row = itemTemplate.content.cloneNode(true).firstElementChild;
+        for (const name of ["name", "quantity", "price", "category"]) {
+            row.querySelector(`[data-item="${name}"]`).value = item[name] ?? "";
+        }
+        linkLabels(row);
+        row.open = open;
+        row.querySelector("[data-remove]").addEventListener("click", () => {
+            row.remove();
+            changed();
+            find("[data-add]").focus();
+        });
+        find(".item-list").append(row);
+        return row;
+    }
+
+    function values() {
+        const fields = [...form.querySelectorAll("[data-field]")].map((input) => [input.dataset.field, input.value]);
+        return {
+            ...Object.fromEntries(fields), 單據種類: chosenKind()?.value,
+            推算總金額: readNumber(field("推算總金額")), 品項: itemRows().map(readItem),
+        };
+    }
+
+    // 回傳第一個要修改的欄位；關起來的品項要先打開，游標才放得進去
+    function focusFirstProblem() {
+        const [missing] = missingFields();
+        const badItem = [...form.querySelectorAll("[data-item]")].find((input) =>
+            input.validity.badInput || (input.dataset.item === "name" && !input.value.trim()));
+        if (!missing && !badItem) return false;
+        if (!missing) {
+            badItem.closest(".item-row").open = true;
+            showMessage(badItem.dataset.item === "name" ? "有品項還沒填品名，不需要的話請刪除" : "有品項的數字看不懂，請再檢查一次");
+        }
+        (missing?.[1] ?? badItem).focus();
+        return true;
+    }
+
+    form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if (focusFirstProblem()) return;
+        saveButton.disabled = true;
+        showMessage("");
+        try {
+            const reply = await post(url, JSON.stringify({ ...data, ...values(), 確認不是重複: confirmed }),
+                { headers: { "Content-Type": "application/json" } });
+            if (reply.success) {
+                onSaved(reply);
+                return;
+            }
+            if (reply.needs_confirm) {
+                confirmed = true;
+                saveButton.textContent = "照樣儲存";
+            }
+            showMessage(reply.message, reply.detail_url);
+        } catch (error) {
+            showMessage(error.message);
+        } finally {
+            saveButton.disabled = false;
+        }
+    });
+    form.addEventListener("input", changed);
+    find("[data-add]").addEventListener("click", () => {
+        const row = addItem({ quantity: 1 }, true);
+        changed();
+        row.querySelector("input").focus();
+    });
+    // 在品項裡按 Enter 是填完這一項，不是儲存整張單據
+    find(".item-list").addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" || event.isComposing || !event.target.matches("input")) return;
+        event.preventDefault();
+        const row = event.target.closest(".item-row");
+        row.open = false;
+        row.querySelector("summary").focus();
+    });
+
+    // ---------- 放進資料 ----------
+    const kindName = newId();
+    for (const input of kindInputs) {
+        input.id = input.nextElementSibling.htmlFor = newId();
+        input.name = kindName;
+        input.checked = input.value === data["單據種類"];
+    }
+    for (const input of form.querySelectorAll("[data-field]")) input.value = data[input.dataset.field] ?? "";
+    for (const error of form.querySelectorAll("[data-error]")) {
+        error.id = newId();
+        (field(error.dataset.error) ?? find("fieldset")).setAttribute("aria-describedby", error.id);
+    }
+    for (const [name, original] of Object.entries(data["看不懂的原文"] ?? {})) {
+        const note = find(`[data-original="${name}"]`);
+        note.textContent = `原本記的是「${original}」`;
+        note.hidden = false;
+    }
+    if (data["以前寫的品項"]) {
+        find("[data-old-items]").textContent = `以前寫的品項：${data["以前寫的品項"]}`;
+        find("[data-old-items]").hidden = false;
+    }
+    const reminders = data["提醒"] ?? [];
+    find("[data-reminders]").replaceChildren(...reminders.map((text) => element("li", text)));
+    find("[data-reminders]").hidden = reminders.length === 0;
+    find("[data-facts]").replaceChildren(...(data["更多資料"] ?? []).flatMap(([name, value]) => [
+        element("dt", name, "col-5 col-md-3"), element("dd", value, "col-7 col-md-9 text-break"),
+    ]));
+    for (const item of data["品項"] ?? []) addItem(item, item.quantity === null || item.price === null);
+    saveButton.textContent = saveText;
+    refresh();
+    return form;
+}

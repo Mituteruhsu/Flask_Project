@@ -6,6 +6,7 @@ import pytest
 
 # test_export 會先指定測試用的資料庫再載入 app，必須第一個匯入
 from test_export import add_user, app, clean_database  # noqa: F401
+from test_ledger import edit_invoice
 from core.database import db
 from database.models.family.family_member import FamilyRole
 from database.models.invoice import InvoiceRecord
@@ -373,9 +374,8 @@ def test_list_requires_a_family():
 def test_editing_and_deleting_return_to_the_filtered_list(mom):
     record = add("mom", "2026-06-01", "10", number="AB12345678")
     back = "/user/invoices?month=2026-06&page=2"
-    data = {"invoice_num": "AB12345678", "invoice_date": "2026-06-01", "total_amount": "20"}
-    edited = mom.post(f"/user/invoices/{record}/edit", query_string={"next": back}, data=data)
-    assert edited.location == back
+    assert edit_invoice(mom, record, back, 推算總金額=20).get_json()["redirect"] == back
+    assert edit_invoice(mom, record, "//evil.example/", 推算總金額=21).get_json()["redirect"] == "/user/"
     assert mom.post(f"/user/invoices/{record}/delete", data={"next": "//evil.example/"}).location == "/user/"
     record = add("mom", "2026-06-01", "10")
     assert mom.post(f"/user/invoices/{record}/delete", data={"next": back}).location == back

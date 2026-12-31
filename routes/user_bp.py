@@ -1,12 +1,18 @@
 # routes/user_bp.py
-from flask import Blueprint, render_template, redirect, request, session, url_for, flash, abort, g
+from flask import (Blueprint, render_template, redirect, request, session, url_for, flash, abort, g,
+                   current_app, jsonify)
 from flask_login import login_required
+from sqlalchemy.exc import SQLAlchemyError
 
-from forms.invoice_forms import InvoiceForm
+from core.database import db
 from database.models.family.family_member import FamilyMember
 from database.services.CRUD.services import invoice_service
 from routes.auth_bp import is_local_path
+from routes.invoice_bp import detail_url, refuse
 from services import stats_service
+from services.document_kinds import DOCUMENT_KINDS
+from services.export_service import CATEGORY_LABELS
+from services.record_form import RecordError, parse_record, saved_form
 from utils.decorators import family_member_required
 
 user_bp = Blueprint("user", __name__, url_prefix="/user")
@@ -94,25 +100,33 @@ def user_invoices():
 @login_required
 @family_member_required
 def user_edit_invoice(invoice_id):
-    """ 編輯發票 """
-    membership: FamilyMember = g.membership    
-    # 使用 invoice_service 獲取發票
+    """ 編輯單據：GET 是表單，POST 收表單送出的 JSON；掃描讀到的原文不會改變 """
+    membership: FamilyMember = g.membership
     invoice = invoice_service.get_by_id(invoice_id)
     if not invoice or invoice.is_deleted:  # 垃圾桶內的發票要先復原才能編輯
         abort(404)
     if not membership.can_edit_record(invoice):
         abort(403)
-    form = InvoiceForm(obj=invoice)
-    if form.validate_on_submit():
-        if invoice_service.find_duplicate(invoice.user_id, invoice.document_kind, form.invoice_num.data,
-                                          form.invoice_date.data, exclude_id=invoice.id):
-            form.invoice_num.errors = ["已經有另一張號碼與日期相同的發票"]
-        else:
-            # 將更新行為交給服務層，避免路由直接調用 db.session.commit()
-            invoice_service.update_invoice_from_form(invoice_id, form)
-            flash("發票資料已更新", "success")
-            return redirect(back_url())
-    return render_template("dashboard/invoice_form.html", form=form, invoice=invoice, back_url=back_url())
+    if request.method == "GET":
+        return render_template("dashboard/invoice_form.html", data=saved_form(invoice), back_url=back_url(),
+                               kinds=DOCUMENT_KINDS, item_categories=CATEGORY_LABELS)
+
+    try:
+        record = parse_record(request.get_json(silent=True))
+        duplicate = invoice_service.find_duplicate(
+            invoice.user_id, record["document_kind"], record["invoice_num"], record["invoice_date"],
+            exclude_id=invoice.id)
+        if duplicate:
+            return refuse("已經有另一張號碼與日期相同的發票", 409, detail_url=detail_url(duplicate))
+        invoice_service.update(invoice.id, **record)
+    except RecordError as error:
+        return refuse(str(error), 400)
+    except SQLAlchemyError:
+        db.session.rollback()
+        current_app.logger.exception("單據更新失敗")
+        return refuse("沒有存成功，請稍後再試一次", 500)
+    flash("單據已更新", "success")
+    return jsonify({"success": True, "redirect": back_url()})
 
 # ---------- User：Invoice Delete（軟刪除）----------
 @user_bp.route("/invoices/<int:invoice_id>/delete", methods=["POST"])
