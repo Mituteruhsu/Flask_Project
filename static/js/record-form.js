@@ -21,7 +21,8 @@ function element(tag, text, className = "") {
 // ==================== 和伺服器溝通 ====================
 // 重新登入後，這一頁原本的安全碼可能失效；重新讀取這一頁，換成新的
 async function renewToken() {
-    const page = new DOMParser().parseFromString(await (await fetch(location.href)).text(), "text/html");
+    const { body } = await send(location.href);
+    const page = new DOMParser().parseFromString(body, "text/html");
     const fresh = page.getElementById("recordForm")?.dataset.csrfToken;
     csrfToken = fresh ?? csrfToken;
     return Boolean(fresh);
@@ -29,7 +30,9 @@ async function renewToken() {
 
 async function send(url, options) {
     try {
-        return await fetch(url, options);
+        const response = await fetch(url, options);
+        const isJson = Boolean(response.headers.get("Content-Type")?.includes("application/json"));
+        return { response, isJson, body: await (isJson ? response.json() : response.text()) };
     } catch {
         throw new Error("網路中斷，沒有完成，請再試一次");
     }
@@ -37,10 +40,10 @@ async function send(url, options) {
 
 // 回傳伺服器的 JSON；success 是 false 時由呼叫的人處理。沒有得到 JSON 就丟出可以直接顯示的錯誤
 async function post(url, body, options = {}, mayRetry = true) {
-    const response = await send(url, {
+    const { response, isJson, body: reply } = await send(url, {
         method: "POST", body, ...options, headers: { "X-CSRFToken": csrfToken, ...options.headers },
     });
-    if (response.headers.get("Content-Type")?.includes("application/json")) return response.json();
+    if (isJson) return reply;
     const expired = response.redirected || response.status === 400;      // 被帶到登入頁，或安全碼失效
     if (!expired) throw new Error("沒有成功，請稍後再試一次");
     if (mayRetry && await renewToken()) return post(url, body, options, false);
@@ -57,9 +60,9 @@ function linkLabels(root) {
 /**
  * 建立一張單據的表單。
  * data：掃描結果，或編輯頁的 form_data；送出的 JSON 也用同樣的名稱，看不懂的欄位原樣送回。
- * 內容改變時送出 recordchange 事件，detail 是 { kind, day, total, complete }。
+ * 一開始和每次內容改變時，用 { kind, day, total, complete } 呼叫 onChange。
  */
-function createRecordForm(data, { saveText, url, onSaved }) {
+function createRecordForm(data, { saveText, url, onSaved, onChange }) {
     const form = recordTemplate.content.cloneNode(true).firstElementChild;
     const find = (selector) => form.querySelector(selector);
     const field = (name) => find(`[data-field="${name}"]`);
@@ -142,10 +145,10 @@ function createRecordForm(data, { saveText, url, onSaved }) {
         const missing = missingFields().map(([name]) => name);
         for (const error of form.querySelectorAll("[data-error]")) error.hidden = !missing.includes(error.dataset.error);
         find(".kind-picker").classList.toggle("is-invalid", !kind);
-        form.dispatchEvent(new CustomEvent("recordchange", { bubbles: true, detail: {
+        onChange?.({
             kind: kind?.nextElementSibling.firstElementChild.textContent, day: field("開立日期").value, total,
             complete: missing.length === 0,
-        } }));
+        });
     }
 
     // 改過內容後，之前的說明與「照樣儲存」就不算數
@@ -180,7 +183,12 @@ function createRecordForm(data, { saveText, url, onSaved }) {
         };
     }
 
-    // 回傳第一個要修改的欄位；關起來的品項要先打開，游標才放得進去
+    // 儲存中，表單下方的按鈕都不能按
+    function setSaving(isSaving) {
+        for (const button of form.querySelectorAll(".save-bar button")) button.disabled = isSaving;
+    }
+
+    // 有沒填好的欄位時，把游標移過去並回傳 true；關起來的品項要先打開，游標才放得進去
     function focusFirstProblem() {
         const [missing] = missingFields();
         const badItem = [...form.querySelectorAll("[data-item]")].find((input) =>
@@ -197,7 +205,7 @@ function createRecordForm(data, { saveText, url, onSaved }) {
     form.addEventListener("submit", async (event) => {
         event.preventDefault();
         if (focusFirstProblem()) return;
-        saveButton.disabled = true;
+        setSaving(true);
         showMessage("");
         try {
             const reply = await post(url, JSON.stringify({ ...data, ...values(), 確認不是重複: confirmed }),
@@ -214,7 +222,7 @@ function createRecordForm(data, { saveText, url, onSaved }) {
         } catch (error) {
             showMessage(error.message);
         } finally {
-            saveButton.disabled = false;
+            setSaving(false);
         }
     });
     form.addEventListener("input", changed);

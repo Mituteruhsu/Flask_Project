@@ -25,6 +25,8 @@ app = Flask(__name__)
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
 # SECRET_KEY 用於登入狀態與 CSRF 保護，必須固定，否則每次重新啟動都會把所有人登出
 app.config['SECRET_KEY'] = load_secret_key(os.path.join(PROJECT_DIR, '.secret_key'))
+# 安全碼跟著登入狀態一起失效就好；預設一小時會讓慢慢核對多張單據的人存不進去
+app.config['WTF_CSRF_TIME_LIMIT'] = None
 csrf = CSRFProtect(app)
 
 # 設定 Jsonify 不要自動排序 key，保持原本的順序

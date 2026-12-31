@@ -1,5 +1,7 @@
 """單據的種類、核對過的品項與重複檢查。執行方式：python -m pytest tests"""
 import json
+import re
+import time
 from datetime import timedelta
 
 import pytest
@@ -316,3 +318,14 @@ def test_scan_leaves_the_sum_check_to_the_form(mom, scan):
     assert dict(form["更多資料"])["隨機碼"] == "1234"
     page = text(mom.get(mom.post("/invoice/api/save_invoice", json=form).get_json()["detail_url"]))
     assert "品項小計加起來是190元" in page and "1項的數量或單價沒有讀到" in page
+
+
+def test_a_page_left_open_for_hours_can_still_save(mom, monkeypatch):
+    """慢慢核對多張單據時，安全碼要和登入一樣久；沒有安全碼的請求仍然拒絕"""
+    monkeypatch.setitem(app.config, "WTF_CSRF_ENABLED", True)
+    token = re.search(r'data-csrf-token="(.+?)"', mom.get("/invoice/upload").text).group(1)
+    now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now + 5 * 3600)
+    paper = {"單據種類": "receipt", "開立日期": "2026-01-06", "推算總金額": 350}
+    assert mom.post("/invoice/api/save_invoice", json=paper).status_code == 400
+    assert mom.post("/invoice/api/save_invoice", json=paper, headers={"X-CSRFToken": token}).status_code == 200

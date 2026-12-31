@@ -1,22 +1,45 @@
 {% extends "base.html" %}
 {% block title %}掃描單據{% endblock %}
 
+{% macro photo_head() %}
+<img class="photo-thumb" alt="">
+<span><span class="photo-title"></span><span class="photo-sub"></span></span>
+<span class="state"></span>
+{% endmacro %}
+
 {% block content %}
 <h1 class="page-title mb-3">掃描單據</h1>
 <section class="card">
     <div class="card-body">
-        <label for="photo" class="form-label">選擇照片（一張照片只拍一張單據）</label>
-        <input type="file" id="photo" class="form-control" accept="image/jpeg,image/png,image/webp">
+        <label for="photos" class="form-label">選擇照片（一次最多 10 張，一張照片只拍一張單據）</label>
+        <input type="file" id="photos" class="form-control" multiple accept="image/jpeg,image/png,image/webp">
         <p class="form-text">發票、收據、三聯單都可以。照片只用來讀取內容，不會儲存。</p>
-        <p id="scanStatus" class="mb-0 fw-bold" role="status"></p>
-        <a id="savedLink" class="btn btn-outline-dark mt-2" hidden>看明細</a>
-        <details id="preview" class="scan-preview" open hidden>
-            <summary>看照片</summary>
-            <a id="previewLink" target="_blank" title="放大照片"><img id="previewImage" alt="你選的照片"></a>
-        </details>
-        <div id="editor"></div>
+        <p id="tooMany" class="field-error" role="alert" hidden></p>
+        <p id="progress" class="mb-0 fw-bold" role="status"></p>
     </div>
 </section>
+<div id="cards"></div>
+
+{# 等待中、讀取中、讀取失敗、已儲存 #}
+<template id="photoRow">
+    <section class="card">
+        <div class="photo-head">{{ photo_head() }}</div>
+        <div class="photo-actions"></div>
+    </section>
+</template>
+
+{# 讀好了，等使用者核對 #}
+<template id="photoForm">
+    <details class="card photo-card">
+        <summary class="photo-head">{{ photo_head() }}</summary>
+        <div class="photo-body">
+            <details class="scan-preview">
+                <summary>看照片</summary>
+                <a target="_blank" title="放大照片"><img alt="你選的照片"></a>
+            </details>
+        </div>
+    </details>
+</template>
 {% include "_record_form.html" %}
 {% endblock %}
 
