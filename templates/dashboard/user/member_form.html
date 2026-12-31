@@ -19,7 +19,9 @@
     <p class="text-muted">你是這個家庭的主人。</p>
     {% for error in form.family_role.errors %}<p class="text-danger">{{ error }}</p>{% endfor %}
     {% else %}
-    {{ simple_field(form.relation) }}
+    {# 改稱謂時，身份跟著換成預設值，儲存前仍可再改。寫在選單上，不用等外部字型和樣式下載完就有作用 #}
+    {{ simple_field(form.relation, onchange="this.form.family_role.value = "
+        ~ (default_roles|tojson|forceescape) ~ "[this.value] || this.form.family_role.value") }}
     {{ simple_field(form.family_role) }}
     <p class="text-muted">改稱謂時，身份會跟著換，儲存前請看一下對不對。家長可以修改全家的單據；小孩只能修改自己的單據；唯讀家人只能查看。</p>
     <div class="form-check mb-3">
@@ -29,15 +31,4 @@
     {% endif %}
     <button type="submit" class="btn btn-dark">儲存</button>
 </form>
-
-{# 放在表單後面，不用等外部檔案載入完才有作用 #}
-{% if not target.is_owner %}
-<script>
-    // 改稱謂時，身份跟著換成該稱謂的預設值；儲存前仍可自己再改
-    const defaultRoles = {{ default_roles|tojson }};
-    document.getElementById("relation").addEventListener("change", ({ target }) => {
-        if (defaultRoles[target.value]) document.getElementById("family_role").value = defaultRoles[target.value];
-    });
-</script>
-{% endif %}
 {% endblock %}
