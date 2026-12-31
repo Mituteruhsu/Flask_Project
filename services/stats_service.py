@@ -19,6 +19,7 @@ from datetime import datetime, timedelta, timezone
 from services.document_kinds import DOCUMENT_KINDS
 from services.export_service import CATEGORY_LABELS, UNCATEGORIZED, read_items, whole_category
 from services.invoice_fields import NO_NUMBER, search_key, to_iso_date, to_number
+from services.payment import UNKNOWN
 
 DISCOUNT = "折扣與差額"
 CATEGORIES = [*CATEGORY_LABELS.values(), UNCATEGORIZED, DISCOUNT]
@@ -78,6 +79,12 @@ class Entry:
 def read_invoices(invoices):
     return [Entry(invoice, to_iso_date(invoice.invoice_date), to_number(invoice.total_amount))
             for invoice in invoices]
+
+
+def payments_used(invoices):
+    """單據上出現過的付款方式，給查詢用；有單據沒有記時，最後加上 UNKNOWN"""
+    used = {invoice.payment_method for invoice in invoices}
+    return sorted(used - {None}) + [UNKNOWN] * (None in used)
 
 
 def months_with_invoices(invoices):
@@ -161,6 +168,7 @@ class MonthReport:
     items: list                   # [ItemSummary]，次數多到少
     itemless_count: int           # 沒有品項明細、無法列入常買品項的張數
     payers: list                  # [(付錢的人的 user_id, 金額)]，金額大到小
+    payments: list                # [(付款方式, 金額)]，金額大到小；沒有記的是 UNKNOWN
     kinds: list                   # [(單據種類的 key, 金額, 張數)]，金額大到小
     undated_count: int            # 全部單據中日期讀不到的張數
     unpriced_count: int           # 這個月金額讀不到的張數
@@ -198,7 +206,8 @@ def month_report(invoices, month=None, now=None):
         trend=_trend(by_month, month, current),
         items=_top_items(chosen),
         itemless_count=sum(not read_items(entry.invoice) for entry in chosen),
-        payers=_by_payer(chosen),
+        payers=_by(chosen, lambda invoice: invoice.payer_id),
+        payments=_by(chosen, lambda invoice: invoice.payment_method or UNKNOWN),
         kinds=_by_kind(chosen),
         undated_count=sum(entry.day is None for entry in entries),
         unpriced_count=sum(entry.month == month and entry.amount is None for entry in entries),
@@ -251,11 +260,11 @@ def _top_items(entries):
     return sorted(items.values(), key=lambda item: (-item.times, -item.amount, item.name))[:TOP_ITEMS]
 
 
-def _by_payer(entries):
+def _by(entries, key):
     totals = defaultdict(float)
     for entry in entries:
-        totals[entry.invoice.payer_id] += entry.amount
-    return sorted(((user_id, _tidy(amount)) for user_id, amount in totals.items()),
+        totals[key(entry.invoice)] += entry.amount
+    return sorted(((name, _tidy(amount)) for name, amount in totals.items()),
                   key=lambda pair: -pair[1])
 
 
@@ -278,6 +287,7 @@ class InvoiceFilter:
     number: str = ""              # 號碼、店名或品項的一部分
     unreadable: bool = False      # 只看日期或金額讀不到的
     payer: int | None = None      # 付錢的人
+    payment: str = ""             # 付款方式，UNKNOWN 是沒有記的
 
     @classmethod
     def from_args(cls, args):
@@ -292,7 +302,8 @@ class InvoiceFilter:
         return cls(start, end, kind if kind in DOCUMENT_KINDS else None,
                    category if category in CATEGORIES else None,
                    args.get("member", type=int), args.get("number", "").strip(),
-                   bool(args.get("unreadable")), args.get("payer", type=int))
+                   bool(args.get("unreadable")), args.get("payer", type=int),
+                   args.get("payment", "").strip())
 
     def to_args(self):
         """換頁連結用的參數，沒有填的不放"""
@@ -333,6 +344,7 @@ def filter_invoices(invoices, criteria):
         invoice = entry.invoice
         if ((criteria.member and invoice.user_id != criteria.member)
                 or (criteria.payer and invoice.payer_id != criteria.payer)
+                or (criteria.payment and (invoice.payment_method or UNKNOWN) != criteria.payment)
                 or (criteria.kind and invoice.document_kind != criteria.kind)
                 or not _text_matches(criteria.number, invoice)
                 or (criteria.unreadable and entry.readable)):

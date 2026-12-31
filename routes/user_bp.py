@@ -7,12 +7,13 @@ from sqlalchemy.exc import SQLAlchemyError
 from core.database import db
 from database.models.family.family_member import FamilyMember
 from database.services.CRUD.services import invoice_service
-from routes.invoice_bp import back_url, detail_url, payer_choices, refuse
+from routes.invoice_bp import back_url, add_card, detail_url, payer_choices, payment_choices, refuse
 from services import stats_service
 from services.document_kinds import DOCUMENT_KINDS
 from services.export_service import CATEGORY_LABELS, FORMER_MEMBER, payer_name
 from services.invoice_fields import to_iso_date
-from services.record_form import RecordError, ask_about_date, parse_payer, parse_record, saved_form, version
+from services.payment import METHODS, NEW_CARD
+from services.record_form import RecordError, ask_about_date, parse_payer, parse_payment, parse_record, saved_form, version
 from utils.decorators import family_member_required
 
 user_bp = Blueprint("user", __name__, url_prefix="/user")
@@ -96,6 +97,7 @@ def user_invoices():
         former_member=FORMER_MEMBER,
         criteria=criteria,
         result=stats_service.search_invoices(invoices, criteria, request.args.get("page", 1, type=int)),
+        payments=stats_service.payments_used(invoices),
         months=stats_service.months_with_invoices(invoices),
         categories=stats_service.CATEGORIES,
         kinds=DOCUMENT_KINDS,
@@ -117,12 +119,14 @@ def user_edit_invoice(invoice_id):
         return render_template("dashboard/invoice_form.html", data=saved_form(invoice),
                                back_url=back_url("user.user_index"),
                                payers=payer_choices(membership, invoice),
+                               methods=METHODS, cards=payment_choices(invoice), new_card=NEW_CARD,
                                kinds=DOCUMENT_KINDS, item_categories=CATEGORY_LABELS)
 
     data = request.get_json(silent=True)
     try:
         record = parse_record(data)
         record["payer_user_id"] = parse_payer(data, payer_choices(membership, invoice), invoice.payer_id)
+        record["payment_method"], new_card = parse_payment(data, payment_choices(invoice))
         duplicate = invoice_service.find_duplicate(
             invoice.user_id, record["document_kind"], record["invoice_num"], record["invoice_date"],
             exclude_id=invoice.id)
@@ -136,6 +140,7 @@ def user_edit_invoice(invoice_id):
             # 帶回最新的版本：使用者看過說明再按一次，就會存進去
             return refuse("".join(filter(None, [outdated, old_date])), 409, needs_confirm=True, 版本=version(invoice),
                           detail_url=detail_url(invoice) if is_outdated else None)
+        add_card(record, new_card)
         invoice_service.update(invoice.id, **record)
     except RecordError as error:
         return refuse(str(error), 400)

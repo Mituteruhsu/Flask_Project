@@ -7,6 +7,8 @@
   檢查不過時丟出 RecordError，內容就是要給使用者看的話
 """
 import json
+import re
+import unicodedata
 from dataclasses import asdict
 from datetime import timedelta
 
@@ -16,9 +18,11 @@ from services.document_kinds import DOCUMENT_KINDS
 from services.export_service import CATEGORY_LABELS, items_from_qr, make_item, read_items
 from services.invoice_fields import NO_NUMBER, to_document_num, to_iso_date, to_number
 from services.invoice_service import InvoiceService, method_label
+from services.payment import METHODS, NEW_CARD, choose_payment
 
 MAX_ITEMS = 200
 MAX_NAME = 200
+MAX_CARD_NAME = 20
 MAX_AMOUNT = 9_999_999
 OLD_AFTER_DAYS = 366        # 日期比這更早時先問使用者，可能是年份打錯
 
@@ -41,8 +45,8 @@ METHOD_REMINDERS = {
 }
 
 
-def scanned_form(scan):
-    """InvoiceService.recognize 的結果，加上表單需要的內容；讀不到的留空，讓使用者填寫"""
+def scanned_form(scan, cards=()):
+    """InvoiceService.recognize 的結果，加上表單需要的內容；讀不到的留空。cards 是可以選的信用卡"""
     method = scan.get("辨識方法", "手動輸入")
     number = to_document_num(scan.get("發票號碼"))
     total = to_number(scan.get("推算總金額"))
@@ -57,6 +61,7 @@ def scanned_form(scan):
         "發票號碼": None if number == NO_NUMBER else number,
         "開立日期": to_iso_date(scan.get("開立日期")),
         "推算總金額": total,
+        **(choose_payment(scan["付款線索"], cards) if scan.get("付款線索") else {}),
         "品項": [asdict(item) for item in items],
         "整張分類": scan.get("分類") if scan.get("分類") != "OTHER" else None,
         "提醒": [*reminders, *detail["提醒"]],
@@ -80,6 +85,7 @@ def saved_form(invoice):
         "推算總金額": total,
         "賣方統編": invoice.seller_invoice_num,
         "付款人": invoice.payer_id,
+        "付款方式": invoice.payment_method,
         "買方統編": invoice.buyer_invoice_num,
         "品項": [asdict(item) for item in items],
         "整張分類": invoice.category,
@@ -136,6 +142,31 @@ def parse_payer(data, allowed, default):
     if payer is None:
         raise RecordError("付款人不在家庭裡，請重新選擇")
     return payer
+
+
+def parse_payment(data, allowed):
+    """
+    回傳 (付款方式的文字, 新的信用卡)；沒有選是 (None, None)。
+    allowed 是除了 METHODS 以外可以選的卡片。選「新增信用卡」時文字是 None，信用卡是 (末四碼, 名稱)
+    """
+    chosen = _text(data.get("付款方式"))
+    if chosen == NEW_CARD:
+        return None, parse_card(data.get("新卡末四碼"), data.get("新卡名稱"))
+    if chosen and chosen not in METHODS and chosen not in allowed:
+        raise RecordError("這個付款方式已經不在清單裡，請重新選擇")
+    return chosen or None, None
+
+
+def parse_card(last4, name):
+    """檢查信用卡的末四碼與名稱"""
+    last4, name = unicodedata.normalize("NFKC", _text(last4)), _text(name)
+    if not re.fullmatch(r"[0-9]{4}", last4):
+        raise RecordError("請填信用卡的末四碼，是 4 個數字")
+    if len(name) > MAX_CARD_NAME:
+        raise RecordError(f"信用卡名稱最多 {MAX_CARD_NAME} 個字")
+    if len(re.sub(r"\D", "", name)) > 6:
+        raise RecordError("信用卡名稱裡的數字太多了。為了安全，請不要填完整卡號")
+    return last4, name
 
 
 def scan_originals(data):

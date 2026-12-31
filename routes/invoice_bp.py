@@ -6,13 +6,14 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from core.database import db
 from database.models.family.family_member import FamilyMember, FamilyRole
-from database.services.CRUD.services import invoice_service
+from database.services.CRUD.services import invoice_service, payment_card_service
 from routes.auth_bp import is_local_path
 from services.document_kinds import DOCUMENT_KINDS
 from services.export_service import CATEGORY_LABELS, full_table, payer_name, read_items, to_csv, whole_category
 from services.image_service import UnreadableImage
 from services.invoice_service import InvoiceService, method_label
-from services.record_form import RecordError, ask_about_date, parse_payer, parse_record, scan_originals, scanned_form
+from services.payment import METHODS, NEW_CARD
+from services.record_form import RecordError, ask_about_date, parse_payer, parse_payment, parse_record, scan_originals, scanned_form
 from services.stats_service import InvoiceFilter, filter_invoices, today
 from utils.decorators import get_active_membership
 
@@ -35,7 +36,7 @@ def scan():
     if not img_file or img_file.filename == '':
         return refuse("沒有收到照片，請重新選擇", 400)
     try:
-        return jsonify(scanned_form(InvoiceService.recognize(img_file)))
+        return jsonify(scanned_form(InvoiceService.recognize(img_file), visible_cards()))
     except UnreadableImage as error:
         return refuse(str(error), 400)
     except Exception:
@@ -59,6 +60,23 @@ def payer_choices(membership, invoice=None):
         choices.setdefault(invoice.payer_id, payer_name(invoice, membership.family.nicknames))
     return choices
 
+def visible_cards():
+    """ 可以選的信用卡：自己和家人加入的 """
+    return payment_card_service.visible(current_user.id, get_active_membership())
+
+def payment_choices(invoice=None):
+    """ 付款方式裡的信用卡；編輯時再加上這張單據原本記的，卡片刪掉了也還能保留 """
+    choices = list(dict.fromkeys(card.label for card in visible_cards()))
+    if invoice and invoice.payment_method and invoice.payment_method not in [*METHODS, *choices]:
+        choices.append(invoice.payment_method)
+    return choices
+
+def add_card(record, new_card):
+    """ 單據檢查都通過、要存之前才加入新的信用卡 """
+    if new_card:
+        record["payment_method"] = payment_card_service.find_or_add(
+            current_user.id, get_active_membership(), *new_card).label
+
 def back_url(default):
     """ 處理完後回到原本的頁面（例如篩選過的單據列表），只接受站內路徑 """
     target = request.values.get("next", "")
@@ -76,6 +94,7 @@ def save_invoice():
     try:
         record = parse_record(data)
         record["payer_user_id"] = parse_payer(data, payer_choices(membership), current_user.id)
+        record["payment_method"], new_card = parse_payment(data, payment_choices())
     except RecordError as error:
         return refuse(str(error), 400)
 
@@ -93,12 +112,14 @@ def save_invoice():
             if any(questions):
                 return refuse("".join(filter(None, questions)), 409, needs_confirm=True,
                               detail_url=similar and detail_url(similar))
+        add_card(record, new_card)
         saved = invoice_service.create(**record, **scan_originals(data), user_id=current_user.id)
     except SQLAlchemyError:
         db.session.rollback()
         current_app.logger.exception("單據儲存失敗")
         return refuse("沒有存成功，請稍後再試一次", 500)
-    return jsonify({"success": True, "message": "已儲存", "detail_url": detail_url(saved)})
+    return jsonify({"success": True, "message": "已儲存", "detail_url": detail_url(saved),
+                    "付款方式": saved.payment_method})
 
 def _ask_about(similar, membership):
     """ 可能重複時的說明：是哪一種單據、誰存的 """
@@ -114,7 +135,8 @@ def base_view():
 @login_required
 def upload_view():
     return render_template('upload.html', kinds=DOCUMENT_KINDS, item_categories=CATEGORY_LABELS,
-                           today=today().isoformat(), payers=payer_choices(get_active_membership()))
+                           today=today().isoformat(), payers=payer_choices(get_active_membership()),
+                           methods=METHODS, cards=payment_choices(), new_card=NEW_CARD)
 
 @invoice_bp.route('/<int:invoice_id>', methods=['GET'])
 @login_required

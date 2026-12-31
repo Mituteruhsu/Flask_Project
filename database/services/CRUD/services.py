@@ -7,6 +7,7 @@ from database.models.RBAC.capability import Capability
 from database.models.family.family_member import FamilyMember, FamilyRole
 from database.models.family.family import Family
 from database.models.invoice import InvoiceRecord
+from database.models.payment_card import PaymentCard
 from database.models.correctiondictionary import CorrectionDictionary
 from database.models.family.family_invitation import FamilyInvitation, hash_token
 from database.models.family.family_member import RELATIONS
@@ -268,6 +269,29 @@ class InvoiceService(BaseService):
         db.session.commit()
         return True
 
+# 信用卡清單
+class PaymentCardService(BaseService):
+    def __init__(self):
+        super().__init__(PaymentCard)
+
+    def visible(self, user_id: int, membership: FamilyMember = None):
+        """ 可以選的信用卡：有家庭時是全家的，沒有家庭時是自己的 """
+        owners = {member.user_id for member in membership.family.members} if membership else {user_id}
+        return self.get_all(db.select(PaymentCard).where(PaymentCard.user_id.in_(owners))
+                            .order_by(PaymentCard.name, PaymentCard.last4))
+
+    def find_or_add(self, user_id: int, membership: FamilyMember, last4: str, name: str) -> PaymentCard:
+        """ 已經有同一張卡就用原本的；沒有填名稱時，只看末四碼。由呼叫的人 commit """
+        same = [card for card in self.visible(user_id, membership)
+                if card.last4 == last4 and (not name or card.name == name)]
+        if len(same) == 1:
+            return same[0]
+        card = next((card for card in same if card.name == name), None)
+        if card is None:
+            card = PaymentCard(user_id=user_id, last4=last4, name=name)
+            db.session.add(card)
+        return card
+
 class CorrectionDictionaryService(BaseService):
     def __init__(self):
         super().__init__(CorrectionDictionary)
@@ -284,4 +308,5 @@ family_member_service = FamilyMemberService()
 family_role_service = FamilyRoleService()
 family_service = FamilyService()
 invoice_service = InvoiceService()
+payment_card_service = PaymentCardService()
 correction_dictionary_service = CorrectionDictionaryService()

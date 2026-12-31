@@ -1,6 +1,7 @@
 {#
   單據表單：掃描頁與編輯頁共用，由 static/js/record-form.js 複製使用。
-  需要 kinds（單據種類）、item_categories（分類）與 payers（可以選的付款人），由路由傳入。
+  需要 kinds（單據種類）、item_categories（分類）、payers（可以選的付款人）、
+  methods 和 cards（可以選的付款方式與信用卡）、new_card（「新增信用卡」的值），由路由傳入。
 #}
 <template id="recordForm" data-csrf-token="{{ csrf_token() }}">
     <form class="record-form" novalidate>
@@ -46,6 +47,31 @@
                 </select>
             </div>
             {% endif %}
+            <div class="col-12 col-md-6">
+                <label class="form-label">付款方式</label>
+                <select class="form-select" data-field="付款方式">
+                    <option value="">還沒選</option>
+                    {% for key, label in methods.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+                    <optgroup label="信用卡">
+                        {% for card in cards %}<option>{{ card }}</option>{% endfor %}
+                        <option value="{{ new_card }}" data-new-card>＋ 新增信用卡</option>
+                    </optgroup>
+                </select>
+                <p class="form-text mb-0"><a href="{{ url_for('account.cards') }}" target="_blank">管理信用卡（開新分頁）</a></p>
+            </div>
+            <div class="col-12" data-new-card-fields hidden>
+                <div class="row g-3">
+                    <div class="col-5 col-md-3">
+                        <label class="form-label">卡片末四碼</label>
+                        <input class="form-control" inputmode="numeric" maxlength="4" autocomplete="off" data-field="新卡末四碼">
+                    </div>
+                    <div class="col-7 col-md-5">
+                        <label class="form-label">卡片名稱</label>
+                        <input class="form-control" maxlength="20" placeholder="例如 中信秀泰" autocomplete="off" data-field="新卡名稱">
+                    </div>
+                </div>
+                <p class="form-text mb-0">儲存單據時，這張卡會加進清單，下次就能自動認出來。單據上的銀行有時是店家刷卡機的，請對照你的卡片。</p>
+            </div>
         </div>
 
         <h3>買了什麼</h3>

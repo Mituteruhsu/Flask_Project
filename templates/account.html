@@ -23,4 +23,10 @@
     {{ simple_field(password.confirm) }}
     <button type="submit" class="btn btn-dark">改密碼</button>
 </form>
+
+<section class="card card-body form-card">
+    <h2 class="h4 mb-2">信用卡</h2>
+    <p>記帳時可以選用哪張卡付錢，掃描刷卡單也會用末四碼自動認出來。</p>
+    <a href="{{ url_for('account.cards') }}" class="btn btn-outline-dark">管理信用卡</a>
+</section>
 {% endblock %}

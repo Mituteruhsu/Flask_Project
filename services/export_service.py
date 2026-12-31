@@ -139,12 +139,12 @@ def full_table(invoices, nicknames):
                 invoice.seller_invoice_num, invoice.buyer_invoice_num,
                 nicknames.get(invoice.user_id, invoice.owner.username), invoice.method,
                 DOCUMENT_KINDS[invoice.document_kind].label, invoice.shop_name,
-                payer_name(invoice, nicknames),
+                payer_name(invoice, nicknames), invoice.payment_method,
             ])
     return ExportTable(
         ["發票編號", "發票號碼", "日期", "月份", "發票總金額", "品項總筆數", "已取得品項數",
          "品項", "數量", "單價", "小計", "分類", "賣方統編", "買方統編", "記錄人", "辨識方法",
-         "單據種類", "店名", "付款人"],
+         "單據種類", "店名", "付款人", "付款方式"],
         rows,
     )
 

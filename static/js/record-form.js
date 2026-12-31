@@ -51,6 +51,22 @@ async function post(url, body, options = {}, mayRetry = true) {
 }
 
 // ==================== 表單 ====================
+// 存好一張新的信用卡後，這一頁其他還沒存的單據也能選；填了同樣末四碼的，直接換成這張卡
+function shareNewCard(label, last4) {
+    for (const root of [recordTemplate.content, document]) {
+        for (const select of root.querySelectorAll('[data-field="付款方式"]')) {
+            const isListed = [...select.options].some((option) => option.value === label);
+            if (!isListed) select.querySelector("[data-new-card]").before(new Option(label));
+            const form = select.closest("form");
+            if (select.selectedOptions[0]?.matches("[data-new-card]")
+                && form.querySelector('[data-field="新卡末四碼"]').value === last4) {
+                select.value = label;
+                form.querySelector("[data-new-card-fields]").hidden = true;
+            }
+        }
+    }
+}
+
 function linkLabels(root) {
     for (const label of root.querySelectorAll(".form-label:not(legend)")) {
         label.nextElementSibling.id = label.htmlFor = newId();
@@ -136,6 +152,7 @@ function createRecordForm(data, { saveText, url, onSaved, onChange, onRefused })
         find(".items-sum").hidden = !hasItems;
         find("[data-sum]").textContent = formatMoney(sum);
         find(".items-note").hidden = !hasItems || total === null;
+        find("[data-new-card-fields]").hidden = !find("[data-new-card]").selected;
         find(".items-note").textContent = describeGap(sum, subtotals.length - known.length, total);
 
         const kind = chosenKind();
@@ -217,6 +234,9 @@ function createRecordForm(data, { saveText, url, onSaved, onChange, onRefused })
             const reply = await post(url, JSON.stringify({ ...data, ...values(), 已確認: isConfirmed }),
                 { headers: { "Content-Type": "application/json" } });
             if (reply.success) {
+                if (find("[data-new-card]").selected && reply["付款方式"]) {
+                    shareNewCard(reply["付款方式"], field("新卡末四碼").value);
+                }
                 onSaved(reply);
                 return "saved";
             }

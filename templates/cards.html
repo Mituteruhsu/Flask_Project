@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}信用卡{% endblock %}
+
+{% block content %}
+<div class="page-head"><h1 class="page-title">信用卡</h1></div>
+
+{% if can_add %}
+<form method="POST" action="{{ url_for('account.cards') }}" class="card card-body form-card">
+    <h2 class="h4 mb-2">新增信用卡</h2>
+    <p>只要填末四碼。請不要填完整卡號，網站也不需要。</p>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="mb-3">
+        <label class="form-label" for="last4">末四碼</label>
+        <input id="last4" name="last4" class="form-control" inputmode="numeric" maxlength="4" autocomplete="off" required value="{{ last4 }}">
+    </div>
+    <div class="mb-3">
+        <label class="form-label" for="name">名稱（可以不填）</label>
+        <input id="name" name="name" class="form-control" maxlength="20" autocomplete="off" placeholder="例如 中信秀泰、富邦、JCB" value="{{ name }}">
+    </div>
+    <button type="submit" class="btn btn-dark">新增</button>
+</form>
+{% endif %}
+
+<section class="card card-body form-card">
+    <h2 class="h4 mb-2">{{ "全家的信用卡" if membership else "我的信用卡" }}</h2>
+    {% if cards %}
+    <p>刪除卡片只是不再出現在選單裡，以前的單據不會改變。</p>
+    <ul class="list-unstyled mb-0">
+        {% for card in cards %}
+        <li class="d-flex justify-content-between align-items-center gap-3 py-2 border-top">
+            <span class="text-break">{{ card.label }}{% if card.user_id in nicknames %}<small class="d-block text-muted">{{ nicknames[card.user_id] }}加入的</small>{% endif %}</span>
+            {% if card.id in removable %}
+            <form method="POST" action="{{ url_for('account.delete_card', card_id=card.id) }}" onsubmit="return confirm('要刪除這張卡嗎？以前的單據不會改變。');">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-outline-danger btn-sm" aria-label="刪除 {{ card.label }}">刪除</button>
+            </form>
+            {% endif %}
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <p class="mb-0">還沒有信用卡。掃描刷卡單時，也可以直接加入。</p>
+    {% endif %}
+</section>
+{% endblock %}

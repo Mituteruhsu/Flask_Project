@@ -18,6 +18,7 @@ from core.database import db
 from database.models.family.family import Family
 from database.models.family.family_member import FamilyMember, FamilyRole
 from database.models.invoice import InvoiceRecord
+from database.models.payment_card import PaymentCard
 from database.models.user import User
 from run import app
 from services import stats_service
@@ -40,7 +41,7 @@ def clean_database(monkeypatch):
     # 日期超過一年會先問，固定今天，測試資料才不會變舊
     monkeypatch.setattr(stats_service, "today", lambda: date(2026, 12, 31))
     with app.app_context():
-        for model in (InvoiceRecord, FamilyMember, Family):
+        for model in (InvoiceRecord, PaymentCard, FamilyMember, Family):
             db.session.query(model).delete()
         db.session.query(User).filter(User.username != "admin").delete()
         db.session.commit()

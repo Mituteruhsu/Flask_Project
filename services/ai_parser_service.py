@@ -4,6 +4,8 @@ import unicodedata
 from collections import Counter
 from datetime import date, timedelta
 
+from services.payment import read_payment
+
 class AIParserService:
     """
     AI / Parser Service
@@ -32,7 +34,7 @@ class AIParserService:
     # 每種文件: [(正則, 權重), ...]，同一特徵只計一次分
     DOCUMENT_RULES = {
         "invoice": [
-            (r"[A-Z]{2}[- ]?\d{8}", 8),      # 發票號碼
+            (r"(?<![A-Za-z])[A-Z]{2}[- ]?\d{8}(?!\d)", 8),      # 發票號碼；不是 TID 12345678 這種代號
             (r"(?<!免用)(?<!免開)統一發票", 6),
             (r"電子發票", 6),
             (r"[二三]聯式", 6),
@@ -46,8 +48,8 @@ class AIParserService:
             (r"合計", 2),
         ],
         "credit_card": [
-            (r"授權碼", 8),
-            (r"卡號", 7),
+            (r"授權碼|auth(?:orization)?\.?\s?code", 8),
+            (r"卡號|card\s?no", 7),
             (r"刷卡", 6),
             (r"visa|master\s?card|mastercard", 4),
         ],
@@ -176,6 +178,9 @@ class AIParserService:
         # 有發票號碼（QR Code 一定有）就是發票，刷卡買的發票才不會被當成刷卡單
         has_number = result["發票號碼"] != cls.NOT_FOUND
         result["單據種類"] = "invoice" if has_number else cls.KIND_OF_TYPE.get(document_type)
+
+        if result["辨識方法"] == "AI-OCR":
+            result["付款線索"] = read_payment(result["OCR文字"], document_type == "credit_card")
 
         # ==================================================
         # 第三層：細分類

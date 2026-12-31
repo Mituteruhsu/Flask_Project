@@ -49,6 +49,14 @@
             </select>
         </div>
         <div>
+            <label class="form-label" for="payment">付款方式</label>
+            <select id="payment" name="payment" class="form-select">
+                <option value="">全部</option>
+                {% for payment in payments %}<option{% if payment == criteria.payment %} selected{% endif %}>{{ payment }}</option>{% endfor %}
+                {% if criteria.payment and criteria.payment not in payments %}<option selected>{{ criteria.payment }}</option>{% endif %}
+            </select>
+        </div>
+        <div>
             <label class="form-label" for="member">記錄人</label>
             <select id="member" name="member" class="form-select">
                 <option value="">全部家人</option>

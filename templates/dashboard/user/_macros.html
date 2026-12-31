@@ -54,7 +54,8 @@
             <td data-label="日期" class="invoice-day">{% if entry.day %}{{ entry.day }}{% else %}<span class="unreadable">讀不到{% if invoice.invoice_date %}（{{ invoice.invoice_date }}）{% endif %}</span>{% endif %}</td>
             <td data-label="單據" class="invoice-num">{{ document_cell(entry) }}</td>
             <td data-label="付款人">{{ payer_name(invoice, nicknames) }}
-                {%- if invoice.payer_id != invoice.user_id %}<small class="d-block text-muted">{{ nicknames.get(invoice.user_id, invoice.owner.username) }}記的</small>{% endif %}</td>
+                {%- if invoice.payer_id != invoice.user_id %}<small class="d-block text-muted">{{ nicknames.get(invoice.user_id, invoice.owner.username) }}記的</small>{% endif %}
+                {%- if invoice.payment_method %}<small class="d-block text-muted">{{ invoice.payment_method }}</small>{% endif %}</td>
             <td data-label="總金額" class="amount">
                 {% if entry.amount is not none %}{{ entry.amount|money }}{% else %}<span class="unreadable">讀不到{% if invoice.total_amount %}（{{ invoice.total_amount }}）{% endif %}</span>{% endif %}
                 {% if category %}<small class="d-block text-muted">其中{{ category }} {{ amount|money }}</small>{% endif %}
