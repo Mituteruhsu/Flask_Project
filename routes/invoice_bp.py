@@ -1,17 +1,17 @@
 # routes/invoice_bp.py
 import os
-from datetime import date
 from flask_login import current_user, login_required
-from flask import Blueprint, Response, abort, jsonify, render_template, request, url_for
+from flask import Blueprint, Response, abort, flash, jsonify, redirect, render_template, request, url_for
 
 from core.database import db
 from database.models.invoice import InvoiceRecord
 from database.models.family.family_member import FamilyMember, FamilyRole
 from database.services.CRUD.services import invoice_service
 from forms.invoice_forms import normalize_invoice_num
-from services.export_service import EXPORT_TABLES, to_csv
+from services.export_service import full_table, to_csv
 from services.invoice_fields import to_iso_date, to_number
 from services.invoice_service import InvoiceService
+from services.stats_service import InvoiceFilter, filter_invoices, today
 from utils.decorators import get_active_membership
 
 invoice_bp = Blueprint("invoice", __name__, url_prefix="/invoice")
@@ -153,20 +153,23 @@ def _can_view(invoice):
     return membership is not None and FamilyMember.query.filter_by(
         family_id=membership.family_id, user_id=invoice.user_id).first() is not None
 
-@invoice_bp.route('/export/<table_name>.csv', methods=['GET'])
+@invoice_bp.route('/export.csv', methods=['GET'])
 @login_required
-def export_csv(table_name):
-    """ 下載 CSV：invoices 一張發票一列，items 一個品項一列 """
-    if table_name not in EXPORT_TABLES:
-        abort(404)
+def export_csv():
+    """ 下載 CSV：看得到的發票整張表，條件和「全部發票」相同，沒有條件就是全部 """
     membership = get_active_membership()
     if membership and membership.family_role == FamilyRole.VIEWER:
         abort(403)
-    invoices = invoice_service.get_visible_invoices(current_user.id, membership)
+    criteria = InvoiceFilter.from_args(request.args)
+    found, _ = filter_invoices(invoice_service.get_visible_invoices(current_user.id, membership), criteria)
+    if not found:
+        flash("沒有符合條件的發票，所以沒有下載檔案", "warning")
+        return redirect(url_for("user.user_invoices", **criteria.to_args()) if membership else url_for("join.start"))
+    period = f"{criteria.start or 'first'}_{criteria.end or today()}" if criteria.start or criteria.end else f"all_{today()}"
     return Response(
-        to_csv(EXPORT_TABLES[table_name](invoices)),
+        to_csv(full_table([entry.invoice for entry, _ in found])),
         mimetype="text/csv",
-        headers={"Content-Disposition": f"attachment; filename={table_name}_{date.today():%Y%m%d}.csv"},
+        headers={"Content-Disposition": f"attachment; filename=invoices_{period}.csv"},
     )
 
 # ===== ↑↑↑↑↑ 前端路由 與 API 串接 ↑↑↑↑↑ =====

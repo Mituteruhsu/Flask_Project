@@ -54,50 +54,29 @@ def category_label(name):
     return CATEGORY_LABELS[AIParserService.classify_detail({"品項明細": name})["分類"]]
 
 
-def invoice_table(invoices):
-    """一張發票一列，適合看每月總花費。"""
+def full_table(invoices):
+    """
+    整張表：一個品項一列，沒有品項的發票也有一列。
+    整張發票才有的數字只寫在該張的第一列，直接加總就是正確的花費，不會因為品項多而重複計算。
+    """
     rows = []
     for invoice in invoices:
         day, month = _invoice_date(invoice)
         items = parse_items(invoice.after77_data)
-        rows.append([
-            invoice.id, invoice.invoice_num, day, month,
-            to_number(invoice.total_amount),
-            invoice.seller_invoice_num, invoice.buyer_invoice_num,
-            to_number(invoice.total_item_count), len(items),
-            sum(item[3] or 0 for item in items) if items else None,
-            invoice.owner.username, invoice.method,
-        ])
-    return ExportTable(
-        ["編號", "發票號碼", "日期", "月份", "總金額", "賣方統編", "買方統編",
-         "品項總筆數", "已取得品項數", "已取得品項金額", "記錄人", "辨識方法"],
-        rows,
-    )
-
-
-def item_table(invoices):
-    """一個品項一列，適合看分類花費。分類以品項為單位，同一張發票可以有多種分類。"""
-    rows = []
-    for invoice in invoices:
-        day, month = _invoice_date(invoice)
-        for name, quantity, price, subtotal in parse_items(invoice.after77_data):
+        totals = [to_number(invoice.total_amount), to_number(invoice.total_item_count), len(items)]
+        for position, (name, quantity, price, subtotal) in enumerate(items or [(None,) * 4]):
             rows.append([
                 invoice.id, invoice.invoice_num, day, month,
-                name, quantity, price, subtotal,
-                category_label(name),
-                invoice.seller_invoice_num, invoice.owner.username,
+                *(totals if position == 0 else [None] * len(totals)),
+                name, quantity, price, subtotal, category_label(name) if name else None,
+                invoice.seller_invoice_num, invoice.buyer_invoice_num,
+                invoice.owner.username, invoice.method,
             ])
     return ExportTable(
-        ["發票編號", "發票號碼", "日期", "月份", "品項", "數量", "單價", "小計",
-         "分類", "賣方統編", "記錄人"],
+        ["發票編號", "發票號碼", "日期", "月份", "發票總金額", "品項總筆數", "已取得品項數",
+         "品項", "數量", "單價", "小計", "分類", "賣方統編", "買方統編", "記錄人", "辨識方法"],
         rows,
     )
-
-
-EXPORT_TABLES = {
-    "invoices": invoice_table,
-    "items": item_table,
-}
 
 
 def _safe_cell(value):

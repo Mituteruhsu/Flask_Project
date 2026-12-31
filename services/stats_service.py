@@ -287,8 +287,11 @@ class InvoicePage:
     left_out_count: int           # 日期或金額讀不到，無法判斷是否符合條件的張數
 
 
-def search_invoices(invoices, criteria, page=1):
-    """依條件篩選，日期新到舊；日期讀不到的排在最後"""
+def filter_invoices(invoices, criteria):
+    """
+    依條件篩選，日期新到舊；日期讀不到的排在最後。
+    回傳 ([(Entry, 所選分類的金額)], 讀不到而無法判斷的張數)
+    """
     found, left_out = [], 0
     for entry in read_invoices(invoices):
         invoice = entry.invoice
@@ -309,6 +312,12 @@ def search_invoices(invoices, criteria, page=1):
         found.append((entry, amount))
 
     found.sort(key=lambda row: (row[0].day or "", row[0].invoice.id), reverse=True)
+    return found, left_out
+
+
+def search_invoices(invoices, criteria, page=1):
+    """網頁列表的其中一頁"""
+    found, left_out = filter_invoices(invoices, criteria)
     pages = max(1, -(-len(found) // PAGE_SIZE))
     page = min(max(page, 1), pages)
     priced = [entry for entry, _ in found if entry.amount is not None]

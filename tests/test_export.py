@@ -66,28 +66,73 @@ def save(client, **changes):
     return client.post("/invoice/api/save_invoice", json={**qr_invoice(), **changes})
 
 
-def export(client, table):
-    response = client.get(f"/invoice/export/{table}.csv")
+def download(client, **conditions):
+    """整張表；沒有符合的發票時不會有檔案"""
+    response = client.get("/invoice/export.csv", query_string=conditions)
+    if response.status_code == 302:
+        assert not response.location.startswith("/auth/login")
+        return []
     assert response.status_code == 200
     assert response.data.startswith(b"\xef\xbb\xbf")
     return list(csv.DictReader(io.StringIO(response.data.decode("utf-8-sig"))))
 
 
-def test_invoice_table_has_one_row_per_invoice():
+def export(client, part):
+    """part 是 invoices（每張發票的第一列）或 items（有品項的列）"""
+    rows = download(client)
+    if part == "items":
+        return [row for row in rows if row["品項"]]
+    return list({row["發票編號"]: row for row in reversed(rows)}.values())[::-1]
+
+
+def test_whole_table_has_every_item_and_counts_each_total_once():
     amy = add_user("amy")
     assert save(amy).status_code == 200
-    [row] = export(amy, "invoices")
-    assert (row["發票號碼"], row["日期"], row["月份"]) == ("AB12345678", "2026-01-06", "2026-01")
-    assert (row["總金額"], row["已取得品項金額"], row["記錄人"]) == ("379", "379", "amy")
+    save(amy, **{"發票號碼": "CD12345678", "推算總金額": "50", "77個字元後的資料": ""})     # 沒有品項
+    rows = download(amy)
+    assert [(r["發票號碼"], r["發票總金額"], r["品項"], r["小計"], r["分類"]) for r in rows] == [
+        ("CD12345678", "50", "", "", ""),
+        ("AB12345678", "379", "鮮 奶", "180", "飲食"), ("AB12345678", "", "衛生紙", "199", "生活用品")]
+    assert {(r["日期"], r["月份"], r["記錄人"]) for r in rows} == {("2026-01-06", "2026-01", "amy")}
 
 
-def test_item_table_classifies_each_item():
-    amy = add_user("amy")
-    save(amy)
-    rows = export(amy, "items")
-    assert [(r["品項"], r["數量"], r["單價"], r["小計"]) for r in rows] == [
-        ("鮮 奶", "2", "90", "180"), ("衛生紙", "1", "199", "199")]
-    assert rows[1]["分類"] == "生活用品"
+def test_export_follows_the_chosen_dates_and_conditions():
+    mom, kid = add_user("mom", "許家", FamilyRole.PARENT), add_user("kid", "許家", FamilyRole.CHILD)
+    for client, number, day in ((mom, "AA00000001", "2026-01-31"), (mom, "AA00000002", "2026-02-01"),
+                                (kid, "AA00000003", "2026-02-28"), (kid, "AA00000004", "2026-03-01")):
+        assert save(client, 發票號碼=number, 開立日期=day).status_code == 200
+
+    def numbers(**conditions):
+        return sorted({row["發票號碼"][-1] for row in download(mom, **conditions)})
+    assert numbers() == ["1", "2", "3", "4"]
+    assert numbers(start="2026-02-01", end="2026-02-28") == numbers(month="2026-02") == ["2", "3"]
+    assert numbers(start="2026-02-28") == ["3", "4"]
+    assert numbers(end="2026-01-31", month="", category="", number="") == ["1"]
+    assert numbers(number="0003") == ["3"]
+    name = mom.get("/invoice/export.csv?month=2026-02").headers["Content-Disposition"]
+    assert name.endswith("invoices_2026-02-01_2026-02-28.csv")
+
+
+def test_export_is_not_limited_to_one_page():
+    mom = add_user("mom", "許家", FamilyRole.PARENT)
+    for n in range(25):
+        save(mom, 發票號碼=f"AA{n:08d}")
+    assert len(export(mom, "invoices")) == 25
+
+
+def test_empty_export_explains_itself_instead_of_downloading():
+    mom = add_user("mom", "許家", FamilyRole.PARENT)
+    save(mom)
+    response = mom.get("/invoice/export.csv?start=2020-01-01&end=2020-01-31")
+    assert response.location == "/user/invoices?start=2020-01-01&end=2020-01-31"
+    assert "沒有下載檔案" in mom.get(response.location).get_data(as_text=True)
+
+
+def test_export_button_is_on_the_invoice_list_only_for_those_who_can_use_it():
+    mom, ama = add_user("mom", "許家", FamilyRole.PARENT), add_user("ama", "許家", FamilyRole.VIEWER)
+    assert "匯出 CSV" in mom.get("/user/invoices").get_data(as_text=True)
+    assert "匯出 CSV" not in ama.get("/user/invoices").get_data(as_text=True)
+    assert "匯出 CSV" not in mom.get("/invoice/upload").get_data(as_text=True)
 
 
 def test_formula_in_item_name_is_exported_as_text():
@@ -133,20 +178,20 @@ def test_family_members_share_an_export_but_other_families_do_not():
 def test_viewer_can_neither_save_nor_export():
     viewer = add_user("viewer", "許家", FamilyRole.VIEWER)
     assert save(viewer).status_code == 403
-    assert viewer.get("/invoice/export/invoices.csv").status_code == 403
+    assert viewer.get("/invoice/export.csv").status_code == 403
 
 
 def test_login_is_required():
     anonymous = app.test_client()
     assert save(anonymous).status_code == 302
-    assert anonymous.get("/invoice/export/invoices.csv").status_code == 302
+    assert anonymous.get("/invoice/export.csv").status_code == 302
 
 
 def test_parent_can_delete_only_invoices_of_their_own_family():
     mom = add_user("mom", "許家", FamilyRole.PARENT)
     other = add_user("other", "林家", FamilyRole.PARENT)
     save(mom)
-    invoice_id = export(mom, "invoices")[0]["編號"]
+    invoice_id = export(mom, "invoices")[0]["發票編號"]
     assert other.post(f"/user/invoices/{invoice_id}/delete").status_code == 403
     assert len(export(mom, "invoices")) == 1
     assert mom.post(f"/user/invoices/{invoice_id}/delete").status_code == 302

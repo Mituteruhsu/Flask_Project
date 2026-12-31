@@ -229,7 +229,7 @@ def test_only_the_owner_manages_members(family, role):
 
 # ==================== 編輯發票 ====================
 def invoice_id(client):
-    return export(client, "invoices")[0]["編號"]
+    return export(client, "invoices")[0]["發票編號"]
 
 
 def edit_invoice(client, record_id, **changes):
@@ -246,7 +246,7 @@ def test_invoice_edit_uses_the_same_format_as_saving():
     page = edit_invoice(mom, record, invoice_num="cd-87654321", invoice_date="115/2/3", total_amount="NT$ 1,250")
     assert "發票資料已更新" in page.text
     [row] = export(mom, "invoices")
-    assert (row["發票號碼"], row["日期"], row["總金額"]) == ("CD87654321", "2026-02-03", "1250")
+    assert (row["發票號碼"], row["日期"], row["發票總金額"]) == ("CD87654321", "2026-02-03", "1250")
     assert len(export(mom, "items")) == 2       # 品項資料不受影響
 
 
@@ -266,7 +266,7 @@ def test_invoice_cannot_be_edited_into_a_duplicate_of_its_owner():
     mom, kid = add_user("mom", "許家", FamilyRole.PARENT), add_user("kid", "許家", FamilyRole.CHILD)
     save(kid)
     save(kid, 發票號碼="CD12345678")
-    record = next(row["編號"] for row in export(kid, "invoices") if row["發票號碼"] == "CD12345678")
+    record = next(row["發票編號"] for row in export(kid, "invoices") if row["發票號碼"] == "CD12345678")
     assert "號碼與日期相同" in edit_invoice(mom, record).text
     assert sorted(row["發票號碼"] for row in export(kid, "invoices")) == ["AB12345678", "CD12345678"]
 
@@ -281,7 +281,7 @@ def test_who_can_change_an_invoice(family, role, status):
     assert actor.get(f"/user/invoices/{record}/edit").status_code == status
     assert (f"/user/invoices/{record}/edit" in actor.get("/user/").text) is (status == 200)
     assert edit_invoice(actor, record, total_amount="1").status_code == status
-    assert export(kid, "invoices")[0]["總金額"] == ("1" if status == 200 else "379")
+    assert export(kid, "invoices")[0]["發票總金額"] == ("1" if status == 200 else "379")
     assert edit_invoice(kid, record, total_amount="2").status_code == 200
     if status == 403:
         assert actor.post(f"/user/invoices/{record}/delete").status_code == 403

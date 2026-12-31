@@ -10,6 +10,8 @@ const fields = {
     "賣方統編": document.getElementById("sellerNum"),
 };
 const savedLink = document.getElementById("savedLink");
+const preview = document.getElementById("preview");
+const previewImage = document.getElementById("previewImage");
 const reminders = document.getElementById("reminders");
 const METHODS = { "QR Code": "QR Code", "AI-OCR": "文字辨識", "手動輸入": "沒有讀到，自己填寫" };
 let scanned = {};
@@ -21,6 +23,19 @@ function element(tag, text, className = "") {
     node.className = className;
     return node;
 }
+
+// 直接顯示手機或電腦裡的照片，不用等上傳；沒有照片時傳入 null
+function showPreview(file) {
+    if (previewImage.src) URL.revokeObjectURL(previewImage.src);
+    preview.hidden = true;
+    previewImage.removeAttribute("src");
+    if (file) previewImage.src = document.getElementById("previewLink").href = URL.createObjectURL(file);
+}
+// 打得開的圖片才顯示，不會出現破圖
+previewImage.addEventListener("load", () => {
+    preview.open = true;
+    preview.hidden = false;
+});
 
 function amount(value) {
     return value === null || value === undefined ? "沒有讀到" : value.toLocaleString("zh-TW");
@@ -82,6 +97,7 @@ fileInput.addEventListener("change", async () => {
     const file = fileInput.files[0];
     if (!file) return;
     form.hidden = true;
+    showPreview(file);
     savedLink.hidden = true;
     fileInput.disabled = true;
     statusText.textContent = "辨識中，請稍候…";
@@ -109,6 +125,7 @@ form.addEventListener("submit", async (event) => {
     try {
         const data = await post(SAVE_URL, JSON.stringify(invoice), { "Content-Type": "application/json" });
         form.hidden = true;
+        showPreview(null);
         fileInput.value = "";
         statusText.textContent = data.message;
         savedLink.href = data.detail_url;

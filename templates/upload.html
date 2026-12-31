@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}掃描與匯出{% endblock %}
+{% block title %}掃描發票{% endblock %}
 
 {% block content %}
 <div class="card mb-4">
@@ -8,6 +8,11 @@
         <label for="invoiceFile" class="form-label text-dark">選擇發票照片（JPG、PNG、WEBP）</label>
         <input type="file" id="invoiceFile" class="form-control" accept="image/jpeg,image/png,image/webp">
         <p id="scanStatus" class="mt-3 mb-0 text-dark" role="status"></p>
+        <details id="preview" class="scan-preview" open hidden>
+            <summary>發票照片</summary>
+            <a id="previewLink" target="_blank" title="放大照片"><img id="previewImage" alt="你選的發票照片"></a>
+            <p class="form-text mb-0">點照片可以放大。照片只用來辨識，不會儲存。</p>
+        </details>
         <a id="savedLink" class="btn btn-outline-dark mt-2" hidden>查看這張發票的明細</a>
 
         <form id="invoiceForm" class="row g-3 mt-1 text-dark" hidden>
@@ -69,14 +74,6 @@
     </div>
 </div>
 
-<div class="card">
-    <div class="card-body text-dark">
-        <h4>匯出 CSV</h4>
-        <p>檔案可以用 Excel 開啟，也可以在 Google Sheet 用「檔案 → 匯入」開啟。</p>
-        <a class="btn btn-dark" href="{{ url_for('invoice.export_csv', table_name='invoices') }}">下載發票總表</a>
-        <a class="btn btn-outline-dark" href="{{ url_for('invoice.export_csv', table_name='items') }}">下載品項明細</a>
-    </div>
-</div>
 {% endblock %}
 
 {% block extra_js %}

@@ -51,6 +51,10 @@
             </div>
             {% if conditions %}<a class="btn btn-outline-dark" href="{{ url_for('user.user_invoices') }}">清除條件</a>{% endif %}
             <button type="submit" class="btn btn-dark">找發票</button>
+            {% if membership.family_role.value != 'viewer' %}
+            <button type="submit" class="btn btn-outline-dark" formaction="{{ url_for('invoice.export_csv') }}">匯出 CSV</button>
+            <p class="form-text w-100 m-0">「匯出 CSV」會照上面選的日期和條件，把所有頁的發票和品項放在同一個檔案。沒選就是全部。</p>
+            {% endif %}
         </div>
     </div>
 </form>

@@ -68,7 +68,9 @@
         <p>這張發票沒有品項明細。只有讀到 QR Code 的發票才能列出品項。</p>
         {% endif %}
 
-        <a class="btn btn-outline-dark" href="{{ url_for('invoice.upload_view') }}">掃描與匯出</a>
+        {% if not current_user.family_memberships|selectattr('is_active')|selectattr('family_role.value', 'equalto', 'viewer')|list %}
+        <a class="btn btn-outline-dark" href="{{ url_for('invoice.upload_view') }}">掃描發票</a>
+        {% endif %}
     </div>
 </div>
 {% endblock %}

@@ -25,7 +25,7 @@
 </p>
 <ul>
     {% if can_save %}
-    <li>掃描並儲存發票：{{ page('invoice.upload_view', '掃描與匯出') }}</li>
+    <li>掃描並儲存發票：{{ page('invoice.upload_view', '掃描發票') }}</li>
     {% endif %}
     {% if role %}
     <li>看全家每個月花多少：{{ page('user.user_index', '每月花費') }}</li>
@@ -46,7 +46,7 @@
     <li>看家裡有哪些成員：{{ page('family.family_members', '家庭成員管理') }}</li>
     {% endif %}
     {% if can_save %}
-    <li>下載{{ '全家' if role else '自己' }}的發票檔案：{{ page('invoice.upload_view', '掃描與匯出') }}</li>
+    <li>下載{{ '全家' if role else '自己' }}的發票檔案：{% if role %}{{ page('user.user_invoices', '全部發票') }}{% else %}{{ page('join.start', '開始記帳') }}{% endif %}</li>
     {% endif %}
     {% if is_admin %}
     <li>建立和修改帳號：{{ page('admin.admin_users', '使用者管理') }}</li>
@@ -65,7 +65,7 @@
 {% if can_save %}
 {% call section('scan', '掃描並儲存發票') %}
 <ol>
-    <li>打開{{ page('invoice.upload_view', '掃描與匯出') }}。</li>
+    <li>打開{{ page('invoice.upload_view', '掃描發票') }}。</li>
     <li>在「選擇發票照片」選一張照片，等候辨識完成。</li>
     <li>拿紙本核對發票號碼、日期、總金額。不對就直接改。下面會列出讀到的每樣東西，供你對照。</li>
     <li>按「確認並儲存」。看到「發票紀錄儲存成功！」才算存好。按「查看這張發票的明細」可以再看一次完整內容。</li>
@@ -123,17 +123,20 @@
 {% if can_save %}
 {% call section('download', '下載檔案，用 Excel 或 Google Sheet 打開') %}
 <ol>
-    <li>打開{{ page('invoice.upload_view', '掃描與匯出') }}，找到下方的「匯出 CSV」。</li>
-    <li>
-        想看每張發票的總金額，按「下載發票總表」。<br>
-        想看買了哪些東西，按「下載品項明細」。
-    </li>
+    {% if role %}
+    <li>打開{{ page('user.user_invoices', '全部發票') }}。只要某段日期的話，先選月份，或填「從哪一天」和「到哪一天」。</li>
+    <li>按「匯出 CSV」。沒有選條件就會下載全部。</li>
+    {% else %}
+    <li>打開{{ page('join.start', '開始記帳') }}，按最下面的「下載我存過的發票」。加入或建立家庭後，才能選日期。</li>
+    {% endif %}
     <li>用 Excel 直接打開檔案。用 Google Sheet 的話，要自己從「檔案 → 匯入」選這個檔案。</li>
 </ol>
 <ul class="mb-0">
     <li>檔案裡是{{ '全家' if role else '你自己' }}的發票，不包含已刪除的。</li>
     <li>檔案不會自動更新。有新發票時，請重新下載。</li>
-    <li>品項明細只有從 QR Code 讀到的品項，可能不完整。算總花費請用發票總表。</li>
+    <li>發票和品項在同一張表，一個品項一列。「發票總金額」只寫在每張發票的第一列，直接加總就是總花費。</li>
+    <li>品項只有從 QR Code 讀到的，可能不完整，所以算總花費請用「發票總金額」，不要用「小計」。</li>
+    {% if role %}<li>選了日期時，日期讀不到的發票不會放進檔案。</li>{% endif %}
 </ul>
 {% endcall %}
 {% endif %}

@@ -175,6 +175,12 @@ a.bar-row:hover .bar-name { text-decoration: underline; }
 .trend a[aria-current] { font-weight: 900; }
 .trend a[aria-current] i { background: var(--ink); }
 
+/* ===== 掃描發票 ===== */
+.scan-preview { margin-top: 16px; }
+.scan-preview summary { min-height: 44px; padding: 9px 0; font-weight: 700; }
+.scan-preview a { display: block; width: fit-content; max-width: 100%; }
+.scan-preview img { display: block; max-width: 100%; max-height: 420px; border: 1px solid var(--line); border-radius: 12px; }
+
 /* ===== 全部發票 ===== */
 .filters .card-body { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 16px; }
 .filter-actions { display: flex; flex-wrap: wrap; grid-column: 1 / -1; align-items: center; gap: 12px; }
