@@ -223,7 +223,7 @@ def test_unknown_month_falls_back_to_this_month(mom, month):
     ("spending", "這個月還沒有花費可以分類"), ("items", "存進有品項的單據後")])
 def test_empty_month_points_to_the_latest_records(mom, view, empty):
     page = text(mom.get(f"/user/?view={view}"))
-    assert "存進第一張單據後" in page and empty in page and "掃描單據" in page
+    assert "存進第一張單據後" in page and empty in page and "新增單據" in page
     add("mom", "2026-04-01", "50")
     response = mom.get(f"/user/?view={view}")
     assert "最近一次有紀錄的是2026年4月" in text(response) and empty in text(response)
@@ -232,7 +232,7 @@ def test_empty_month_points_to_the_latest_records(mom, view, empty):
 
 def test_viewer_is_not_invited_to_scan():
     viewer = add_user("viewer", "許家", FamilyRole.VIEWER)
-    assert ">掃描單據<" not in viewer.get("/user/").text
+    assert ">新增單據<" not in viewer.get("/user/").text
 
 
 # ==================== 兩種分析的切換 ====================

@@ -64,7 +64,7 @@
             {% else %}存進第一張單據後，這裡會告訴你家裡花了多少、花在哪裡。{% endif %}
         </p>
         {% if membership.family_role.value != 'viewer' %}
-        <a class="btn btn-dark" href="{{ url_for('invoice.upload_view') }}">掃描單據</a>
+        <a class="btn btn-dark" href="{{ url_for('invoice.upload_view') }}">新增單據</a>
         {% endif %}
         {% endif %}
         {% if report.unpriced_count or report.undated_count %}

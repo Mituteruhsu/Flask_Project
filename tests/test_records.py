@@ -459,3 +459,12 @@ def test_times_are_shown_in_taiwan_time(mom, utc_host):
         invoice.is_deleted, invoice.deleted_at = True, datetime(2026, 1, 31, 16, 5)
         db.session.commit()
     assert "2026-02-0100:05" in text(mom.get("/user/invoices/trash"))
+
+
+# ==================== 沒有照片，自己填寫 ====================
+def test_paper_can_be_recorded_without_a_photo(mom):
+    page = mom.get("/invoice/upload").text
+    assert "沒有照片，自己填寫" in page and f'const TODAY = "{stats_service.today().isoformat()}"' in page
+    url = keep(mom, day="2026-12-31", total=60, 整張分類="FOOD").get_json()["detail_url"]
+    assert "讀取方式手動輸入" in text(mom.get(url))
+    assert "飲食NT$60合計NT$60" in text(mom.get("/user/?month=2026-12"))

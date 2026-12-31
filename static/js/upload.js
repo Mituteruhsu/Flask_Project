@@ -1,5 +1,5 @@
 // static/js/upload.js：選照片 → 一張一張讀取 → 在各自的卡片核對 → 儲存打勾的（表單在 record-form.js）
-// 存好的卡片會消失，沒有存的留在畫面上，可以繼續修改或刪除
+// 「自己填寫」的沒有照片，直接從核對開始。存好的卡片會消失，沒有存的留在畫面上，可以繼續修改或刪除
 const MAX_UNSAVED = 10;
 const READ_TIMEOUT = 90000;       // 毫秒；太久沒有回應就當作失敗，讓下一張繼續
 const ROW_STATES = {
@@ -101,7 +101,8 @@ function showForm(photo, data) {
     const image = preview.querySelector("img");
     preview.open = matchMedia("(min-width: 992px)").matches;      // 手機先收起來，寬螢幕放在表單旁邊
     image.addEventListener("error", () => preview.remove());      // 打不開的圖片不要留下破圖
-    image.src = preview.querySelector("a").href = photo.url;
+    if (photo.url) image.src = preview.querySelector("a").href = photo.url;
+    else preview.remove();
     photo.root.querySelector(".photo-body").append(form);
     photo.card.open = nothingOpen;
     showProgress();
@@ -117,7 +118,7 @@ function openCard(photo) {
 function remove(photo) {
     photo.root.remove();
     photos.splice(photos.indexOf(photo), 1);
-    URL.revokeObjectURL(photo.url);
+    if (photo.url) URL.revokeObjectURL(photo.url);
     showProgress();
     if (!isSaving) focusNext();
 }
@@ -130,7 +131,7 @@ function focusNext() {
 }
 
 function drop(photo) {
-    if (confirm(`要刪除第 ${photo.number} 張嗎？這張還沒有儲存，刪除後要重新選照片。`)) remove(photo);
+    if (confirm(`要刪除第 ${photo.number} 張嗎？這張還沒有儲存，刪除後要重新${photo.url ? "選照片" : "填寫"}。`)) remove(photo);
 }
 
 // 打勾的一張一張存：存好的消失，沒存成功的留著並說明原因
@@ -209,13 +210,31 @@ function addPhoto(file) {
     wait(photo);
 }
 
+function showTooMany(text) {
+    tooMany.textContent = text;
+    tooMany.hidden = !text;
+}
+
+document.getElementById("fillIn").addEventListener("click", () => {
+    const isFull = photos.length >= MAX_UNSAVED;
+    showTooMany(isFull ? `一次最多 ${MAX_UNSAVED} 張，請先儲存或刪除幾張。` : "");
+    if (isFull) return;
+    const thumb = element("span", "✎", "photo-thumb");
+    thumb.setAttribute("aria-hidden", "true");
+    const photo = { number: ++lastNumber, thumb };
+    photos.push(photo);
+    showForm(photo, { 開立日期: TODAY });
+    photo.card.open = true;
+    photo.root.scrollIntoView({ block: "start" });
+    photo.root.querySelector(".record-form input").focus({ preventScroll: true });
+});
+
 photoInput.addEventListener("change", () => {
     const files = [...photoInput.files];
     const room = MAX_UNSAVED - photos.length;
     photoInput.value = "";                                        // 同一張照片可以再選一次
     files.slice(0, room).forEach(addPhoto);
-    tooMany.hidden = files.length <= room;
-    tooMany.textContent = tooMany.hidden ? "" : `一次最多 ${MAX_UNSAVED} 張，後面 ${files.length - room} 張沒有加入。`;
+    showTooMany(files.length <= room ? "" : `一次最多 ${MAX_UNSAVED} 張，後面 ${files.length - room} 張沒有加入。`);
     readNext();
 });
 

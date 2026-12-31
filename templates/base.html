@@ -39,7 +39,7 @@
                     {{ nav_link('join.start', '開始記帳') }}
                     {% endif %}
                     {% if not current_user.family_memberships|selectattr('is_active')|selectattr('family_role.value', 'equalto', 'viewer')|list %}
-                    {{ nav_link('invoice.upload_view', '掃描單據') }}
+                    {{ nav_link('invoice.upload_view', '新增單據') }}
                     {% endif %}
                     {% if current_user.family_memberships|selectattr('is_active')|list %}
                     {{ nav_link('family.family_members', '家庭成員') }}

@@ -79,7 +79,7 @@
         {{ delete_button(invoice, back_url) }}
         {% endif %}
         {% if not current_user.family_memberships|selectattr('is_active')|selectattr('family_role.value', 'equalto', 'viewer')|list %}
-        <a class="btn btn-outline-dark btn-sm" href="{{ url_for('invoice.upload_view') }}">掃描單據</a>
+        <a class="btn btn-outline-dark btn-sm" href="{{ url_for('invoice.upload_view') }}">新增單據</a>
         {% endif %}
     </div>
 </section>

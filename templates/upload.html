@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}掃描單據{% endblock %}
+{% block title %}新增單據{% endblock %}
 
 {% macro photo_head() %}
 <img class="photo-thumb" alt="">
@@ -8,12 +8,13 @@
 {% endmacro %}
 
 {% block content %}
-<h1 class="page-title mb-3">掃描單據</h1>
+<h1 class="page-title mb-3">新增單據</h1>
 <section class="card">
     <div class="card-body">
         <label for="photos" class="form-label">選擇照片（一次最多 10 張，一張照片只拍一張單據）</label>
         <input type="file" id="photos" class="form-control" multiple accept="image/jpeg,image/png,image/webp">
         <p class="form-text">發票、收據、三聯單都可以。照片只用來讀取內容，不會儲存。</p>
+        <button type="button" id="fillIn" class="btn btn-outline-dark mb-3">＋ 沒有照片，自己填寫</button>
         <p id="tooMany" class="field-error" role="alert" hidden></p>
         <p id="progress" class="mb-0 fw-bold" role="status"></p>
         <p id="savedLink" class="mt-2 mb-0" hidden>
@@ -61,6 +62,7 @@
 {% block extra_js %}
 <script>
     const SCAN_URL = "{{ url_for('invoice.scan') }}";
+    const TODAY = "{{ today }}";                        // 台灣的今天，自己填寫時先放這個日期
     const SAVE_URL = "{{ url_for('invoice.save_invoice') }}";
 </script>
 <script src="{{ url_for('static', filename='js/record-form.js') }}"></script>

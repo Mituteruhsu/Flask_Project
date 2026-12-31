@@ -103,7 +103,8 @@ def base_view():
 @invoice_bp.route('/upload', methods=['GET'])
 @login_required
 def upload_view():
-    return render_template('upload.html', kinds=DOCUMENT_KINDS, item_categories=CATEGORY_LABELS)
+    return render_template('upload.html', kinds=DOCUMENT_KINDS, item_categories=CATEGORY_LABELS,
+                           today=today().isoformat())
 
 @invoice_bp.route('/<int:invoice_id>', methods=['GET'])
 @login_required

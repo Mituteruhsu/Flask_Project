@@ -247,6 +247,8 @@ summary.photo-head::-webkit-details-marker { display: none; }
 .state[data-state="problem"] { background: #fbe3df; color: #8a2015; }
 .photo-body { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 0 28px; padding: 4px 26px 0; border-top: 1px solid var(--line); }
 .photo-body .scan-preview { align-self: start; position: sticky; top: 12px; }
+.photo-body:not(:has(.scan-preview)) { grid-template-columns: minmax(0, 1fr); }          /* 沒有照片可以看 */
+span.photo-thumb { display: grid; place-items: center; background: var(--mint); font-size: 1.6rem; }
 .scan-preview { margin-top: 16px; }
 .scan-preview summary { min-height: 44px; padding: 9px 0; font-weight: 700; }
 .scan-preview a { display: block; width: fit-content; max-width: 100%; }
