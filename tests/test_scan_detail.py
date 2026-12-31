@@ -2,9 +2,9 @@
 import base64
 import io
 
-import cv2
 import numpy as np
 import pytest
+from PIL import Image
 
 # test_export 會先指定測試用的資料庫再載入 app，必須第一個匯入
 from test_export import add_user, app, clean_database, export  # noqa: F401
@@ -33,7 +33,9 @@ class Barcode:
 @pytest.fixture
 def scan(monkeypatch):
     """讓照片「讀到」指定的 QR Code，走完整的 /invoice/scan 流程"""
-    picture = cv2.imencode(".png", np.full((40, 40, 3), 255, np.uint8))[1].tobytes()
+    blank = io.BytesIO()
+    Image.new("RGB", (40, 40), "white").save(blank, "PNG")
+    picture = blank.getvalue()
 
     def run(client, *codes):
         monkeypatch.setattr(qr_service, "decode", lambda *args, **kwargs: [Barcode(code) for code in codes])
@@ -140,8 +142,8 @@ def qr_photo(*codes):
         qr.make()
         images.append(np.array(qr.make_image().convert("L")))
     height = max(image.shape[0] for image in images)
-    return np.hstack([np.pad(image, ((0, height - image.shape[0]), (10, 10)), constant_values=255)
-                      for image in images])
+    return Image.fromarray(np.hstack([np.pad(image, ((0, height - image.shape[0]), (10, 10)), constant_values=255)
+                                      for image in images])).convert("RGB")
 
 
 @pytest.mark.parametrize("code, encoding", [(0, "cp950"), (1, "utf-8")])

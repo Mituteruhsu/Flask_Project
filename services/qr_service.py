@@ -2,7 +2,7 @@
 import base64
 import binascii
 import re
-import cv2
+from PIL import Image
 from pyzbar.pyzbar import ZBarSymbol, decode
 from models.data_models.qr_model import QRCodeInfo
 from services.invoice_fields import to_number
@@ -26,7 +26,7 @@ class QRService:
         lefts, rights = QRService._read_codes(img)
         if not lefts or not rights:
             # 收據上的 QR Code 很小，少讀到一個時放大再試一次
-            bigger = cv2.resize(img, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+            bigger = img.resize((img.width * 2, img.height * 2), Image.BICUBIC)
             retried = QRService._read_codes(bigger)
             lefts, rights = lefts or retried[0], rights or retried[1]
         print(f"QR Code：左方 {len(lefts)} 個，右方 {len(rights)} 個")

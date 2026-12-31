@@ -10,6 +10,7 @@ from PIL import Image, ImageDraw, ImageFont
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from services.ai_parser_service import AIParserService
+from services.image_service import ImageService
 from services.ocr_service import OCRService
 
 MISSING = "未偵測到"
@@ -150,7 +151,7 @@ def test_doubtful_amount_is_left_blank(text):
 
 
 def test_image_without_text_gives_a_falsy_result():
-    blank = np.full((200, 200, 3), 255, dtype=np.uint8)
+    blank = Image.new("RGB", (200, 200), "white")
     assert not OCRService.ocr_process(blank)
 
 
@@ -161,14 +162,31 @@ def test_label_and_amount_stay_on_one_line_however_the_photo_is_held(angle):
     for y, (left, right) in enumerate([("AB-12345678", "2026/01/15"), ("Milk", "92"), ("Bread", "298"), ("TOTAL", "390")]):
         draw.text((100, 200 + y * 70), left, "black", font)
         draw.text((800, 200 + y * 70), right, "black", font, anchor="ra")
-    photo = np.array(page.rotate(angle, Image.BICUBIC, fillcolor="white"))[:, :, ::-1]
+    photo = page.rotate(angle, Image.BICUBIC, fillcolor="white")
     rows = [row.split("\t") for row in OCRService.ocr_process(photo).splitlines()]
     assert rows == [["AB-12345678", "2026/01/15"], ["Milk", "92"], ["Bread", "298"], ["TOTAL", "390"]]
 
 
-@pytest.mark.parametrize("shape", [(1, 1, 3), (4000, 1, 3), (10, 3000, 3)])
-def test_a_strip_of_an_image_is_not_blown_up(shape):
-    assert OCRService.ocr_process(np.full(shape, 200, dtype=np.uint8)) is None
+@pytest.mark.parametrize("size", [(1, 1), (1, 4000), (3000, 10)])
+def test_a_strip_of_an_image_is_not_blown_up(size):
+    assert OCRService.ocr_process(Image.new("RGB", size, (200, 200, 200))) is None
+
+
+def test_phone_photo_is_turned_upright(tmp_path):
+    photo = Image.new("RGB", (60, 40), "white")
+    photo.paste("black", (0, 0, 30, 40))        # 左半邊是黑的
+    exif = Image.Exif()
+    exif[0x0112] = 6                            # 手機直拍：要順時針轉 90 度
+    photo.save(tmp_path / "a.jpg", exif=exif)
+    upright = ImageService.preprocess_image(tmp_path / "a.jpg")
+    assert upright.size == (40, 60)
+    assert upright.getpixel((20, 5))[0] < 50 and upright.getpixel((20, 55))[0] > 200
+
+
+def test_16_bit_scan_keeps_its_contrast(tmp_path):
+    Image.fromarray(np.array([[0, 30000, 65535]], dtype=np.uint16)).save(tmp_path / "a.png")
+    page = ImageService.preprocess_image(tmp_path / "a.png")
+    assert [page.getpixel((x, 0)) for x in range(3)] == [(0, 0, 0), (116, 116, 116), (255, 255, 255)]
 
 
 @pytest.mark.parametrize("name, category", [

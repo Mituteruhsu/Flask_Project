@@ -1,5 +1,7 @@
-import cv2
-import numpy as np
+from PIL import Image, ImageOps
+
+# Pillow 超過這個值的兩倍才拒絕；放寬到能收 2 億畫素的手機照片
+Image.MAX_IMAGE_PIXELS = 110_000_000
 
 
 class UnreadableImage(ValueError):
@@ -7,14 +9,17 @@ class UnreadableImage(ValueError):
 
 
 class ImageService:
-# =======================================
-#       Image 預處理與辨識演算法
-# =======================================
+    FORMATS = ("JPEG", "PNG", "WEBP", "BMP", "TIFF", "GIF")
+
     @staticmethod
     def preprocess_image(image_file):
-        data = np.fromfile(image_file, dtype=np.uint8)
-        img = cv2.imdecode(data, cv2.IMREAD_COLOR) if data.size else None
-        if img is None:
-            raise UnreadableImage("無法讀取這張圖片，請改用 JPG、PNG 或 WEBP")
-        print(f"✅ 圖片讀取成功！尺寸為: {img.shape[1]}x{img.shape[0]}\n格式: {type(img)}")
-        return img
+        """ 打開照片，依手機記錄的方向轉正，回傳 RGB 的 Pillow 圖片 """
+        try:
+            with Image.open(image_file, formats=ImageService.FORMATS) as image:
+                if image.mode.startswith("I;16"):     # 掃描器的 16 位元灰階，直接轉換會整張變白
+                    image = image.point(lambda value: value / 257).convert("L")
+                return ImageOps.exif_transpose(image).convert("RGB")
+        except Image.DecompressionBombError as error:
+            raise UnreadableImage("這張照片的尺寸太大，請縮小後再試") from error
+        except (OSError, SyntaxError, ValueError) as error:
+            raise UnreadableImage("無法讀取這張圖片，請改用 JPG、PNG 或 WEBP") from error

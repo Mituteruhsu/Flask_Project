@@ -31,13 +31,12 @@ class OCRService:
         return cls._engine
 
     @classmethod
-    def ocr_process(cls, processed_image):
+    def ocr_process(cls, image):
         """
-        辨識 OpenCV 圖片（BGR），收據上的一列是一行，同列的欄位以 tab 分隔。
+        辨識 Pillow 圖片，收據上的一列是一行，同列的欄位以 tab 分隔。
         沒有讀到文字時回傳 None
         """
         engine = cls.get_engine()
-        image = Image.fromarray(processed_image[:, :, ::-1])
         lines = engine(image)
         if lines and cls._confidence(lines) < cls.DOUBTFUL_SCORE:
             turned = engine(image.transpose(Image.ROTATE_180))
