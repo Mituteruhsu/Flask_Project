@@ -66,9 +66,10 @@ def test_restart_with_an_older_schema_keeps_every_row(tmp_path):
         assert result.returncode == 0, result.stderr
         assert "FOUND ['AB12345678']" in result.stdout
 
-    assert query(database, "SELECT id, invoice_num, total_amount, user_id, is_deleted, method "
-                           "FROM invoice_records ORDER BY id") == [
-        (1, "AB12345678", "379", 7, 0, "QR Code"), (2, "CD12345678", "55", 8, 0, "QR Code")]
+    assert query(database, "SELECT id, invoice_num, total_amount, user_id, is_deleted, method, "
+                           "document_kind, items_json, category FROM invoice_records ORDER BY id") == [
+        (1, "AB12345678", "379", 7, 0, "QR Code", "invoice", None, None),
+        (2, "CD12345678", "55", 8, 0, "QR Code", "invoice", None, None)]
     assert query(database, "SELECT username, password_hash FROM users WHERE id IN (7, 8) ORDER BY id") == [
         ("mom", "hash"), ("dad", "hash")]
     assert query(database, "SELECT count(*) FROM families") == [(0,)]     # 缺少的資料表已建立

@@ -56,7 +56,6 @@ function showResult() {
         ["隨機碼", scanned["隨機碼"] || "沒有讀到"],
         ["買方統編", scanned["買方統編"] || "沒有讀到"],
     ];
-    if (detail["整張分類"]) facts.push(["整張分類", detail["整張分類"]]);
     if (scanned["辨識方法"] === "QR Code") {
         facts.push(["銷售額（未稅）", detail["銷售額"] === null ? "發票沒有分開列出" : amount(detail["銷售額"])]);
         if (detail["稅額"] !== null) facts.push(["稅額", amount(detail["稅額"])]);

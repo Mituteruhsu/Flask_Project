@@ -1,6 +1,6 @@
 # routes/demo_bp.py
 from flask import Blueprint, request, jsonify, session
-from services.export_service import category_label, parse_items
+from services.export_service import items_from_qr
 from services.invoice_fields import to_iso_date
 from services.invoice_service import InvoiceService
 
@@ -101,8 +101,8 @@ def scan():
 
         result["開立日期"] = to_iso_date(result.get("開立日期"))
         result["品項列表"] = [
-            {"品項": name, "數量": quantity, "小計": subtotal, "分類": category_label(name)}
-            for name, quantity, _, subtotal in parse_items(result.get("77個字元後的資料"))
+            {"品項": item.name, "數量": item.quantity, "小計": item.subtotal, "分類": item.label}
+            for item in items_from_qr(result.get("77個字元後的資料"))
         ]
         result["demo"] = True
         result["儲存"] = False

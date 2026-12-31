@@ -3,7 +3,8 @@
 家庭花費統計：把發票整理成每月花費、分類、常買品項與成員花費，並提供發票查詢。
 
 分類金額一定會加總成發票總金額，每張發票的差額這樣處理：
-- 品項加總比總金額少（沒有品項、沒有單價、稅額外加…）：差額放進「未分類」。
+- 沒有品項：整張的金額放進這張選的分類，沒有選就是「未分類」。
+- 品項加總比總金額少（沒有單價、稅額外加…）：差額放進「未分類」。
 - 品項加總比總金額多（整張發票打折）：差額是負數，放進「折扣與差額」。
   單價是負數的品項（折價券）也放在這裡。兩者分開，才不會互相抵銷而看不出來。
 - 差額不到 1 元是四捨五入造成的，併入該張發票金額最大的分類。
@@ -16,10 +17,9 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 from forms.invoice_forms import normalize_invoice_num
-from services.export_service import CATEGORY_LABELS, category_label, parse_items
+from services.export_service import CATEGORY_LABELS, UNCATEGORIZED, read_items, whole_category
 from services.invoice_fields import to_iso_date, to_number
 
-UNCATEGORIZED = "未分類"
 DISCOUNT = "折扣與差額"
 CATEGORIES = [*CATEGORY_LABELS.values(), UNCATEGORIZED, DISCOUNT]
 
@@ -86,14 +86,15 @@ def split_by_category(entry):
     if entry.amount is None:
         return {}
     split = defaultdict(float)
-    for name, _, _, subtotal in parse_items(entry.invoice.after77_data):
-        if subtotal:
-            split[category_label(name) if subtotal > 0 else DISCOUNT] += subtotal
+    for item in read_items(entry.invoice):
+        if item.subtotal:
+            split[item.label if item.subtotal > 0 else DISCOUNT] += item.subtotal
     difference = round(entry.amount - sum(split.values()), 2)
     if split and abs(difference) < 1:
         split[max(split, key=split.get)] += difference
     elif difference:
-        split[UNCATEGORIZED if difference > 0 else DISCOUNT] += difference
+        # 有品項的單據沒有整張的分類，whole_category 會是「未分類」
+        split[whole_category(entry.invoice) if difference > 0 else DISCOUNT] += difference
     return {label: _tidy(amount) for label, amount in split.items() if _tidy(amount)}
 
 
@@ -185,7 +186,7 @@ def month_report(invoices, month=None, now=None):
         categories=_ranked(_category_totals(chosen)),
         trend=_trend(by_month, month, current),
         items=_top_items(chosen),
-        itemless_count=sum(not parse_items(entry.invoice.after77_data) for entry in chosen),
+        itemless_count=sum(not read_items(entry.invoice) for entry in chosen),
         members=_by_member(chosen),
         undated_count=sum(entry.day is None for entry in entries),
         unpriced_count=sum(entry.month == month and entry.amount is None for entry in entries),
@@ -226,14 +227,14 @@ def _top_items(entries):
     """常買的東西：出現在幾張發票就算買幾次。只合併完全相同的品名，不猜測是不是同一種商品。"""
     items = {}
     for entry in entries:
-        for name, quantity, _, subtotal in parse_items(entry.invoice.after77_data):
-            if subtotal is not None and subtotal < 0:      # 折價券不是買來的東西
+        for item in read_items(entry.invoice):
+            if item.category is None:      # 折價券不是買來的東西
                 continue
-            item = items.setdefault(name, ItemSummary(name))
-            item.invoices.add(entry.invoice.id)
-            item.quantity = _tidy(item.quantity + (quantity or 0))
-            item.amount = _tidy(item.amount + (subtotal or 0))
-            item.incomplete |= subtotal is None
+            bought = items.setdefault(item.name, ItemSummary(item.name))
+            bought.invoices.add(entry.invoice.id)
+            bought.quantity = _tidy(bought.quantity + (item.quantity or 0))
+            bought.amount = _tidy(bought.amount + (item.subtotal or 0))
+            bought.incomplete |= item.subtotal is None
     return sorted(items.values(), key=lambda item: (-item.times, -item.amount, item.name))[:TOP_ITEMS]
 
 

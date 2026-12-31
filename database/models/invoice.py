@@ -31,6 +31,11 @@ class InvoiceRecord(db.Model, TimestampMixin, SoftDeleteMixin):
     item_quantity: Mapped[str] = mapped_column(String(50), nullable=True)                      # 品項數量
     items_price: Mapped[str] = mapped_column(String(50), nullable=True)                        # 品項單價
     method: Mapped[str] = mapped_column(String(50), default="QR Code")                         # 辨識方法
+
+    # --- 使用者核對過的內容；上面的掃描原文不會跟著修改 ---
+    document_kind: Mapped[str] = mapped_column(String(20), nullable=False, default="invoice")  # 單據種類
+    items_json: Mapped[str] = mapped_column(Text, nullable=True)                               # 品項，格式見 export_service.read_items；NULL 是還沒核對過的舊資料，[] 是沒有品項
+    category: Mapped[str] = mapped_column(String(20), nullable=True)                           # 整張的分類 (CATEGORY_LABELS 的 key)，有品項時是 NULL
     
     # --- 系統管理與第三方整合必備欄位 ---
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)               # 本地資料庫建立時間

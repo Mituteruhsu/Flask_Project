@@ -13,6 +13,7 @@ from database.models.family.family_member import FamilyMember, FamilyRole
 from database.models.invoice import InvoiceRecord
 from database.models.user import User
 from services import qr_service
+from services.export_service import items_from_qr
 from services.invoice_service import InvoiceService
 from services.ocr_service import OCRService
 from services.qr_service import QRService
@@ -168,7 +169,7 @@ def test_invoices_saved_before_this_change_become_readable():
 
 # ==================== 金額 ====================
 def describe(total, sales, items="鮮奶:1:105"):
-    return InvoiceService.describe(f":*:1:1:1:{items}", total, sales, "1")
+    return InvoiceService.describe(items_from_qr(f":*:1:1:1:{items}"), total, sales, "1")
 
 
 @pytest.mark.parametrize("total, sales, expected", [

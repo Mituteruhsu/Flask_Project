@@ -22,7 +22,7 @@
             {{ fact("賣方統編", invoice.seller_invoice_num) }}
             {{ fact("買方統編", invoice.buyer_invoice_num) }}
             {{ fact("隨機碼", invoice.random_code) }}
-            {% if detail["整張分類"] %}{{ fact("整張分類", detail["整張分類"]) }}{% endif %}
+            {% if not detail["品項"] %}{{ fact("分類", whole_category) }}{% endif %}
             {{ fact("讀取方式", {"AI-OCR": "文字辨識"}.get(invoice.method, invoice.method)) }}
             {{ fact("記錄人", invoice.owner.username) }}
             {{ fact("記錄時間", invoice.created_at.strftime("%Y-%m-%d %H:%M")) }}

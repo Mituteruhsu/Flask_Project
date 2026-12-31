@@ -8,7 +8,7 @@ from database.models.invoice import InvoiceRecord
 from database.models.family.family_member import FamilyMember, FamilyRole
 from database.services.CRUD.services import invoice_service
 from forms.invoice_forms import normalize_invoice_num
-from services.export_service import full_table, to_csv
+from services.export_service import full_table, items_from_qr, read_items, to_csv, whole_category
 from services.invoice_fields import to_iso_date, to_number
 from services.invoice_service import InvoiceService
 from services.stats_service import InvoiceFilter, filter_invoices, today
@@ -47,7 +47,7 @@ def scan():
             # 什麼都沒讀到時，使用者仍可自己填寫
             result.setdefault("辨識方法", "手動輸入")
             result["明細"] = InvoiceService.describe(
-                result.get("77個字元後的資料"), result["推算總金額"], result.get("銷售額"),
+                items_from_qr(result.get("77個字元後的資料")), result["推算總金額"], result.get("銷售額"),
                 result.get("品項總筆數"), result.get("已讀右方QR"))
             if result.get("照片中發票數", 1) > 1:
                 result["明細"]["提醒"].insert(
@@ -143,8 +143,9 @@ def invoice_detail(invoice_id):
     if not invoice or invoice.is_deleted or not _can_view(invoice):
         abort(404)
     detail = InvoiceService.describe(
-        invoice.after77_data, invoice.total_amount, invoice.sales_amount, invoice.total_item_count)
-    return render_template('invoice_detail.html', invoice=invoice, detail=detail)
+        read_items(invoice), invoice.total_amount, invoice.sales_amount, invoice.total_item_count)
+    return render_template('invoice_detail.html', invoice=invoice, detail=detail,
+                           whole_category=whole_category(invoice))
 
 def _can_view(invoice):
     if invoice.user_id == current_user.id:

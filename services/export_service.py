@@ -7,6 +7,7 @@
 """
 import csv
 import io
+import json
 from dataclasses import dataclass
 
 from services.ai_parser_service import AIParserService
@@ -25,6 +26,7 @@ CATEGORY_LABELS = {
     "FINANCE": "金融",
     "OTHER": "其他",
 }
+UNCATEGORIZED = "未分類"
 
 
 @dataclass(frozen=True)
@@ -39,36 +41,70 @@ def _invoice_date(invoice):
     return (iso, iso[:7]) if iso else (invoice.invoice_date, None)
 
 
-def parse_items(after77):
-    """從 QR 的 77 碼後資料取得 [(品名, 數量, 單價, 小計)]"""
-    items = []
-    for name, quantity, price in QRService.split_items(after77):
-        quantity, price = to_number(quantity), to_number(price)
-        known = quantity is not None and price is not None
-        items.append((name, quantity, price, to_number(round(quantity * price, 2)) if known else None))
-    return items
+# ==================== 品項 ====================
+@dataclass(frozen=True)
+class Item:
+    """一個品項；數量或單價是 None 代表沒有讀到。欄位名稱就是 items_json 的格式"""
+    name: str
+    quantity: float | None
+    price: float | None
+    category: str | None          # CATEGORY_LABELS 的 key；折扣沒有分類
+
+    @property
+    def subtotal(self):
+        if self.quantity is None or self.price is None:
+            return None
+        return to_number(round(self.quantity * self.price, 2))
+
+    @property
+    def label(self):
+        return CATEGORY_LABELS[self.category] if self.category else "折扣"
 
 
-def category_label(name):
-    """依品名判斷中文分類"""
-    return CATEGORY_LABELS[AIParserService.classify_detail({"品項明細": name})["分類"]]
+def make_item(name, quantity, price, category=None):
+    """建立品項：沒有選分類時依品名判斷；單價是負數的是折扣，不分類"""
+    if price is not None and price * (1 if quantity is None else quantity) < 0:
+        category = None
+    elif category is None:
+        category = AIParserService.classify_detail({"品項明細": name})["分類"]
+    return Item(name, quantity, price, category)
+
+
+def items_from_qr(after77):
+    """從 QR 的 77 碼後資料取得品項"""
+    return [make_item(name, to_number(quantity), to_number(price))
+            for name, quantity, price in QRService.split_items(after77)]
+
+
+def read_items(invoice):
+    """單據的品項。統計、明細頁與匯出都從這裡讀，看到的才會一致"""
+    if invoice.items_json is None:
+        return items_from_qr(invoice.after77_data)
+    return [Item(**row) for row in json.loads(invoice.items_json)]
+
+
+def whole_category(invoice):
+    """沒有品項時，整張單據算在哪一類"""
+    return CATEGORY_LABELS.get(invoice.category, UNCATEGORIZED)
 
 
 def full_table(invoices):
     """
-    整張表：一個品項一列，沒有品項的發票也有一列。
-    整張發票才有的數字只寫在該張的第一列，直接加總就是正確的花費，不會因為品項多而重複計算。
+    整張表：一個品項一列，沒有品項的單據也有一列，分類和小計就是整張的分類和總金額。
+    整張單據才有的數字只寫在該張的第一列，直接加總就是正確的花費，不會因為品項多而重複計算。
     """
     rows = []
     for invoice in invoices:
         day, month = _invoice_date(invoice)
-        items = parse_items(invoice.after77_data)
-        totals = [to_number(invoice.total_amount), to_number(invoice.total_item_count), len(items)]
-        for position, (name, quantity, price, subtotal) in enumerate(items or [(None,) * 4]):
+        items = read_items(invoice)
+        total = to_number(invoice.total_amount)
+        totals = [total, to_number(invoice.total_item_count), len(items)]
+        details = [(item.name, item.quantity, item.price, item.subtotal, item.label) for item in items]
+        for position, detail in enumerate(details or [(None, None, None, total, whole_category(invoice))]):
             rows.append([
                 invoice.id, invoice.invoice_num, day, month,
                 *(totals if position == 0 else [None] * len(totals)),
-                name, quantity, price, subtotal, category_label(name) if name else None,
+                *detail,
                 invoice.seller_invoice_num, invoice.buyer_invoice_num,
                 invoice.owner.username, invoice.method,
             ])
