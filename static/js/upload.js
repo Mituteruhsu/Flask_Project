@@ -9,6 +9,7 @@ const fields = {
     "推算總金額": document.getElementById("totalAmount"),
     "賣方統編": document.getElementById("sellerNum"),
 };
+const documentKind = document.getElementById("documentKind");
 const savedLink = document.getElementById("savedLink");
 const preview = document.getElementById("preview");
 const previewImage = document.getElementById("previewImage");
@@ -43,6 +44,7 @@ function amount(value) {
 
 function showResult() {
     const detail = scanned["明細"];
+    documentKind.value = scanned["單據種類"] ?? "";
     for (const [key, input] of Object.entries(fields)) {
         input.value = scanned[key] ?? "";
         input.nextElementSibling.hidden = input.value !== "";
@@ -88,6 +90,9 @@ async function post(url, body, headers = {}) {
     const isJson = response.headers.get("Content-Type")?.includes("application/json");
     if (!isJson) throw new Error("登入已過期，請重新整理頁面後再試");
     const data = await response.json();
+    if (data.needs_confirm && confirm(data.message.replace("照樣儲存", "確定"))) {
+        return post(url, JSON.stringify({ ...JSON.parse(body), 確認不是重複: true }), headers);
+    }
     if (!response.ok) throw new Error(data.message || "處理失敗，請稍後再試");
     return data;
 }
@@ -119,7 +124,7 @@ fileInput.addEventListener("change", async () => {
 form.addEventListener("submit", async (event) => {
     event.preventDefault();
     saveButton.disabled = true;
-    const invoice = { ...scanned };
+    const invoice = { ...scanned, 單據種類: documentKind.value };
     for (const [key, input] of Object.entries(fields)) invoice[key] = input.value;
     try {
         const data = await post(SAVE_URL, JSON.stringify(invoice), { "Content-Type": "application/json" });

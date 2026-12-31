@@ -11,6 +11,8 @@ from database.models.correctiondictionary import CorrectionDictionary
 from database.models.family.family_invitation import FamilyInvitation, hash_token
 from database.models.family.family_member import RELATIONS
 from core.database import db
+from services.document_kinds import INVOICE
+from services.invoice_fields import NO_NUMBER, to_iso_date, to_number
 from datetime import datetime, timedelta
 import secrets
 from sqlalchemy.exc import IntegrityError
@@ -159,15 +161,37 @@ class InvoiceService(BaseService):
             return self.get_family_invoices(membership.family_id)
         return self.filter_by(user_id=user_id, is_deleted=False)
 
-    def find_duplicate(self, user_id: int, invoice_num: str, invoice_date: str, exclude_id: int = None):
-        """ 自己或家人是否已有號碼與日期相同的發票，避免全家重複計算；用 exclude_id 排除自己這張 """
+    def find_duplicate(self, user_id: int, document_kind: str, invoice_num: str, invoice_date: str,
+                       exclude_id: int = None):
+        """
+        自己或家人是否已有號碼與日期相同的發票，避免全家重複計算；用 exclude_id 排除自己這張。
+        只有發票的號碼不會重複，其他單據和沒有號碼的 (NA) 不能這樣判斷，見 find_similar
+        """
+        if document_kind != INVOICE or invoice_num == NO_NUMBER:
+            return None
         families = db.select(FamilyMember.family_id).where(FamilyMember.user_id == user_id)
         relatives = db.select(FamilyMember.user_id).where(FamilyMember.family_id.in_(families))
         stmt = db.select(InvoiceRecord).where(
             (InvoiceRecord.user_id == user_id) | InvoiceRecord.user_id.in_(relatives),
+            InvoiceRecord.document_kind == INVOICE,
             InvoiceRecord.invoice_num == invoice_num, InvoiceRecord.invoice_date == invoice_date,
             InvoiceRecord.is_deleted.is_(False), InvoiceRecord.id != (exclude_id or 0))
         return db.session.scalars(stmt).first()
+
+    def find_similar(self, user_id: int, membership: FamilyMember, document_kind: str, invoice_num: str,
+                     invoice_date: str, total_amount: str):
+        """
+        看得到的單據裡，同一天、同金額的一張；可能是同一筆花費（例如刷卡單和它的發票），要由使用者決定。
+        兩張都是發票而且號碼不同時，一定是兩次花費
+        """
+        def is_another_invoice(record):
+            return (record.document_kind == document_kind == INVOICE
+                    and NO_NUMBER not in (record.invoice_num, invoice_num) and record.invoice_num != invoice_num)
+
+        return next((record for record in self.get_visible_invoices(user_id, membership)
+                     if to_iso_date(record.invoice_date) == invoice_date
+                     and to_number(record.total_amount) == to_number(total_amount)
+                     and not is_another_invoice(record)), None)
 
     def update_invoice_from_form(self, invoice_id: int, form) -> InvoiceRecord:
         """ 處理發票表單更新並提交資料庫 """

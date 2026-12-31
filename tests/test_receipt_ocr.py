@@ -76,6 +76,30 @@ def test_date(text, expected):
     assert field("開立日期", text) == expected
 
 
+@pytest.mark.parametrize("text, kind", [
+    ("電子發票證明聯\nAB-12345678\n總計 105", "invoice"),
+    ("電子發票證明聯\n品名 數量 單價 小計\n總計 105", "invoice"),             # 號碼沒讀到
+    ("收銀機統一發票\n二聯式收執聯\n合計 105", "invoice"),
+    ("統一發票（三聯式）\n買受人 林府\n統一編號 12345678\n品名 數量 單價\n總計 105", "invoice"),
+    ("AB-12345678\nVISA 卡號 1234\n授權碼 012345\n刷卡金額 105", "invoice"),  # 用信用卡付的發票
+    ("免用統一發票收據\n買受人 林府\n品名 數量 單價 小計\n合計 500", "receipt"),
+    ("免開統一发票收据\n合計 500", "receipt"),                                # 認成簡體字
+    ("收據\n品名 數量 單價 小計\n總計 500", "receipt"),
+    ("醫療費用收據\n掛號費 150\n實收 350", "receipt"),
+    ("水費缴费通知單\n缴費期限 115/12/31", "receipt"),
+    ("送貨單\n品名 數量 單價 小計\n第三聯 客戶存查", "triplicate"),
+    ("維修單\n工資 1 1000 1000\n總金額 1,500", "triplicate"),
+    ("估價單\n品名 數量 單價\n總計 1,500", "triplicate"), ("三聯單\n總計 300", "triplicate"),
+    ("持卡人存根\n卡號 1234\n授權碼 012345\n金額 1,280", "other"),
+    ("交易明細\n品名 數量 單價 小計\n總計 105", "other"),
+    ("訂單編號 A0001\n配送方式 宅配\n總金額 990", "other"),
+    ("謝謝光臨\n歡迎再來", None),                                            # 看不出來就讓使用者自己選
+    ("統一編號 12345678\n0912345678", None),
+])
+def test_document_kind(text, kind):
+    assert field("單據種類", text) == kind
+
+
 def test_future_date_is_a_misread():
     future = date.today() + timedelta(days=40)
     assert field("開立日期", future.strftime("%Y/%m/%d 12:00")) == MISSING

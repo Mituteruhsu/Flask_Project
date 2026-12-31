@@ -16,10 +16,17 @@
         <a id="savedLink" class="btn btn-outline-dark mt-2" hidden>查看這張發票的明細</a>
 
         <form id="invoiceForm" class="row g-3 mt-1 text-dark" hidden>
+            <div class="col-12">
+                <label for="documentKind" class="form-label">單據種類</label>
+                <select id="documentKind" class="form-select" required>
+                    <option value="">請選擇</option>
+                    {% for key, kind in kinds.items() %}<option value="{{ key }}">{{ kind.label }}（{{ kind.hint }}）</option>{% endfor %}
+                </select>
+            </div>
             <div class="col-md-3">
                 <label for="invoiceNum" class="form-label">發票號碼</label>
-                <input id="invoiceNum" class="form-control" maxlength="50" required>
-                <div class="form-text" hidden>沒有讀到，請自己填寫</div>
+                <input id="invoiceNum" class="form-control" maxlength="50">
+                <div class="form-text" hidden>沒有就留空，會記成 NA</div>
             </div>
             <div class="col-md-3">
                 <label for="invoiceDate" class="form-label">日期</label>

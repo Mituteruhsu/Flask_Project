@@ -252,7 +252,7 @@ def test_invoice_edit_uses_the_same_format_as_saving():
 
 
 @pytest.mark.parametrize("field, value, message", [
-    ("invoice_num", " - ", "請填寫發票號碼"), ("invoice_num", "", "請填寫發票號碼"),
+    ("invoice_num", "A" * 51, "最多 50 個字"),
     ("invoice_date", "", "請填寫開立日期"), ("invoice_date", "2026-13-40", "日期格式不正確"),
     ("total_amount", "", "請填寫總金額"), ("total_amount", "很多", "總金額必須是數字")])
 def test_invalid_invoice_edit_changes_nothing(field, value, message):

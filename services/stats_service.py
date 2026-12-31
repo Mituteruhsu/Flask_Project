@@ -16,9 +16,8 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
-from forms.invoice_forms import normalize_invoice_num
 from services.export_service import CATEGORY_LABELS, UNCATEGORIZED, read_items, whole_category
-from services.invoice_fields import to_iso_date, to_number
+from services.invoice_fields import NO_NUMBER, normalize_invoice_num, to_iso_date, to_number
 
 DISCOUNT = "折扣與差額"
 CATEGORIES = [*CATEGORY_LABELS.values(), UNCATEGORIZED, DISCOUNT]
@@ -288,6 +287,15 @@ class InvoicePage:
     left_out_count: int           # 日期或金額讀不到，無法判斷是否符合條件的張數
 
 
+def _number_matches(wanted, number):
+    """可以只打一部分；剛好打 NA 時只找沒有號碼的單據，不找 NA12345678 這種號碼"""
+    if not wanted:
+        return True
+    if NO_NUMBER in (wanted, number):
+        return wanted == number
+    return wanted in number
+
+
 def filter_invoices(invoices, criteria):
     """
     依條件篩選，日期新到舊；日期讀不到的排在最後。
@@ -297,7 +305,7 @@ def filter_invoices(invoices, criteria):
     for entry in read_invoices(invoices):
         invoice = entry.invoice
         if ((criteria.member and invoice.user_id != criteria.member)
-                or criteria.number not in normalize_invoice_num(invoice.invoice_num)
+                or not _number_matches(criteria.number, normalize_invoice_num(invoice.invoice_num))
                 or (criteria.unreadable and entry.readable)):
             continue
         if entry.day and ((criteria.start and entry.day < criteria.start)

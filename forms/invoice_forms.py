@@ -3,12 +3,11 @@ from flask_wtf import FlaskForm
 from wtforms import StringField, TextAreaField
 from wtforms.validators import DataRequired, Length, Optional, ValidationError
 
-from services.invoice_fields import to_iso_date, to_number
+from services.invoice_fields import to_document_num, to_iso_date, to_number
 
 class InvoiceForm(FlaskForm):
-    """ 與儲存發票 (/invoice/api/save_invoice) 相同的規則：號碼、日期、總金額必填，並轉成標準格式 """
-    invoice_num = StringField("發票號碼", validators=[
-        DataRequired("請填寫發票號碼"), Length(1, 50, "發票號碼最多 50 個字")])
+    """ 日期、總金額必填，並轉成標準格式；沒有號碼時記成 NA """
+    invoice_num = StringField("發票號碼", validators=[Length(0, 50, "發票號碼最多 50 個字")])
     invoice_date = StringField("開立日期", validators=[DataRequired("請填寫開立日期")])
     total_amount = StringField("總金額", validators=[DataRequired("請填寫總金額")])
     buyer_invoice_num = StringField("買方統編", validators=[Optional(), Length(0, 20, "最多 20 個字")])
@@ -16,9 +15,7 @@ class InvoiceForm(FlaskForm):
     items_detail = TextAreaField("品項明細", validators=[Optional()])
 
     def validate_invoice_num(self, field):
-        field.data = normalize_invoice_num(field.data)
-        if not field.data:
-            raise ValidationError("請填寫發票號碼")
+        field.data = to_document_num(field.data)
 
     def validate_invoice_date(self, field):
         iso = to_iso_date(field.data)
@@ -31,7 +28,3 @@ class InvoiceForm(FlaskForm):
         if number is None:
             raise ValidationError("總金額必須是數字，例如 379")
         field.data = str(number)
-
-def normalize_invoice_num(value):
-    """ 'ab-12345678' 轉成 'AB12345678' """
-    return str(value or "").strip().upper().replace("-", "")

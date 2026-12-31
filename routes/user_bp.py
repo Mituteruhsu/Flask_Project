@@ -104,7 +104,7 @@ def user_edit_invoice(invoice_id):
         abort(403)
     form = InvoiceForm(obj=invoice)
     if form.validate_on_submit():
-        if invoice_service.find_duplicate(invoice.user_id, form.invoice_num.data,
+        if invoice_service.find_duplicate(invoice.user_id, invoice.document_kind, form.invoice_num.data,
                                           form.invoice_date.data, exclude_id=invoice.id):
             form.invoice_num.errors = ["已經有另一張號碼與日期相同的發票"]
         else:
@@ -163,8 +163,8 @@ def user_restore_invoice(invoice_id):
         abort(404)
     if not membership.can_edit_record(invoice):
         abort(403)
-    if invoice_service.find_duplicate(invoice.user_id, invoice.invoice_num, invoice.invoice_date,
-                                      exclude_id=invoice.id):
+    if invoice_service.find_duplicate(invoice.user_id, invoice.document_kind, invoice.invoice_num,
+                                      invoice.invoice_date, exclude_id=invoice.id):
         flash("家裡已經有同一張發票，不能再復原，否則會重複計算", "warning")
         return redirect(url_for("user.user_invoice_trash"))
     invoice_service.restore_from_trash(invoice_id)

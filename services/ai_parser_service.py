@@ -33,12 +33,15 @@ class AIParserService:
     DOCUMENT_RULES = {
         "invoice": [
             (r"[A-Z]{2}[- ]?\d{8}", 8),      # 發票號碼
-            (r"統一發票", 6),
+            (r"(?<!免用)(?<!免開)統一發票", 6),
+            (r"電子發票", 6),
+            (r"[二三]聯式", 6),
             (r"銷售額", 3),
             (r"隨機碼|<GUI>", 4),             # 補充：電子發票特有
         ],
         "receipt": [
             (r"收據", 6),
+            (r"免[用開]統一發票", 6),
             (r"receipt", 5),
             (r"合計", 2),
         ],
@@ -56,10 +59,8 @@ class AIParserService:
             (r"商品數小計", 12),
         ],
         "triplicate": [
-            (r"三聯式", 10),
             (r"三聯單", 10),
-            (r"買受人", 3),
-            (r"統一編號", 3),
+            (r"(送貨|出貨|估價|維修|工作|請款|簽收)單", 10),
         ],
         # 以下兩組使用者未提供，是我補的起手值，請依實際單據調整
         "payment": [
@@ -73,6 +74,17 @@ class AIParserService:
             (r"訂購|訂貨", 4),
             (r"出貨|配送|收件", 3),
         ],
+    }
+
+    # 文件類型 → 單據種類 (document_kinds)；unknown 不在裡面，由使用者自己選
+    KIND_OF_TYPE = {
+        "invoice": "invoice",
+        "receipt": "receipt",
+        "payment": "receipt",
+        "triplicate": "triplicate",
+        "credit_card": "other",
+        "order": "other",
+        "detail": "other",
     }
 
     QR_INVOICE_SCORE = 10     # 台灣發票 QR
@@ -95,7 +107,7 @@ class AIParserService:
     @classmethod
     def _score_document(cls, data):
         """ 回傳 {文件類型: 分數}，方便除錯與調整權重 """
-        text = cls._extract_text(data)
+        text = cls._extract_text(data).translate(cls.TRADITIONAL)
         scores = {
             doc_type: sum(
                 weight for pattern, weight in rules
@@ -116,13 +128,17 @@ class AIParserService:
 
         scores = cls._score_document(data)
         print(f"執行 _score_document，計分結果: {scores}")
-        best_score = max(scores.values())
-        print(f"最高分: {best_score}")
-        if best_score < cls.MIN_SCORE:
+        reached = {t: s for t, s in scores.items() if s >= cls.MIN_SCORE}
+        # 品名、數量、單價這些欄位標題，收據和送貨單上也有；看得出是別種單據時就不算明細
+        if len(reached) > 1:
+            reached.pop("detail", None)
+        if not reached:
             return "unknown"
 
         # 取最高分；同分依 TIE_PRIORITY 決定
-        candidates = [t for t, s in scores.items() if s == best_score]
+        best_score = max(reached.values())
+        print(f"最高分: {best_score}")
+        candidates = [t for t, s in reached.items() if s == best_score]
         candidates.sort(key=cls.TIE_PRIORITY.index)
         print(f"同分候選: {candidates}，依優先順序排序後: {candidates}")
         return candidates[0]
@@ -157,6 +173,9 @@ class AIParserService:
             result = cls._parse_ocr(data)
 
         result["文件類型"] = cls.DOCUMENT_TYPES[document_type]
+        # 有發票號碼（QR Code 一定有）就是發票，刷卡買的發票才不會被當成刷卡單
+        has_number = result["發票號碼"] != cls.NOT_FOUND
+        result["單據種類"] = "invoice" if has_number else cls.KIND_OF_TYPE.get(document_type)
 
         # ==================================================
         # 第三層：細分類
@@ -265,8 +284,8 @@ class AIParserService:
     # ------------------------------------------------------
     # 總金額
     # ------------------------------------------------------
-    # OCR 模型常把繁體標籤認成簡體
-    TRADITIONAL = str.maketrans("总额计应实", "總額計應實")
+    # OCR 模型常把繁體標籤認成簡體（「繳」幾乎都認成「缴」）
+    TRADITIONAL = str.maketrans("总额计应实缴费统单据发联货请维价订电", "總額計應實繳費統單據發聯貨請維價訂電")
 
     # 「總計」是含稅後的金額，「合計」在三聯式發票是未稅金額，所以分開
     TOTAL_LABEL = r"總 ?金 ?額|總 ?計(?: ?金 ?額)?|總 ?額|發票金額|應付(?:總額|金額)?|GRAND TOTAL"

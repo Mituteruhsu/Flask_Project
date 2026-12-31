@@ -4,6 +4,7 @@ import io
 import os
 import sys
 import tempfile
+from dataclasses import asdict
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,7 @@ from database.models.family.family_member import FamilyMember, FamilyRole
 from database.models.invoice import InvoiceRecord
 from database.models.user import User
 from run import app
+from services.export_service import items_from_qr
 from services.invoice_fields import to_iso_date, to_number
 from services.qr_service import QRService
 
@@ -63,7 +65,10 @@ def add_user(name, family=None, role=None):
 
 
 def save(client, **changes):
-    return client.post("/invoice/api/save_invoice", json={**qr_invoice(), **changes})
+    """送出掃描後的表單；沒有另外指定品項時，就是 QR Code 讀到的那些"""
+    data = {"單據種類": "invoice", **qr_invoice(), **changes}
+    data.setdefault("品項", [asdict(item) for item in items_from_qr(data["77個字元後的資料"])])
+    return client.post("/invoice/api/save_invoice", json=data)
 
 
 def download(client, **conditions):
@@ -153,7 +158,7 @@ def test_same_invoice_is_saved_once():
     assert len(export(amy, "invoices")) == 1
 
 
-@pytest.mark.parametrize("field", ["發票號碼", "開立日期", "推算總金額"])
+@pytest.mark.parametrize("field", ["單據種類", "開立日期", "推算總金額"])
 def test_incomplete_invoice_is_rejected(field):
     amy = add_user("amy")
     assert save(amy, **{field: ""}).status_code == 400

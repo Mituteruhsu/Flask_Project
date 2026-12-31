@@ -34,6 +34,7 @@ class InvoiceRecord(db.Model, TimestampMixin, SoftDeleteMixin):
 
     # --- 使用者核對過的內容；上面的掃描原文不會跟著修改 ---
     document_kind: Mapped[str] = mapped_column(String(20), nullable=False, default="invoice")  # 單據種類
+    shop_name: Mapped[str] = mapped_column(String(100), nullable=True)                         # 店名，使用者自己填
     items_json: Mapped[str] = mapped_column(Text, nullable=True)                               # 品項，格式見 export_service.read_items；NULL 是還沒核對過的舊資料，[] 是沒有品項
     category: Mapped[str] = mapped_column(String(20), nullable=True)                           # 整張的分類 (CATEGORY_LABELS 的 key)，有品項時是 NULL
     

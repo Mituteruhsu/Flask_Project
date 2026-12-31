@@ -79,7 +79,7 @@ def test_user_with_invoices_cannot_be_deleted(admin):
     client = app.test_client()
     client.post("/auth/login", data={"identifier": "newbie", "password": "pw123456"})
     saved = client.post("/invoice/api/save_invoice", json={
-        "發票號碼": "AB12345678", "開立日期": "2026-01-06", "推算總金額": "100"})
+        "單據種類": "invoice", "發票號碼": "AB12345678", "開立日期": "2026-01-06", "推算總金額": "100"})
     assert saved.get_json()["success"]
     with app.app_context():
         user_id = User.query.filter_by(username="newbie").one().id

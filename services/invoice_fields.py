@@ -1,6 +1,7 @@
 # services/invoice_fields.py
 """發票欄位的共用轉換：把 QR / OCR / 使用者輸入的文字，轉成可以計算的日期與數字。"""
 import re
+import unicodedata
 from datetime import date
 
 _COMPACT_DATE = re.compile(r"(\d{3,4})(\d{2})(\d{2})")
@@ -29,3 +30,18 @@ def to_number(value):
         return None
     number = float(text)
     return int(number) if number.is_integer() else number
+
+
+NO_NUMBER = "NA"
+_NO_NUMBER_WORDS = {"", "NA", "N/A", "N.A.", "N.A", "無", "沒有", "無號碼", "未偵測到", "NONE", "NULL"}
+
+
+def normalize_invoice_num(value):
+    """'ab-12345678' 轉成 'AB12345678'；查詢時用，空的代表沒有這個條件"""
+    return str(value or "").strip().upper().replace("-", "")
+
+
+def to_document_num(value):
+    """要存進資料庫的號碼；沒有號碼的單據一律記成 NA"""
+    text = re.sub(r"[\s-]", "", unicodedata.normalize("NFKC", str(value or ""))).upper()
+    return NO_NUMBER if text in _NO_NUMBER_WORDS else text
