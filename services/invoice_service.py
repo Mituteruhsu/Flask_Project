@@ -1,6 +1,4 @@
 # services/invoice_service.py
-import os
-import tempfile
 from services.image_service import ImageService
 from services.qr_service import QRService
 from services.ocr_service import OCRService
@@ -20,8 +18,7 @@ class InvoiceService:
             return {"error": "未提供圖片檔案"}
 
         # 先進行圖片預處理
-        # process_image = ImageService.preprocess_image(image_file)
-        process_image = cls._preprocess(image_file)
+        process_image = ImageService.preprocess_image(image_file)
 
         # 1. 嘗試 QR Code 辨識
         qr_data = QRService.decode_qrcode(process_image)
@@ -46,21 +43,3 @@ class InvoiceService:
             result = AIParserService.parse(ocr_data)
             result["成功"] = True
             return result
-
-    @staticmethod
-    def _preprocess(file_storage):
-        """
-        將上傳的檔案轉換為臨時檔案，並返回其路徑
-        """
-        suffix = os.path.splitext(file_storage.filename or ".jpg")[1]
-        temp_path = None
-        try:
-            with tempfile.NamedTemporaryFile(
-                suffix=suffix, delete=False
-            ) as temp:
-                file_storage.save(temp)
-                temp_path = temp.name
-            return ImageService.preprocess_image(temp_path)
-        finally:
-            if temp_path and os.path.exists(temp_path):
-                os.remove(temp_path)

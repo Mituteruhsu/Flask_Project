@@ -305,14 +305,21 @@ function renderItems(data) {
     if (!container) return;
 
 
-    const items =
-        splitValues(data["品項明細"]);
+    // 優先用逐項明細；品名可能含空白，不能用空白切割
+    const details =
+        Array.isArray(data["明細"]) ? data["明細"] : null;
 
-    const quantities =
-        splitValues(data["品項數量"]);
+    const items = details
+        ? details.map(d => d["品名"])
+        : splitValues(data["品項明細"]);
 
-    const prices =
-        splitValues(data["品項單價"]);
+    const quantities = details
+        ? details.map(d => d["數量"])
+        : splitValues(data["品項數量"]);
+
+    const prices = details
+        ? details.map(d => d["單價"])
+        : splitValues(data["品項單價"]);
 
 
     if (!items.length) {

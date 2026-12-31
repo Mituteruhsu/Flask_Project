@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block title %}掃描發票{% endblock %}
+
+{% block content %}
+<h3 class="mb-3">掃描發票</h3>
+<div class="d-flex gap-2 mb-3">
+    <input type="file" id="file" class="form-control" accept="image/*">
+    <button id="scanBtn" class="btn btn-dark text-nowrap">開始辨識</button>
+</div>
+<div id="message" class="alert d-none" role="status"></div>
+
+<div id="result" class="d-none">
+    <div class="row g-2 mb-3">
+        <label class="col-md-4">發票號碼<input id="number" class="form-control"></label>
+        <label class="col-md-4">開立日期<input id="date" class="form-control"></label>
+        <label class="col-md-4">總金額<input id="total" class="form-control" inputmode="numeric"></label>
+    </div>
+    <div class="table-responsive">
+        <table class="table align-middle">
+            <thead><tr><th>品名</th><th>數量</th><th>單價</th><th>金額</th><th>分類</th><th></th></tr></thead>
+            <tbody id="items"></tbody>
+        </table>
+    </div>
+    <button id="addBtn" class="btn btn-outline-secondary btn-sm">新增一項</button>
+    <ul id="summary" class="mt-3"></ul>
+    <button id="saveBtn" class="btn btn-success">確認並儲存</button>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const CATEGORIES = {{ categories|tojson }};
+const CSRF = {{ csrf_token()|tojson }};
+const SCAN_URL = {{ url_for('invoice.scan')|tojson }};
+const SAVE_URL = {{ url_for('invoice.save_invoice')|tojson }};
+const $ = id => document.getElementById(id);
+let scanned = {};
+
+function show(text, type) {
+    $('message').textContent = text;
+    $('message').className = `alert alert-${type}`;
+}
+
+function addRow(item = {}) {
+    const row = $('items').insertRow();
+    for (const key of ['品名', '數量', '單價', '金額']) {
+        const input = document.createElement('input');
+        input.className = 'form-control form-control-sm';
+        input.dataset.key = key;
+        input.setAttribute('aria-label', key);
+        input.value = item[key] ?? '';
+        row.insertCell().append(input);
+    }
+    const select = document.createElement('select');
+    select.className = 'form-select form-select-sm';
+    select.dataset.key = '分類';
+    select.setAttribute('aria-label', '分類');
+    CATEGORIES.forEach(name => select.add(new Option(name, name)));
+    select.value = item['分類'] || '其它';
+    // 手動改了分類，原本的細分類就不再適用
+    row.dataset.sub = item['細分類'] || '';
+    select.onchange = () => { row.dataset.sub = ''; };
+    row.insertCell().append(select);
+    const remove = document.createElement('button');
+    remove.className = 'btn btn-outline-danger btn-sm';
+    remove.textContent = '刪除';
+    remove.onclick = () => { row.remove(); summarize(); };
+    row.insertCell().append(remove);
+}
+
+function readItems() {
+    return [...$('items').rows].map(row => {
+        const item = {'細分類': row.dataset.sub};
+        row.querySelectorAll('[data-key]').forEach(el => { item[el.dataset.key] = el.value.trim(); });
+        return item;
+    }).filter(item => item['品名']);
+}
+
+function summarize() {
+    const sums = {};
+    readItems().forEach(i => { sums[i['分類']] = (sums[i['分類']] || 0) + (Number(i['金額']) || 0); });
+    $('summary').replaceChildren(...Object.entries(sums).map(([name, sum]) => {
+        const li = document.createElement('li');
+        li.textContent = `${name}：${sum} 元`;
+        return li;
+    }));
+}
+
+async function request(url, options) {
+    const response = await fetch(url, {...options, headers: {...options.headers, 'X-CSRFToken': CSRF}});
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.message || '處理失敗');
+    return data;
+}
+
+async function run(button, task) {
+    button.disabled = true;
+    try { await task(); } catch (error) { show(error.message, 'danger'); }
+    button.disabled = false;
+}
+
+$('scanBtn').onclick = () => run($('scanBtn'), async () => {
+    if (!$('file').files[0]) throw new Error('請先選擇圖片');
+    show('辨識中…', 'info');
+    const body = new FormData();
+    body.append('file', $('file').files[0]);
+    scanned = await request(SCAN_URL, {method: 'POST', body});
+    const known = value => (value && value !== '未偵測到') ? value : '';
+    $('number').value = known(scanned['發票號碼']);
+    $('date').value = known(scanned['開立日期']);
+    $('total').value = known(scanned['推算總金額']);
+    $('items').replaceChildren();
+    (scanned['明細'] || []).forEach(addRow);
+    summarize();
+    $('result').classList.remove('d-none');
+    const check = scanned['明細檢核'];
+    show(`${scanned['文件類型']}・明細與總金額：${check}`, check === '相符' ? 'success' : 'warning');
+});
+
+$('items').oninput = summarize;
+$('addBtn').onclick = () => addRow();
+$('saveBtn').onclick = () => run($('saveBtn'), async () => {
+    const result = await request(SAVE_URL, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({...scanned, '發票號碼': $('number').value || '未偵測到', '開立日期': $('date').value,
+                              '推算總金額': $('total').value, '明細': readItems()}),
+    });
+    $('result').classList.add('d-none');
+    show(result.message, 'success');
+});
+</script>
+{% endblock %}

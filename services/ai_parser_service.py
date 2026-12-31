@@ -1,6 +1,8 @@
 # services/ai_parser_service.py
 import re
 
+from services import invoice_item_service as item_service
+
 class AIParserService:
     """
     AI / Parser Service
@@ -150,17 +152,22 @@ class AIParserService:
         # QR 已經由 QRService 按台灣規則解析完畢
         if data.get("辨識方法") == "QR Code":
             result = dict(data)
+            items = item_service.parse_qr(data.get("77個字元後的資料"))
         else:
             result = cls._parse_ocr(data)
+            items = item_service.parse_text(data.get("text", ""))
+            result["品項明細"] = "\n".join(i["品名"] for i in items)
+            result["品項數量"] = " ".join(str(i["數量"]) for i in items)
+            result["品項單價"] = " ".join(str(i["單價"]) for i in items)
 
         result["文件類型"] = cls.DOCUMENT_TYPES[document_type]
+        result["明細"] = items
+        result["明細檢核"] = cls._check_items(items, result)
 
         # ==================================================
         # 第三層：細分類
         # ==================================================
-        result.update(
-            cls.classify_detail(result)
-        )
+        result.update(cls.classify_detail(result, document_type))
 
         return result
 
@@ -175,16 +182,33 @@ class AIParserService:
         else:
             text = str(data)
 
-        invoice_number = cls._parse_invoice_number(text)
-        total_amount = cls._parse_amount(text)
+        text = item_service.to_traditional(text)
 
         return {
-            "發票號碼": invoice_number,
+            "發票號碼": cls._parse_invoice_number(text),
             "開立日期": cls._parse_date(text),
-            "推算總金額": total_amount,
+            "隨機碼": cls._search(r"隨機碼\D{0,3}(\d{4})(?!\d)", text),
+            "推算總金額": cls._parse_amount(text),
+            "買方統編": cls._search(r"買方\D{0,3}(\d{8})(?!\d)", text),
+            "賣方統編": cls._search(r"賣方\D{0,3}(\d{8})(?!\d)", text),
             "OCR文字": text,
             "辨識方法": "AI-OCR",
         }
+
+    @staticmethod
+    def _search(pattern, text):
+        match = re.search(pattern, text)
+        return match.group(1) if match else None
+
+    @classmethod
+    def _check_items(cls, items, result):
+        """ 明細加總是否等於總金額；不符代表有品項漏讀或讀錯，需要人工確認 """
+        if not items:
+            return "無明細"
+        totals = {result.get("推算總金額")}
+        totals.update(cls._all_totals(result.get("OCR文字", "")))
+        items_sum = sum(item["金額"] for item in items)
+        return "相符" if str(items_sum) in totals else f"不符（明細加總 {items_sum}）"
 
     @staticmethod
     def _parse_invoice_number(text):
@@ -217,61 +241,68 @@ class AIParserService:
                 elif len(g[0]) == 4:
                     return f"{g[0]}{g[1].zfill(2)}{g[2].zfill(2)}"
                 # 民國制
-                return "".join(g)
+                return "".join(part.zfill(2) for part in g)
 
         return "未偵測到"
 
-    @staticmethod
-    def _parse_amount(text):
-        # 移除逗號，但保留換行與空格
-        clean_text = text.replace(",", "")
+    _MONEY = r"(\d{1,3}(?:[,.]\d{3})+|\d+)"
+    # 依可信度排序；[^\d\n]* 允許中間有空格或符號，但不跨行抓數字
+    AMOUNT_PATTERNS = [
+        r"總金額[^\d\n]*" + _MONEY,
+        r"總\s*計[^\d\n]*" + _MONEY,
+        r"金額\s*[(（]Amount[)）][^\d\n]*" + _MONEY,
+        r"\bTOTAL\b[^\d\n]*" + _MONEY,
+        r"實付[^\d\n]*" + _MONEY,
+        r"合\s*計[^\d\n]*" + _MONEY + r"(?![\d項])",
+    ]
 
-        # 針對好市多收據的「 總金額 (T) 3346 」或「 TOTAL 3346 」進行嚴格文字定位
-        # [^\d\n]* 意思是中間可以允許空格或符號，但不允許換行到別行去抓數字
-        amount_patterns = [
-            r"總金額\s*\(T\)[^\d\n]*(\d+)",
-            r"總金額[^\d\n]*(\d+)",
-            r"合計[^\d\n]*(\d+)",
-            r"TOTAL[^\d\n]*(\d+)",
-            r"實付[^\d\n]*(\d+)"
-        ]
-        
-        for pattern in amount_patterns:
-            match = re.search(pattern, clean_text, re.I)
-            if match:
-                return match.group(1)
+    @classmethod
+    def _all_totals(cls, text):
+        return [str(item_service.to_amount(value))
+                for pattern in cls.AMOUNT_PATTERNS
+                for value in re.findall(pattern, text, re.I)]
 
-        # 備援機制：如果真的找不到關鍵字，絕不使用 max() 瞎抓，而是尋找最後出現在下方的合理金額
-        # 發票金額通常在倒數幾行
-        lines = [line.strip() for line in clean_text.split("\n") if line.strip()]
-        for line in reversed(lines):
-            # 尋找單獨成行的數字，通常可能是總金額
-            if line.isdigit() and len(line) <= 6: # 一般消費總額很少超過 6 位數
-                return line
-
-        return "未偵測到"
+    @classmethod
+    def _parse_amount(cls, text):
+        # 找不到關鍵字就回報未偵測到，不猜數字
+        totals = cls._all_totals(text)
+        return totals[0] if totals else "未偵測到"
 
     # ======================================================
     # 消費分類
     # ======================================================
 
     @classmethod
-    def classify_detail(cls, data):
+    def classify_detail(cls, data, document_type=None):
         """
-        第二階段細分類。
+        第二階段細分類。QRService 不做這件事情。
 
-        QRService 不做這件事情。
+        有明細：逐項分類後依分類加總，主分類取金額最高者。
+        無明細：退回用全文關鍵字判斷整張單據。
         """
+        items = data.get("明細")
+        if items:
+            groups = item_service.summarize(items)
+            main = [i for i in items if i["分類"] == groups[0]["category"]]
+            return {
+                "主分類": groups[0]["category"],
+                "分類": groups,
+                "細分類": max(main, key=lambda i: i["金額"])["細分類"],
+            }
 
         text = " ".join([
             str(data.get("品項明細", "")),
             str(data.get("OCR文字", "")),
         ]).lower()
 
-        category = cls._classify_category(text)
+        # 刷卡單上只有銀行與店名，用關鍵字會誤判成「理財」
+        category = "OTHER" if document_type == "credit_card" else cls._classify_category(text)
+        label = item_service.CATEGORIES[category]
+        total = data.get("推算總金額")
 
         return {
-            "分類": category,
+            "主分類": label,
+            "分類": [{"category": label, "amount": total if str(total).isdigit() else 0, "item": ""}],
             "細分類": cls._classify_subcategory(text, category),
         }
 

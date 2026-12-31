@@ -1,7 +1,7 @@
 # routes/invoice_bp.py
 import os
 import sqlite3
-from flask_login import login_required
+from flask_login import current_user, login_required
 from flask import Blueprint, request, render_template, redirect, url_for, flash, jsonify
 
 from core.database import db
@@ -10,6 +10,7 @@ from services.image_service import ImageService
 from services.qr_service import QRService
 from services.ocr_service import OCRService
 from services.invoice_service import InvoiceService
+from services.invoice_item_service import CATEGORIES, format_items
 
 invoice_bp = Blueprint("invoice", __name__, url_prefix="/invoice")
 
@@ -54,6 +55,7 @@ def scan():
 
 # 路由 2（新增）：前端確認無誤後，按下確認儲存，發送 POST 請求到這裡
 @invoice_bp.route('/api/save_invoice', methods=['POST'])
+@login_required
 def save_invoice():
     """ 接收前端確認後的資料，並正式寫入 SQLAlchemy 資料庫 """
     try:
@@ -77,11 +79,11 @@ def save_invoice():
             item_count=data.get("品項筆數"),
             total_item_count=data.get("品項總筆數"),
             code_type=data.get("編碼類型"),
-            items_detail=data.get("品項明細"),
+            items_detail=format_items(data["明細"]) if data.get("明細") else data.get("品項明細"),
             item_quantity=data.get("品項數量"),
             items_price=data.get("品項單價"),
             method=data.get("辨識方法", "QR Code"),
-            user_id=None  # 初期尚未串接登入系統，先設為 None
+            user_id=current_user.id
         )
 
         db.session.add(new_record)
@@ -98,8 +100,9 @@ def base_view():
     return render_template('base.html')
 
 @invoice_bp.route('/upload', methods=['GET'])
+@login_required
 def upload_view():
-    return render_template('upload.html')
+    return render_template('upload.html', categories=list(CATEGORIES.values()))
 
 @invoice_bp.route('/upload', methods=['POST'])
 def upload_file():
