@@ -2,11 +2,11 @@
 import os
 from datetime import date
 from flask_login import current_user, login_required
-from flask import Blueprint, Response, abort, jsonify, render_template, request
+from flask import Blueprint, Response, abort, jsonify, render_template, request, url_for
 
 from core.database import db
 from database.models.invoice import InvoiceRecord
-from database.models.family.family_member import FamilyRole
+from database.models.family.family_member import FamilyMember, FamilyRole
 from database.services.CRUD.services import invoice_service
 from forms.invoice_forms import normalize_invoice_num
 from services.export_service import EXPORT_TABLES, to_csv
@@ -44,6 +44,14 @@ def scan():
             result["推算總金額"] = to_number(result.get("推算總金額"))
             if result.get("發票號碼") == "未偵測到":
                 result["發票號碼"] = None
+            # 什麼都沒讀到時，使用者仍可自己填寫
+            result.setdefault("辨識方法", "手動輸入")
+            result["明細"] = InvoiceService.describe(
+                result.get("77個字元後的資料"), result["推算總金額"], result.get("銷售額"),
+                result.get("品項總筆數"), result.get("已讀右方QR"))
+            if result.get("照片中發票數", 1) > 1:
+                result["明細"]["提醒"].insert(
+                    0, "照片裡不只一張發票，這裡只讀了其中一張，右邊 QR Code 的品項也沒有加入。請一次拍一張。")
             return jsonify(result)
 
         except ValueError as e:
@@ -106,7 +114,8 @@ def save_invoice():
 
         db.session.add(new_record)
         db.session.commit()
-        return jsonify({"success": True, "message": "發票紀錄儲存成功！"})
+        return jsonify({"success": True, "message": "發票紀錄儲存成功！",
+                        "detail_url": url_for("invoice.invoice_detail", invoice_id=new_record.id)})
 
     except Exception as e:
         db.session.rollback()
@@ -121,6 +130,24 @@ def base_view():
 @login_required
 def upload_view():
     return render_template('upload.html')
+
+@invoice_bp.route('/<int:invoice_id>', methods=['GET'])
+@login_required
+def invoice_detail(invoice_id):
+    """ 已儲存發票的明細：記錄人本人或同一個家庭的成員才看得到 """
+    invoice = invoice_service.get_by_id(invoice_id)
+    if not invoice or invoice.is_deleted or not _can_view(invoice):
+        abort(404)
+    detail = InvoiceService.describe(
+        invoice.after77_data, invoice.total_amount, invoice.sales_amount, invoice.total_item_count)
+    return render_template('invoice_detail.html', invoice=invoice, detail=detail)
+
+def _can_view(invoice):
+    if invoice.user_id == current_user.id:
+        return True
+    membership = get_active_membership()
+    return membership is not None and FamilyMember.query.filter_by(
+        family_id=membership.family_id, user_id=invoice.user_id).first() is not None
 
 @invoice_bp.route('/export/<table_name>.csv', methods=['GET'])
 @login_required
