@@ -28,3 +28,8 @@ class User(UserMixin,TimestampMixin, SoftDeleteMixin, db.Model):
 
     # 多對多關聯：一個使用者可以有多個角色，一個角色也可以給多個使用者
     roles: Mapped[list["Role"]] = relationship("Role", secondary=user_roles, back_populates="users")
+
+    @property
+    def is_admin(self) -> bool:
+        """ 是否為平台管理員（畫面用來決定顯示「管理後台」） """
+        return any(role.name == "admin" for role in self.roles)

@@ -17,6 +17,20 @@ from forms.family_forms import FamilyForm, CreateFamilyForm
 
 admin_bp = Blueprint("admin", __name__, url_prefix="/admin")
 
+# 資料庫檢視器不顯示的機密欄位
+SECRET_COLUMNS = {"password_hash", "google_credentials"}
+
+
+def account_is_available(form, user_id=None):
+    """ 檢查帳號與 Email 沒有被其他使用者用掉，重複時把訊息寫到欄位上 """
+    available = True
+    for field, label in ((form.username, "帳號"), (form.email, "Email")):
+        others = user_service.filter_by(**{field.name: field.data})
+        if any(other.id != user_id for other in others):
+            field.errors = [f"這個{label}已經有人使用"]
+            available = False
+    return available
+
 # ==========================================================
 #  管理者 Dashboard（平台層：全部使用者 / 家庭 / 方案）
 # ==========================================================
@@ -44,12 +58,12 @@ def admin_index():
     if selected_table and selected_table in table_names:
         # 讀取欄位名稱
         columns_info = inspector.get_columns(selected_table)
-        table_columns = [col['name'] for col in columns_info]
+        table_columns = [col['name'] for col in columns_info if col['name'] not in SECRET_COLUMNS]
 
         # 查詢 Table 內容 (加上 LIMIT 100 避免大資料卡死)
         query = text(f'SELECT * FROM "{selected_table}" LIMIT 100')
         result = db.session.execute(query)
-        table_rows = [dict(row._mapping) for row in result]
+        table_rows = [{col: row._mapping[col] for col in table_columns} for row in result]
 
         # 查詢總筆數
         count_query = text(f'SELECT COUNT(*) FROM "{selected_table}"')
@@ -80,11 +94,15 @@ def admin_create_user():
     form = UserForm()
     form.role_ids.choices = [(r.id, r.name) for r in Role.query.all()]
 
-    if form.validate_on_submit():
+    valid = form.validate_on_submit()
+    if form.is_submitted() and not form.password.data:
+        form.password.errors = ["請設定密碼"]
+        valid = False
+    if valid and account_is_available(form):
         user = user_service.create(
             username=form.username.data,
             email=form.email.data,
-            password_hash=generate_password_hash(form.password.data or "changeme123"),
+            password_hash=generate_password_hash(form.password.data),
         )
         user.roles = Role.query.filter(Role.id.in_(form.role_ids.data)).all()
         db.session.commit()
@@ -104,7 +122,7 @@ def admin_edit_user(user_id):
     if request.method == "GET":
         form.role_ids.data = [r.id for r in user.roles]
 
-    if form.validate_on_submit():
+    if form.validate_on_submit() and account_is_available(form, user_id=user.id):
         user.username = form.username.data
         user.email = form.email.data
         if form.password.data:  # 有填才改密碼
@@ -124,9 +142,17 @@ def admin_delete_user(user_id):
         return redirect(url_for("admin.admin_users"))
 
     user = User.query.get_or_404(user_id)
+    username = user.username
+    # 發票與家庭都指向這個帳號，直接刪除會讓家人的帳目遺失，所以拒絕
+    if user.invoices:
+        flash(f"「{username}」存過發票，不能刪除", "warning")
+        return redirect(url_for("admin.admin_users"))
+    if user.family_memberships or family_service.filter_by(owner_user_id=user.id):
+        flash(f"「{username}」屬於一個家庭，請先移出家庭或刪除家庭", "warning")
+        return redirect(url_for("admin.admin_users"))
     db.session.delete(user)
     db.session.commit()
-    flash(f"已刪除使用者「{user.username}」", "success")
+    flash(f"已刪除使用者「{username}」", "success")
     return redirect(url_for("admin.admin_users"))
 
 
