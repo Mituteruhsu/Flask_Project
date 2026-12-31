@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% from "dashboard/form_modal.html" import simple_field %}
+{% block title %}加入家庭{% endblock %}
+{# 連結裡有邀請代碼，不要讓外部網站從來源網址看到 #}
+{% block extra_css %}<meta name="referrer" content="same-origin"><meta name="robots" content="noindex">{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-7 col-lg-5">
+        <form method="POST" class="card card-body mt-lg-4">
+            <h1 class="page-title mb-2">加入「{{ family.name }}」</h1>
+            {% if has_family %}
+            <p class="mb-3">你登入的帳號「{{ current_user.username }}」已經屬於一個家庭，不能再加入別的家庭。</p>
+            <p class="mb-3">如果這條連結是要給家人的，請把連結傳給對方，不要在這裡使用。</p>
+            <a class="btn btn-dark" href="{{ url_for('dashboard.index') }}">回到我的家庭</a>
+            {% else %}
+            <p>邀請你的稱謂是「<strong>{{ relation[0] }}</strong>」。加入後，
+                {{- {'parent': '你可以記帳，也可以修改全家的發票。', 'child': '你可以記帳，並修改自己的發票。', 'viewer': '你可以看全家的帳，但不能新增或修改。'}[relation[1].value] }}</p>
+            <p class="text-muted">家人會看到你存過的發票，你也會看到家人的。稱謂不對的話，請主人修改。</p>
+            {{ form.hidden_tag() }}
+            {% if current_user.is_authenticated %}
+            <p>你登入的帳號是「{{ current_user.username }}」。</p>
+            {% else %}
+            {{ simple_field(form.username) }}
+            {{ simple_field(form.email) }}
+            {{ simple_field(form.password) }}
+            {{ simple_field(form.confirm) }}
+            {% endif %}
+            {{ simple_field(form.nickname) }}
+            <button type="submit" class="btn btn-dark w-100">{{ '加入家庭' if current_user.is_authenticated else '註冊並加入家庭' }}</button>
+            {% if not current_user.is_authenticated %}
+            <p class="mt-3 mb-0">已經有帳號了？<a href="{{ url_for('auth.login', next=url_for('join.join', token=token)) }}">先登入再加入</a></p>
+            {% endif %}
+            {% endif %}
+        </form>
+    </div>
+</div>
+{% endblock %}

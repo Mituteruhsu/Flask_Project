@@ -78,7 +78,7 @@ def scan():
     if not _demo_limit():
         return jsonify({
             "success": False,
-            "message": "Demo 次數已用完，請登入後繼續使用"
+            "message": "試玩次數用完了。按上方的「註冊」建立免費帳號，就能繼續使用"
         }), 429
 
     file = request.files.get("file")

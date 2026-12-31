@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% from "dashboard/form_modal.html" import simple_field %}
+{% block title %}邀請家人{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <h1 class="page-title">邀請家人</h1>
+    <a href="{{ url_for('family.family_members') }}" class="btn btn-outline-dark btn-sm">返回成員列表</a>
+</div>
+
+{% if link %}
+<section class="card card-body form-card">
+    <h2 class="h4 mb-2">給{{ link_relation }}的連結做好了</h2>
+    <p>把連結傳給對方，對方打開後填資料就會加入。離開這一頁後就看不到這條連結，請先複製。</p>
+    <label for="inviteLink" class="form-label">邀請連結</label>
+    <input id="inviteLink" class="form-control mb-3" value="{{ link }}" readonly>
+    <div class="d-flex flex-wrap gap-2">
+        <button type="button" id="copyLink" class="btn btn-dark">複製連結</button>
+        <button type="button" id="shareLink" class="btn btn-outline-dark" hidden>分享給家人</button>
+    </div>
+    <p id="copyStatus" class="mt-2 mb-0" role="status"></p>
+    {% if only_this_computer %}
+    <p class="summary-warning mb-0">你現在是用「{{ request.host }}」打開網站，這條連結只有這台電腦打得開。要讓家人的手機也能用，網站需要先放到網路上。</p>
+    {% endif %}
+</section>
+{% endif %}
+
+<form method="POST" class="card card-body form-card">
+    <h2 class="h4 mb-2">{{ '再邀請一位' if link else '產生邀請連結' }}</h2>
+    {{ form.hidden_tag() }}
+    {{ simple_field(form.relation) }}
+    <ul class="text-muted">
+        <li>兒子、女兒：可以記帳，修改自己的發票。</li>
+        <li>配偶：可以記帳，修改全家的發票。</li>
+        <li>長輩、其他家人：只能看。</li>
+    </ul>
+    <p class="text-muted">一條連結只能給一個人用，{{ valid_days }} 天內有效。加入後，只有你能修改稱謂和身份。</p>
+    <button type="submit" class="btn btn-dark">產生連結</button>
+</form>
+
+{% if pending %}
+<section class="card card-body form-card">
+    <h2 class="h4 mb-2">還沒使用的連結</h2>
+    <ul class="list-unstyled mb-0">
+        {% for invitation in pending %}
+        <li class="d-flex justify-content-between align-items-center gap-3 py-2">
+            <span>{{ relations[invitation.relation][0] }}，{{ invitation.expires_at.strftime('%Y-%m-%d') }} 到期</span>
+            <form method="POST" action="{{ url_for('family.family_cancel_invite', invitation_id=invitation.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-outline-danger btn-sm">取消</button>
+            </form>
+        </li>
+        {% endfor %}
+    </ul>
+</section>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+{% if link %}
+<script>
+    const link = document.getElementById("inviteLink");
+    const share = document.getElementById("shareLink");
+    document.getElementById("copyLink").addEventListener("click", async () => {
+        let copied;
+        try {
+            await navigator.clipboard.writeText(link.value);
+            copied = true;
+        } catch {
+            // 沒有 https 或瀏覽器不允許時，改用舊的複製方式
+            link.select();
+            copied = document.execCommand("copy");
+        }
+        document.getElementById("copyStatus").textContent = copied ? "已複製，可以貼到 LINE 傳給家人。" : "沒有複製成功，請長按上面的連結自己複製。";
+    });
+    if (navigator.share) {
+        share.hidden = false;
+        share.addEventListener("click", () => navigator.share({ title: "加入家庭帳本", url: link.value }).catch(() => {}));
+    }
+</script>
+{% endif %}
+{% endblock %}

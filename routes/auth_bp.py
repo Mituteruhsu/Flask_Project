@@ -3,8 +3,14 @@ from flask import Blueprint, render_template, redirect, url_for, request, flash
 from flask_login import login_user, logout_user, login_required, current_user
 from werkzeug.security import check_password_hash
 from database.models.user import User
+from database.services.CRUD.services import user_service
+from forms.account_forms import RegisterForm
+from utils.rate_limit import is_blocked, record
 
 auth_bp = Blueprint("auth", __name__, url_prefix="/auth")
+
+LOGIN_LIMIT = ("login", 20, 900)            # 同一個來源 15 分鐘內最多猜錯 20 次
+REGISTER_LIMIT = ("register", 20, 3600)     # 同一個來源每小時最多 20 次
 
 
 def is_local_path(target):
@@ -20,28 +26,54 @@ def login():
     if current_user.is_authenticated:
         return redirect(url_for("dashboard.index"))
 
+    next_page = request.args.get("next", "")
     if request.method == "POST":
+        if is_blocked(*LOGIN_LIMIT):
+            flash("嘗試太多次了，請 15 分鐘後再試", "danger")
+            return redirect(url_for("auth.login", next=next_page or None))
         identifier = request.form.get("identifier", "").strip()  # username 或 email
         password = request.form.get("password", "")
         remember = bool(request.form.get("remember"))
 
         user = User.query.filter(
-            (User.username == identifier) | (User.email == identifier)
+            (User.username == identifier) | (User.email == identifier.lower()) | (User.email == identifier)
         ).first()
 
         # google 登入的帳號可能沒有 password_hash，這裡一併防呆
         if not user or not user.password_hash or not check_password_hash(user.password_hash, password):
+            record("login")
             flash("帳號或密碼錯誤", "danger")
-            return redirect(url_for("auth.login"))
+            return redirect(url_for("auth.login", next=next_page or None))
 
         login_user(user, remember=remember)
         flash(f"歡迎回來，{user.username}！", "success")
 
         # 支援登入後導回原本想去的頁面（?next=...）
-        next_page = request.args.get("next", "")
         return redirect(next_page if is_local_path(next_page) else url_for("dashboard.index"))
 
     return render_template("auth/login.html")
+
+
+@auth_bp.route("/register", methods=["GET", "POST"])
+def register():
+    """ 任何人都能註冊；註冊後再建立家庭，或等家人邀請 """
+    if current_user.is_authenticated:
+        return redirect(url_for("dashboard.index"))
+
+    form = RegisterForm()
+    if request.method == "POST":
+        if is_blocked(*REGISTER_LIMIT):
+            flash("嘗試太多次了，請一小時後再試", "danger")
+            return render_template("auth/register.html", form=form), 429
+        record("register")
+        if form.validate_on_submit():
+            user = user_service.register(form.username.data, form.email.data, form.password.data)
+            if user:
+                login_user(user)
+                flash(f"註冊完成，歡迎你，{user.username}！", "success")
+                return redirect(url_for("join.start"))
+            form.username.errors = ["這個帳號或 Email 剛剛被使用了，請換一個"]
+    return render_template("auth/register.html", form=form)
 
 
 @auth_bp.route("/logout")

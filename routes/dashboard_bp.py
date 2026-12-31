@@ -14,8 +14,8 @@ def index():
     # For admin
     if user_has_role("admin"):
         return redirect(url_for("admin.admin_index"))
-    # 尚未加入家庭的使用者，直接進入發票頁
+    # 尚未加入家庭的使用者，先建立家庭或等家人邀請
     if get_active_membership() is None:
-        return redirect(url_for("invoice.upload_view"))
+        return redirect(url_for("join.start"))
     # For user
     return redirect(url_for("user.user_index"))

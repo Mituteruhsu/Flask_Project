@@ -168,7 +168,8 @@ figcaption { margin-top: 14px; font-size: 15px; }
     .steps h3 { align-self: end; }
 }
 @media (max-width: 600px) {
-    .nav-links a:not(.button) { display: none; }
+    .nav-links a:not(.button):not(.login) { display: none; }
+    .nav-links { gap: 14px; }
     .brand { font-size: 18px; }
     .pick img { height: 140px; }
 }

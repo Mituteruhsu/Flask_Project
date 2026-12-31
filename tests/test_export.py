@@ -159,7 +159,7 @@ def test_pages_open_after_login():
     for url in ("/user/", "/user/invoices/trash", "/family/members", "/invoice/upload"):
         assert mom.get(url).status_code == 200, url
     amy = add_user("amy")
-    assert amy.get("/dashboard/").location == "/invoice/upload"
+    assert amy.get("/dashboard/").location == "/start"
 
 
 @pytest.mark.parametrize("sample, total, first", [

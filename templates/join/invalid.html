@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}邀請連結不能使用{% endblock %}
+
+{% block content %}
+<div class="card card-body form-card">
+    <h1 class="page-title mb-3">這條邀請連結不能使用</h1>
+    <p>可能是已經有人用過、過期，或被主人取消了。</p>
+    <p class="mb-0">請家庭的主人再給你一條新的連結。如果你已經用這條連結加入過，直接<a href="{{ url_for('auth.login') }}">登入</a>就可以。</p>
+</div>
+{% endblock %}

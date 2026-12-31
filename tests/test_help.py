@@ -26,6 +26,8 @@ SECTIONS = {
 
 def login_as(label):
     if not label.endswith("管理員"):
+        if label in ("小孩", "唯讀家人"):
+            add_user("mom", "許家", FamilyRole.PARENT)      # 家庭的主人
         return add_user("reader", *ROLES[label])
     client = login_admin()
     if label.startswith("家長"):

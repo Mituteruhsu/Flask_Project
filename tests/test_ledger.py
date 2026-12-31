@@ -9,6 +9,7 @@ import pytest
 
 # test_export 會先指定測試用的資料庫再載入 app，必須第一個匯入
 from test_export import add_user, app, clean_database, export, save  # noqa: F401
+from core.database import db
 from core.secret_key import load_secret_key
 from database.models.family.family import Family
 from database.models.family.family_member import FamilyMember, FamilyRole
@@ -130,7 +131,6 @@ def test_secret_key_file_is_ignored_by_git():
 
 
 # ==================== 家庭成員 ====================
-NOT_AVAILABLE = "找不到可以加入的使用者"
 KEEP_ONE_PARENT = "家庭至少要有一位啟用中的家長"
 
 
@@ -155,13 +155,8 @@ def member_id(name):
         return FamilyMember.query.join(User).filter(User.username == name).one().id
 
 
-def add_member(client, identifier, role="child", nickname="新成員"):
-    return client.post("/family/members/add", follow_redirects=True,
-                       data={"identifier": identifier, "nickname": nickname, "family_role": role})
-
-
 def edit_member(client, name, role, active=True):
-    data = {"nickname": name, "family_role": role, **({"is_active": "y"} if active else {})}
+    data = {"nickname": name, "relation": "", "family_role": role, **({"is_active": "y"} if active else {})}
     return client.post(f"/family/members/{member_id(name)}/edit", data=data, follow_redirects=True)
 
 
@@ -184,78 +179,51 @@ def test_admin_can_create_a_family_for_another_user():
     assert members("林家") == {}
 
 
-@pytest.mark.parametrize("identifier", ["kid", " kid@example.com "])
-def test_parent_adds_an_existing_user(identifier):
-    mom, kid = add_user("mom", "許家", FamilyRole.PARENT), add_user("kid")
-    save(kid)
-    assert "已新增家庭成員" in add_member(mom, identifier, nickname="小明").text
-    assert members("許家")["小明"] == (FamilyRole.CHILD, True)
-    assert kid.get("/user/").status_code == 200
-    assert "AB12345678" in mom.get("/user/").text
-
-
-def test_refused_additions_do_not_reveal_why():
-    mom = add_user("mom", "許家", FamilyRole.PARENT)
-    other, _ = add_user("other", "林家", FamilyRole.PARENT), add_user("aunt", "林家", FamilyRole.VIEWER)
-    edit_member(other, "aunt", "viewer", active=False)      # 停用中仍屬於林家
-    pages = [add_member(mom, name).text.replace(name, "X") for name in ("nobody", "other", "aunt")]
-    assert NOT_AVAILABLE in pages[0]
-    assert pages[0] == pages[1] == pages[2]
-    assert "已經是家庭成員" in add_member(mom, "mom").text
-    assert list(members("許家")) == ["mom"]
-
-
-def test_unknown_role_is_rejected():
-    mom, _ = add_user("mom", "許家", FamilyRole.PARENT), add_user("kid")
-    add_member(mom, "kid", role="owner")
-    assert list(members("許家")) == ["mom"]
-
-
-def test_last_active_parent_is_protected():
-    mom = add_user("mom", "許家", FamilyRole.PARENT)
-    assert KEEP_ONE_PARENT in edit_member(mom, "mom", "child").text
-    assert KEEP_ONE_PARENT in edit_member(mom, "mom", "parent", active=False).text
+def test_owner_always_stays_an_active_parent():
+    mom, _ = add_user("mom", "許家", FamilyRole.PARENT), add_user("dad", "許家", FamilyRole.PARENT)
+    for role, active in (("child", True), ("parent", False)):
+        assert "主人必須是啟用中的家長" in edit_member(mom, "mom", role, active).text
     mom.post(f"/family/members/{member_id('mom')}/delete")
-    assert members("許家") == {"mom": (FamilyRole.PARENT, True)}
-
-    # 停用中的家長不算數
-    add_user("dad", "許家", FamilyRole.PARENT)
-    edit_member(mom, "dad", "parent", active=False)
-    assert KEEP_ONE_PARENT in edit_member(mom, "mom", "viewer").text
-
-    # 有另一位啟用中的家長時才可以退下
-    edit_member(mom, "dad", "parent")
-    assert edit_member(mom, "mom", "parent", active=False).status_code == 200
-    assert members("許家") == {"mom": (FamilyRole.PARENT, False), "dad": (FamilyRole.PARENT, True)}
+    assert members("許家")["mom"] == (FamilyRole.PARENT, True)
 
 
-def test_parent_edits_and_removes_a_member():
+def test_parents_manage_a_family_whose_owner_is_not_a_member():
+    """管理員以前建立的家庭，主人可能不在成員裡；不能讓這種家庭沒有人能管理"""
+    dad = add_user("dad", "許家", FamilyRole.PARENT)
+    with app.app_context():
+        Family.query.filter_by(name="許家").one().owner_user_id = User.query.filter_by(username="admin").one().id
+        db.session.commit()
+    assert dad.get("/family/invite").status_code == 200
+    assert KEEP_ONE_PARENT in edit_member(dad, "dad", "child").text
+
+
+def test_owner_edits_and_removes_a_member():
     mom, kid = add_user("mom", "許家", FamilyRole.PARENT), add_user("kid", "許家", FamilyRole.CHILD)
     page = mom.get("/family/members").text
     url = f"/family/members/{member_id('kid')}"
-    assert "/family/members/add" in page and f"{url}/edit" in page
+    assert "/family/invite" in page and f"{url}/edit" in page
     assert 'value="child" selected' in mom.get(f"{url}/edit").text.replace('selected value="child"', 'value="child" selected')
     edit_member(mom, "kid", "viewer")
     assert members("許家")["kid"] == (FamilyRole.VIEWER, True)
     assert "移出家庭" in mom.post(f"{url}/delete", follow_redirects=True).text
     assert list(members("許家")) == ["mom"]
-    assert kid.get("/user/").status_code == 403
+    assert kid.get("/user/").location == "/start"
 
 
 @pytest.mark.parametrize("family, role", [
-    ("許家", FamilyRole.CHILD), ("許家", FamilyRole.VIEWER), ("林家", FamilyRole.PARENT)])
-def test_only_parents_of_the_same_family_manage_members(family, role):
+    ("許家", FamilyRole.PARENT), ("許家", FamilyRole.CHILD), ("許家", FamilyRole.VIEWER), ("林家", FamilyRole.PARENT)])
+def test_only_the_owner_manages_members(family, role):
     add_user("mom", "許家", FamilyRole.PARENT)
     add_user("kid", "許家", FamilyRole.CHILD)
-    add_user("free")
     actor = add_user("actor", family, role)
     url = f"/family/members/{member_id('kid')}"
     assert actor.get(f"{url}/edit").status_code == 403
     assert edit_member(actor, "kid", "parent").status_code == 403
     assert actor.post(f"{url}/delete").status_code == 403
     if family == "許家":
-        assert add_member(actor, "free").status_code == 403
-        assert "/family/members/add" not in actor.get("/family/members").text
+        assert actor.get("/family/invite").status_code == 403
+        assert actor.post("/family/invite", data={"relation": "son"}).status_code == 403
+        assert "/family/invite" not in actor.get("/family/members").text
     assert members("許家")["kid"] == (FamilyRole.CHILD, True)
 
 

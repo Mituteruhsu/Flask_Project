@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% from "dashboard/form_modal.html" import simple_field %}
+{% block title %}開始記帳{% endblock %}
+
+{% block content %}
+{% if suspended %}
+<div class="card card-body form-card">
+    <h1 class="page-title mb-3">你的家庭身份已停用</h1>
+    <p class="mb-0">目前看不到家裡的帳本。想恢復的話，請家庭的主人在「家庭成員」把你改回「啟用中」。</p>
+</div>
+{% else %}
+<div class="page-head"><h1 class="page-title">開始記帳</h1></div>
+
+<form method="POST" class="card card-body form-card">
+    <h2 class="h4 mb-2">建立我的家庭</h2>
+    <p>一個人記帳也可以。建立後你就是主人，可以邀請家人一起記。</p>
+    {{ form.hidden_tag() }}
+    {{ simple_field(form.name) }}
+    {{ simple_field(form.nickname) }}
+    <button type="submit" class="btn btn-dark">建立家庭</button>
+</form>
+
+<div class="card card-body form-card">
+    <h2 class="h4 mb-2">加入家人的家庭</h2>
+    <p class="mb-0">請先不要建立家庭。請家庭的主人給你一條邀請連結，用這個帳號打開就能加入。一個人只能屬於一個家庭。</p>
+</div>
+{% endif %}
+{% endblock %}

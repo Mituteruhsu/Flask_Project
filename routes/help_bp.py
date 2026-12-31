@@ -16,4 +16,5 @@ def index():
         role=membership.family_role.value if membership else None,  # parent / child / viewer / None
         family=membership.family if membership else None,
         is_admin=user_has_role("admin"),
+        can_manage=membership is not None and membership.can_manage_members,   # 家庭的主人
     )

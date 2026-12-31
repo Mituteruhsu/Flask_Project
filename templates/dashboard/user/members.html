@@ -5,8 +5,8 @@
 <div class="page-head">
     <h1 class="page-title">家庭成員管理</h1>
     <div class="d-flex gap-2">
-        {% if membership.family_role.value == 'parent' %}
-        <a href="{{ url_for('family.family_add_member') }}" class="btn btn-dark btn-sm">＋ 新增成員</a>
+        {% if membership.can_manage_members %}
+        <a href="{{ url_for('family.family_invite') }}" class="btn btn-dark btn-sm">＋ 邀請家人</a>
         {% endif %}
         <a href="{{ url_for('user.user_index') }}" class="btn btn-outline-dark btn-sm">返回每月花費</a>
     </div>
@@ -17,6 +17,7 @@
     <thead>
         <tr>
             <th scope="col">暱稱</th>
+            <th scope="col">稱謂</th>
             <th scope="col">身份</th>
             <th scope="col">狀態</th>
             <th scope="col" class="text-end">操作</th>
@@ -26,6 +27,7 @@
         {% for member in members %}
         <tr>
             <td class="stack-title">{{ member.nickname }}</td>
+            <td data-label="稱謂">{{ member.relation_name }}</td>
             <td data-label="身份">
                 {% if member.family_role.value == 'parent' %}家長
                 {% elif member.family_role.value == 'child' %}小孩
@@ -37,9 +39,9 @@
                 </span>
             </td>
             <td class="table-actions">
-                {% if membership.family_role.value == 'parent' %}
+                {% if membership.can_manage_members %}
                 <a href="{{ url_for('family.family_edit_member', member_id=member.id) }}" class="btn btn-outline-primary btn-sm">編輯</a>
-                {% if member.id != membership.id %}
+                {% if member.id != membership.id and not member.is_owner %}
                 <form method="POST" action="{{ url_for('family.family_delete_member', member_id=member.id) }}"
                       onsubmit='return confirm({{ ("確定要將「" ~ member.nickname ~ "」移出家庭嗎？")|tojson }});' class="d-inline">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -56,7 +58,7 @@
 </table>
 </div>
 
-{% if membership.family_role.value != 'parent' %}
-<p class="text-muted mt-3">只有「家長」身份可以新增、編輯或移除家庭成員。</p>
+{% if not membership.can_manage_members %}
+<p class="text-muted mt-3">只有家庭的主人可以邀請、修改或移除家人。</p>
 {% endif %}
 {% endblock %}

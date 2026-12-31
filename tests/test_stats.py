@@ -366,7 +366,7 @@ def test_list_offers_only_permitted_changes(mom, role, own, others):
 
 
 def test_list_requires_a_family():
-    assert add_user("amy").get("/user/invoices").status_code == 403
+    assert add_user("amy").get("/user/invoices").location == "/start"
     assert app.test_client().get("/user/invoices").status_code == 302
 
 

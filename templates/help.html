@@ -33,7 +33,11 @@
     {% endif %}
     {% if role == 'parent' %}
     <li>編輯、刪除全家的發票，在{{ page('user.user_invoice_trash', '垃圾桶') }}復原</li>
-    <li>新增、編輯、移除家人：{{ page('family.family_members', '家庭成員管理') }}</li>
+    {% if can_manage %}
+    <li>邀請、修改、移除家人：{{ page('family.family_members', '家庭成員管理') }}</li>
+    {% else %}
+    <li>看家裡有哪些成員：{{ page('family.family_members', '家庭成員管理') }}</li>
+    {% endif %}
     {% elif role == 'child' %}
     <li>編輯、刪除自己的發票，在{{ page('user.user_invoice_trash', '垃圾桶') }}復原</li>
     <li>看家裡有哪些成員：{{ page('family.family_members', '家庭成員管理') }}</li>
@@ -50,10 +54,10 @@
     {% endif %}
 </ul>
 {% if role == 'viewer' %}
-<p>你只能看，不能新增、修改、刪除或下載發票。需要的話，請家長幫你改身份。</p>
+<p>你只能看，不能新增、修改、刪除或下載發票。需要的話，請家庭的主人幫你改身份。</p>
 {% elif not role %}
 <p>你還沒有加入家庭，所以網站上看不到已存的發票，也不能修改或刪除。想確認存了什麼，請下載檔案來看。</p>
-<p>想和家人一起記帳，請把你的帳號告訴家長，請對方把你加入。{% if is_admin %}你也可以自己新增一個家庭，並擔任家長。{% endif %}加入後，家人會看到你存過的發票。</p>
+<p>想看花費、修改發票，請到{{ page('join.start', '開始記帳') }}建立自己的家庭，一個人用也可以。家人已經有家庭的話，請對方給你邀請連結，用這個帳號打開就能加入。</p>
 {% endif %}
 <p class="mb-0">遇到問題時，請看下面的<a href="#problems">常見問題</a>。</p>
 {% endcall %}
@@ -102,16 +106,17 @@
 {% endcall %}
 {% endif %}
 
-{% if role == 'parent' %}
-{% call section('members', '新增或修改家人') %}
+{% if can_manage %}
+{% call section('members', '邀請或修改家人') %}
 <ol>
-    <li>先確認對方已經有帳號。帳號要由管理員建立，網站不能自己註冊。</li>
-    <li>打開{{ page('family.family_members', '家庭成員管理') }}，按{{ page('family.family_add_member', '＋ 新增成員') }}。</li>
-    <li>填對方的帳號或 Email 和暱稱，選擇身份，按「儲存」。</li>
+    <li>打開{{ page('family.family_members', '家庭成員管理') }}，按{{ page('family.family_invite', '＋ 邀請家人') }}。</li>
+    <li>選對方的稱謂，例如兒子或女兒，按「產生連結」。</li>
+    <li>按「複製連結」，傳給對方。對方打開後填資料，就會加入你的家庭。</li>
 </ol>
-<p>要改暱稱或身份，在名單上按「編輯」。</p>
+<p>一條連結只能給一個人用，7 天內有效。傳錯人的話，在同一頁按「取消」，連結就不能用了。</p>
+<p>要改稱謂、暱稱或身份，在名單上按「編輯」。只有家庭的主人可以改。</p>
 <p>不想讓對方再看家裡的發票，可以取消勾選「啟用中」。對方存過的發票會留在家裡。</p>
-<p class="mb-0">按「移除」則會讓對方離開家庭，對方存的發票也不會再出現在家裡。家裡至少要有一位啟用中的家長。</p>
+<p class="mb-0">按「移除」則會讓對方離開家庭，對方存的發票也不會再出現在家裡。</p>
 {% endcall %}
 {% endif %}
 
@@ -139,14 +144,14 @@
     <li>打開{{ page('admin.admin_users', '使用者管理') }}，按{{ page('admin.admin_create_user', '＋ 新增使用者') }}。</li>
     <li>填帳號、Email、密碼。<strong>密碼一定要填</strong>，至少 6 個字，再告訴對方。</li>
     <li>「角色」只有選 admin 的人會成為管理員。一般家人請選其他角色。</li>
-    <li>打開{{ page('admin.admin_families', '家庭管理') }}，按{{ page('admin.admin_create_family', '＋ 新增家庭') }}，填家庭名稱和家長的帳號。</li>
-    <li>其他家人由家長自己加入。家裡的身份也由家長設定。</li>
+    <li>打開{{ page('admin.admin_families', '家庭管理') }}，按{{ page('admin.admin_create_family', '＋ 新增家庭') }}，填家庭名稱和家長的帳號，這位家長就是主人。</li>
+    <li>其他家人由主人用邀請連結加入。稱謂和身份也由主人設定。</li>
 </ol>
 <ul class="mb-0">
     <li><strong>有人忘記密碼：</strong>在使用者管理按「編輯」，填新密碼後儲存。</li>
     <li><strong>刪除帳號：</strong>已經存過發票或加入家庭的帳號，目前刪不掉。</li>
     <li><strong>刪除家庭：</strong>家庭和成員名單會消失，不能復原。每個人的發票還在。</li>
-    <li>管理員不會自動看到別人家的帳本。要先加入那個家庭。</li>
+    <li>管理員在「DB 全表檢視」看得到所有家庭的發票資料，請只把管理員給信任的人。</li>
 </ul>
 {% endcall %}
 {% endif %}
@@ -170,7 +175,7 @@
                 ('修改、刪除、復原', ['全家', '自己的', '不行', '不行']),
                 ('下載檔案', ['全家', '全家', '不行', '自己的']),
                 ('看成員名單', ['可以', '可以', '可以', '不行']),
-                ('管理成員', ['可以', '不行', '不行', '不行']),
+                ('邀請、修改家人', ['主人才行', '不行', '不行', '不行']),
             ] %}
             <tr>
                 <th scope="row" class="text-start">{{ task }}</th>
@@ -210,9 +215,9 @@
 <p>先看{{ page('user.user_invoice_trash', '垃圾桶') }}。如果在裡面，請家長幫忙復原。</p>
 {% endif %}
 
-{% if role == 'parent' or is_admin %}
+{% if can_manage %}
 <h3 class="h6 fw-bold">家人加不進來</h3>
-<p>先檢查帳號或 Email 有沒有打錯，再確認對方已經有帳號。一個人只能屬於一個家庭，要先離開原本的家庭才能加入。</p>
+<p>連結可能用過或過期了，請產生一條新的。如果對方已經屬於別的家庭，要先離開原本的家庭才能加入。</p>
 {% endif %}
 
 <h3 class="h6 fw-bold">想改密碼，或忘記密碼</h3>

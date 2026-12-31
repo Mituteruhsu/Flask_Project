@@ -8,8 +8,13 @@ from database.models.family.family_member import FamilyMember, FamilyRole
 from database.models.family.family import Family
 from database.models.invoice import InvoiceRecord
 from database.models.correctiondictionary import CorrectionDictionary
+from database.models.family.family_invitation import FamilyInvitation, hash_token
+from database.models.family.family_member import RELATIONS
 from core.database import db
-from datetime import datetime
+from datetime import datetime, timedelta
+import secrets
+from sqlalchemy.exc import IntegrityError
+from werkzeug.security import generate_password_hash
 
 # User 專用 Service，直接繼承所有 CRUD 功能
 class UserService(BaseService):
@@ -26,6 +31,23 @@ class UserService(BaseService):
         stmt = db.select(User).where(
             (User.username == identifier) | (User.email == identifier), User.is_deleted.is_(False))
         return db.session.scalars(stmt).first()
+
+    def is_taken(self, **field) -> bool:
+        """ 帳號或 Email 是否已被使用，大小寫視為相同，避免 Admin 冒充 admin """
+        [(name, value)] = field.items()
+        stmt = db.select(User.id).where(db.func.lower(getattr(User, name)) == value.strip().lower())
+        return db.session.scalars(stmt).first() is not None
+
+    def register(self, username: str, email: str, password: str, commit: bool = True):
+        """ 建立一般使用者；兩人同時搶同一個帳號時，後到的人得到 None """
+        user = User(username=username, email=email, password_hash=generate_password_hash(password))
+        db.session.add(user)
+        try:
+            db.session.commit() if commit else db.session.flush()
+        except IntegrityError:
+            db.session.rollback()
+            return None
+        return user
 
     # 使用 BaseService 的 get_all 方法，傳入自訂的 stmt 這裡 "依照 id 升冪排序"
     def get_all_users(self):
@@ -71,10 +93,47 @@ class FamilyService(BaseService):
     def __init__(self):
         super().__init__(Family)
 
-    def create_with_owner(self, name: str, owner: User, plan_id: int = None) -> Family:
+    def create_with_owner(self, name: str, owner: User, plan_id: int = None, nickname: str = None) -> Family:
         """ 建立家庭，並讓擁有者成為第一位家長 """
-        parent = FamilyMember(user_id=owner.id, nickname=owner.username[:50], family_role=FamilyRole.PARENT)
+        parent = FamilyMember(user_id=owner.id, nickname=nickname or owner.username[:50], family_role=FamilyRole.PARENT)
         return self.create(name=name, owner_user_id=owner.id, plan_id=plan_id, members=[parent])
+
+# 邀請連結專用 Service
+class InvitationService(BaseService):
+    VALID_DAYS = 7
+    MAX_PENDING = 10
+
+    def __init__(self):
+        super().__init__(FamilyInvitation)
+
+    def pending(self, family_id: int):
+        """ 還沒使用也還沒過期的邀請，順便清掉過期的 """
+        FamilyInvitation.query.filter(FamilyInvitation.expires_at <= datetime.now()).delete()
+        db.session.commit()
+        return self.filter_by(family_id=family_id)
+
+    def invite(self, family_id: int, relation: str) -> str:
+        """ 建立邀請並回傳連結用的代碼；代碼只有這時候拿得到 """
+        token = secrets.token_urlsafe(24)
+        self.create(family_id=family_id, relation=relation, token_hash=hash_token(token),
+                    expires_at=datetime.now() + timedelta(days=self.VALID_DAYS))
+        return token
+
+    def find_valid(self, token: str):
+        invitation = FamilyInvitation.query.filter_by(token_hash=hash_token(token)).first()
+        return invitation if invitation and not invitation.is_expired else None
+
+    def accept(self, invitation: FamilyInvitation, user: User, nickname: str) -> bool:
+        """ 用掉邀請並加入家庭。先刪除邀請，刪得到的人才算數，所以同時點也只有一個人能加入 """
+        family_id, relation = invitation.family_id, invitation.relation
+        claimed = db.session.execute(db.delete(FamilyInvitation).where(FamilyInvitation.id == invitation.id))
+        if claimed.rowcount != 1:
+            db.session.rollback()
+            return False
+        db.session.add(FamilyMember(family_id=family_id, user_id=user.id, nickname=nickname,
+                                    relation=relation, family_role=RELATIONS[relation][1]))
+        db.session.commit()
+        return True
 
 # 發票專用服務層，繼承 BaseService 並擴充業務方法
 class InvoiceService(BaseService):
@@ -150,6 +209,7 @@ user_service = UserService()
 role_service = RoleService()
 permission_service = PermissionService()
 capability_service = CapabilityService()
+invitation_service = InvitationService()
 family_member_service = FamilyMemberService()
 family_role_service = FamilyRoleService()
 family_service = FamilyService()

@@ -25,7 +25,7 @@ User
                 └── Permission
 """
 from functools import wraps
-from flask import abort, g
+from flask import abort, g, redirect, request, url_for
 from flask_login import current_user
 from database.models.family.family_member import FamilyMember, FamilyRole
 
@@ -155,7 +155,9 @@ def family_member_required(view_func):
             abort(401)
         membership = get_active_membership()
         if membership is None:
-            abort(403)  # 尚未加入任何家庭
+            if request.method == "GET":
+                return redirect(url_for("join.start"))  # 尚未加入家庭，帶去建立或加入
+            abort(403)
         g.membership = membership
         return view_func(*args, **kwargs)
     return wrapped
@@ -180,3 +182,15 @@ def family_role_required(*allowed_roles: FamilyRole):
             return view_func(*args, **kwargs)
         return wrapped
     return decorator
+
+
+def family_manager_required(view_func):
+    """
+    只有家庭的主人能管理成員，需搭配 family_member_required 使用。
+    """
+    @wraps(view_func)
+    def wrapped(*args, **kwargs):
+        if not g.membership.can_manage_members:
+            abort(403)
+        return view_func(*args, **kwargs)
+    return wrapped

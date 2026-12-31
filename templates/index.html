@@ -23,7 +23,8 @@
             <div class="nav-links">
                 <a href="#how">怎麼用</a>
                 <a href="#analysis">看分析</a>
-                <a href="{{ url_for('auth.login') }}" class="button small">登入</a>
+                <a href="{{ url_for('auth.login') }}" class="login">登入</a>
+                <a href="{{ url_for('auth.register') }}" class="button small">註冊</a>
             </div>
         </nav>
 
@@ -33,7 +34,7 @@
                 <p>自動讀出日期、金額和每個品項，順手幫你分好類。買菜、加油、喝咖啡，錢花到哪裡一看就懂。</p>
                 <div class="actions">
                     <a href="#demo" class="button coral">馬上試一張</a>
-                    <a href="{{ url_for('auth.login') }}" class="button ghost">登入記帳</a>
+                    <a href="{{ url_for('auth.register') }}" class="button ghost">免費註冊</a>
                 </div>
                 <small>試玩不用登入，每次造訪可以試 3 張。</small>
             </div>
@@ -200,7 +201,7 @@
     <footer class="closing">
         <div class="wrap">
             <h2><span>皮夾裡那疊發票，</span><span>今天就清掉</span></h2>
-            <a href="{{ url_for('auth.login') }}" class="button lemon">登入開始記帳</a>
+            <a href="{{ url_for('auth.register') }}" class="button lemon">免費註冊</a>
             <p>&copy; 2026 SmartLedger AI</p>
         </div>
     </footer>

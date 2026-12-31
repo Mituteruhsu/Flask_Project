@@ -11,6 +11,7 @@ class Family(db.Model, TimestampMixin):
 
     plan = db.relationship("Plan", back_populates="families")
     members = db.relationship("FamilyMember", back_populates="family", cascade="all, delete-orphan")
+    invitations = db.relationship("FamilyInvitation", back_populates="family", cascade="all, delete-orphan")
 
     def has_capability(self, capability_name: str) -> bool:
         """檢查這個家庭目前的方案是否擁有某功能"""
