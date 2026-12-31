@@ -3,20 +3,20 @@
 {% block title %}{{ "編輯" if mode == "edit" else "新增" }}家庭成員{% endblock %}
 
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-3">
-    <h3>{{ "編輯" if mode == "edit" else "新增" }}家庭成員</h3>
-    <a href="{{ url_for('family.family_members') }}" class="btn btn-outline-secondary btn-sm">返回成員列表</a>
+<div class="page-head">
+    <h1 class="page-title">{{ "編輯" if mode == "edit" else "新增" }}家庭成員</h1>
+    <a href="{{ url_for('family.family_members') }}" class="btn btn-outline-dark btn-sm">返回成員列表</a>
 </div>
 
-<form method="POST" class="col-md-6">
+<form method="POST" class="card card-body form-card">
     {{ form.hidden_tag() }}
     {% if mode == "create" %}
     {{ simple_field(form.identifier) }}
-    <p class="text-muted small">對方必須已經有帳號。加入後，家人可以看到彼此的發票紀錄。</p>
+    <p class="text-muted">對方必須已經有帳號。加入後，家人可以看到彼此的發票紀錄。</p>
     {% endif %}
     {{ simple_field(form.nickname) }}
     {{ simple_field(form.family_role) }}
-    <p class="text-muted small">家長可管理成員與全家的發票；小孩只能修改自己的發票；唯讀家人只能查看。</p>
+    <p class="text-muted">家長可管理成員與全家的發票；小孩只能修改自己的發票；唯讀家人只能查看。</p>
     {% if mode == "edit" %}
     <div class="form-check mb-3">
         {{ form.is_active(class="form-check-input") }}

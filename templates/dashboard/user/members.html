@@ -2,40 +2,41 @@
 {% block title %}家庭成員管理{% endblock %}
 
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-3">
-    <h3>家庭成員管理</h3>
+<div class="page-head">
+    <h1 class="page-title">家庭成員管理</h1>
     <div class="d-flex gap-2">
         {% if membership.family_role.value == 'parent' %}
         <a href="{{ url_for('family.family_add_member') }}" class="btn btn-dark btn-sm">＋ 新增成員</a>
         {% endif %}
-        <a href="{{ url_for('user.user_index') }}" class="btn btn-outline-secondary btn-sm">返回 Dashboard</a>
+        <a href="{{ url_for('user.user_index') }}" class="btn btn-outline-dark btn-sm">返回每月花費</a>
     </div>
 </div>
 
-<table class="table table-hover align-middle">
+<div class="card card-body">
+<table class="table table-hover align-middle table-stack mb-0">
     <thead>
         <tr>
-            <th>暱稱</th>
-            <th>身份</th>
-            <th>狀態</th>
-            <th class="text-end">操作</th>
+            <th scope="col">暱稱</th>
+            <th scope="col">身份</th>
+            <th scope="col">狀態</th>
+            <th scope="col" class="text-end">操作</th>
         </tr>
     </thead>
     <tbody>
         {% for member in members %}
         <tr>
-            <td>{{ member.nickname }}</td>
-            <td>
+            <td class="stack-title">{{ member.nickname }}</td>
+            <td data-label="身份">
                 {% if member.family_role.value == 'parent' %}家長
                 {% elif member.family_role.value == 'child' %}小孩
                 {% else %}唯讀家人{% endif %}
             </td>
-            <td>
+            <td data-label="狀態">
                 <span class="badge {{ 'bg-success' if member.is_active else 'bg-secondary' }}">
                     {{ '啟用中' if member.is_active else '已停用' }}
                 </span>
             </td>
-            <td class="text-end">
+            <td class="table-actions">
                 {% if membership.family_role.value == 'parent' %}
                 <a href="{{ url_for('family.family_edit_member', member_id=member.id) }}" class="btn btn-outline-primary btn-sm">編輯</a>
                 {% if member.id != membership.id %}
@@ -46,15 +47,16 @@
                 </form>
                 {% endif %}
                 {% else %}
-                <span class="text-muted small">-</span>
+                <span class="text-muted">-</span>
                 {% endif %}
             </td>
         </tr>
         {% endfor %}
     </tbody>
 </table>
+</div>
 
 {% if membership.family_role.value != 'parent' %}
-<p class="text-muted small mt-3">只有「家長」身份可以新增、編輯或移除家庭成員。</p>
+<p class="text-muted mt-3">只有「家長」身份可以新增、編輯或移除家庭成員。</p>
 {% endif %}
 {% endblock %}

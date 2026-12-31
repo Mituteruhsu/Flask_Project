@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% from "dashboard/user/_macros.html" import invoice_table %}
+{% block title %}全部發票{% endblock %}
+
+{% block content %}
+{% set conditions = criteria.to_args() %}
+<div class="page-head">
+    <h1 class="page-title">全部發票</h1>
+    <a href="{{ url_for('user.user_invoice_trash') }}" class="btn btn-outline-dark btn-sm">垃圾桶</a>
+</div>
+
+<form method="GET" action="{{ url_for('user.user_invoices') }}" class="card filters" aria-label="篩選發票">
+    <div class="card-body">
+        <div>
+            <label class="form-label" for="month">整個月份</label>
+            <select id="month" name="month" class="form-select">
+                <option value="">自己選日期</option>
+                {% for month in months %}<option value="{{ month }}">{{ month|month_name }}</option>{% endfor %}
+            </select>
+        </div>
+        <div>
+            <label class="form-label" for="start">從哪一天</label>
+            <input type="date" id="start" name="start" class="form-control" value="{{ criteria.start or '' }}">
+        </div>
+        <div>
+            <label class="form-label" for="end">到哪一天</label>
+            <input type="date" id="end" name="end" class="form-control" value="{{ criteria.end or '' }}">
+        </div>
+        <div>
+            <label class="form-label" for="category">分類</label>
+            <select id="category" name="category" class="form-select">
+                <option value="">全部分類</option>
+                {% for category in categories %}<option{% if category == criteria.category %} selected{% endif %}>{{ category }}</option>{% endfor %}
+            </select>
+        </div>
+        <div>
+            <label class="form-label" for="member">記錄人</label>
+            <select id="member" name="member" class="form-select">
+                <option value="">全部家人</option>
+                {% for user_id, nickname in nicknames.items() %}<option value="{{ user_id }}"{% if user_id == criteria.member %} selected{% endif %}>{{ nickname }}</option>{% endfor %}
+            </select>
+        </div>
+        <div>
+            <label class="form-label" for="number">發票號碼</label>
+            <input type="search" id="number" name="number" class="form-control" value="{{ criteria.number }}" placeholder="可以只打後面幾碼" autocomplete="off">
+        </div>
+        <div class="filter-actions">
+            <div class="form-check">
+                <input type="checkbox" id="unreadable" name="unreadable" value="1" class="form-check-input"{% if criteria.unreadable %} checked{% endif %}>
+                <label class="form-check-label" for="unreadable">只看日期或金額讀不到的</label>
+            </div>
+            {% if conditions %}<a class="btn btn-outline-dark" href="{{ url_for('user.user_invoices') }}">清除條件</a>{% endif %}
+            <button type="submit" class="btn btn-dark">找發票</button>
+        </div>
+    </div>
+</form>
+
+<section class="card" aria-label="發票列表">
+    <div class="card-body">
+        <p class="result-text" role="status">
+            {% if criteria.start or criteria.end %}{{ criteria.start or "最早" }} 到 {{ criteria.end or "現在" }}，{% endif -%}
+            找到 {{ result.count }} 張發票{% if result.count %}，合計 {{ result.total|money }}{% endif -%}
+            {% if criteria.category and result.count %}，其中{{ criteria.category }} {{ result.category_total|money }}{% endif %}。
+        </p>
+        {% if result.unpriced_count %}<p class="text-muted">有 {{ result.unpriced_count }} 張金額讀不到，沒有算進合計。</p>{% endif %}
+        {% if result.left_out_count %}<p class="text-muted">另外有 {{ result.left_out_count }} 張的日期或金額讀不到，無法判斷符不符合條件，沒有列出來。<a href="{{ url_for('user.user_invoices', unreadable=1) }}">看是哪幾張</a></p>{% endif %}
+
+        {% if result.rows %}
+        {{ invoice_table(result.rows, membership, nicknames, criteria.category) }}
+        {% elif conditions %}
+        <p class="empty">沒有符合條件的發票，試試放寬日期，或<a href="{{ url_for('user.user_invoices') }}">清除所有條件</a>。</p>
+        {% else %}
+        <p class="empty">還沒有任何發票，存進來的發票都會列在這裡。</p>
+        {% endif %}
+
+        {% if result.pages > 1 %}
+        <nav class="pager" aria-label="換頁">
+            {% if result.page > 1 %}<a class="btn btn-outline-dark" rel="prev" href="{{ url_for('user.user_invoices', page=result.page - 1, **conditions) }}">上一頁</a>{% endif %}
+            <span>第 {{ result.page }} 頁，共 {{ result.pages }} 頁</span>
+            {% if result.page < result.pages %}<a class="btn btn-outline-dark" rel="next" href="{{ url_for('user.user_invoices', page=result.page + 1, **conditions) }}">下一頁</a>{% endif %}
+        </nav>
+        {% endif %}
+    </div>
+</section>
+{% endblock %}
