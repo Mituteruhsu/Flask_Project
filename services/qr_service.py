@@ -1,166 +1,142 @@
 # services/qr_service.py
+import base64
+import binascii
 import re
-from pyzbar.pyzbar import decode
+import cv2
+from pyzbar.pyzbar import ZBarSymbol, decode
 from models.data_models.qr_model import QRCodeInfo
+from services.invoice_fields import to_number
 
 class QRService:
+    """
+    台灣電子發票有左右兩個 QR Code：
+    - 左方：77 碼固定欄位 + :營業人使用區:品項筆數:品項總筆數:編碼: + 前面幾個品項
+    - 右方：以 ** 開頭，接續左方放不下的內容
+    """
+    # 左方的 77 碼：號碼 10、日期 7、隨機碼 4、銷售額與總計額（十六進位）各 8、買賣方統編各 8、加密資訊 24
+    HEADER = re.compile(r'[A-Z]{2}\d{8}\d{7}.{4}[0-9A-Fa-f]{16}.{40}')
     # 77 碼之後的開頭：:營業人使用區:品項筆數:品項總筆數:編碼:
-    ITEM_HEADER = re.compile(r':[^:]*:(\d+):(\d+):(\d):')
+    ITEM_HEADER = re.compile(r':([^:]*):(\d+):(\d+):(\d)(?::|$)')
+    RIGHT_MARK = "**"
+    CODE_TYPES = {"0": "Big5", "1": "UTF-8", "2": "Base64"}
 
     @staticmethod
     def decode_qrcode(img):
-        # 使用 pyzbar 進行解碼
-        barcodes = decode(img)
+        """ 讀取照片中的發票 QR Code，沒有左方 QR Code 時回傳 None """
+        lefts, rights = QRService._read_codes(img)
+        if not lefts or not rights:
+            # 收據上的 QR Code 很小，少讀到一個時放大再試一次
+            bigger = cv2.resize(img, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+            retried = QRService._read_codes(bigger)
+            lefts, rights = lefts or retried[0], rights or retried[1]
+        print(f"QR Code：左方 {len(lefts)} 個，右方 {len(rights)} 個")
+        if not lefts:
+            return None
 
-        # # -- 測試用讀取解碼結果 --
-        # for barcode in barcodes:
-        #     # 條碼的內容 (型態為 bytes，需以 utf-8 解碼成字串)
-        #     barcode_data = barcode.data.rstrip()
-        #     # 條碼的類型 (例如: 'QRCODE', 'CODE128')
-        #     barcode_type = barcode.type
-        #     barcode_rect = barcode.rect
-        #     barcode_polygon = barcode.polygon
-        #     barcode_points = [(point.x, point.y) for point in barcode_polygon]
-        #     barcode_orientation = barcode.orientation
-        #     barcode_quality = barcode.quality
+        # 照片裡有多張發票時，無法確定哪個右方屬於哪張，寧可不合併
+        right = rights[0] if len(lefts) == 1 and len(rights) == 1 else None
+        result = QRService.to_dict(QRService.reInfo(lefts[0], right))
+        result["已讀右方QR"] = right is not None
+        result["照片中發票數"] = max(len(lefts), len(rights))
+        return result
 
-        #     print(f"型態: {barcode_type}\n內容: {barcode_data}\n頂點座標: {barcode_points}\n矩形座標: {barcode_rect}\n方向: {barcode_orientation}\n品質: {barcode_quality}")
-
-        # 先使用 UTF-8 嘗試解碼所有 QR Code，並過濾掉太短的資料
-        # ----- 1. QR Code 原始資料-----
-        raw_qrs = []    
-        for obj in barcodes:
+    @staticmethod
+    def _read_codes(img):
+        """ 回傳 (左方內容, 右方內容)。偵測到的先後順序不固定，因此依內容判斷左右 """
+        texts = []
+        for barcode in decode(img, symbols=[ZBarSymbol.QRCODE]):
             try:
-                data = obj.data.decode('utf-8').rstrip()  # 嘗試以 UTF-8 解碼
-                # 過濾掉太短的資料
-                if len(data) >= 8:
-                    raw_qrs.append(data)
-            except Exception:
+                text = barcode.data.decode("utf-8").rstrip()
+            except UnicodeDecodeError:
                 continue
-        print(f"services/qr_service.py QRService.decode() - 解出 {len(raw_qrs)} QR codes")
-        print(f"decoded QR codes:\n{raw_qrs}")
-
-        # ----- 2. 找出台灣發票主要 QR Code -----
-        # 避免 find_main_qr() 回傳 None 時，直接導致 reInfo() 報錯 
-        main_qr = QRService.find_main_qr(raw_qrs)
-        if main_qr is None:
-            return None
-
-        # ----- 3. 使用既有的台灣發票規則 -----
-        info = QRService.reInfo(main_qr)
-        if not info:
-            return None
-
-        return QRService.to_dict(info)  # 將 QRCodeInfo 物件轉換成前端可用的字典格式
-
-    @staticmethod
-    def find_main_qr(raw_qrs):
-        # 過濾出符合電子發票格式的 QR Code
-        """
-        從多個 QR Code 中找出電子發票主資料 QR
-
-        判斷條件：
-        - 長度 >= 77
-        - 包含電子發票格式
-        """
-        for qr in raw_qrs:
-            if len(qr) >= 77 and re.match(r'^[A-Z]{2}\d{8}', qr):
-                return qr.rstrip()  # 去除可能的換行符號
-        print("❌ 未偵測到符合電子發票格式的 QR Code")
-        return None
+            if text not in texts:
+                texts.append(text)
+        return ([text for text in texts if QRService.HEADER.match(text)],
+                [text for text in texts if text.startswith(QRService.RIGHT_MARK)])
 
     # ==========================
-    # 判斷 QR Code 的編碼方式，並進行相應的解碼
+    # 文字編碼
     # ==========================
     @staticmethod
-    def recode(x):      # 判別 0 , 1 , 2 是否為 Big5, UTF-8, Base64
-        print("-----From barcode.data.decode('utf-8')----- \n", x)
-        y = int(QRService.ITEM_HEADER.match(x, 77).group(3))
-        if y == 0:
+    def _fix_text(text, code):
+        """
+        QR Code 沒有註明編碼，解碼工具 (zbar) 只能用猜的，常把中文猜成日文或其他編碼而變成亂碼。
+        這裡還原成原本的位元組，再用正確的編碼讀一次；無法確定時保留原文。
+        """
+        def reread(encoding, guesses=("shift_jis", "cp932", "latin-1")):
+            for guess in guesses:
+                try:
+                    fixed = text.encode(guess).decode(encoding)
+                    fixed.encode("cp950")       # 還原後必須是繁體中文會用到的字
+                    return fixed
+                except UnicodeError:
+                    continue
+            return None
+
+        if text.isascii():
+            return text
+        if code == "0":
             try:
-                print('-----big5 decoded!!-----')
-                x=x.encode('shift-jis').decode('big5')
-                print(x)
-                return x
-            except:
-                print('not decodeable')
-            finally:
-                return x
-        elif y == 1:
-            print('-----utf-8 decoded!!-----')
-            return x
-        elif y == 2:
-            print('undefined decode: base64')
-            return x
+                text.encode("cp950")
+                return text                     # 都是 Big5 的字，代表沒有猜錯
+            except UnicodeError:
+                return reread("cp950") or text
+        return reread("utf-8", ("shift_jis", "cp932", "latin-1", "big5", "cp950")) or text
 
-        # ==========================
-        # 將 QR Code 的資料解析成 QRCodeInfo 物件，並轉換成前端可用的字典格式
-        # ==========================
     @staticmethod
-    def reInfo(main_qr):
-        # 台灣發票 QR Code 的固定格式解析
-        x=QRService.recode(main_qr) # 判別0,1,2 是否為utf-8, base64, big5
-        recieve = x[:10]
-        recieve_date = x[10:17]
-        recieve_randam = x[17:21]
-        recieve_sale_Hex = x[21:29]
-        recieve_sale = str(int(recieve_sale_Hex, 16))
-        recieve_total_sale_Hex = x[29:37]
-        recieve_total_sale = str(int(recieve_total_sale_Hex, 16))
-        recieve_buyer_invoice_num = x[37:45]
-        if recieve_buyer_invoice_num == "00000000":
-            recieve_buyer_invoice_num = "一般消費者"
-        recieve_seller_invoice_num = x[45:53]
-        recieve_AESencode = x[53:77]
-        # 第 77碼之後的資料，依照冒號分隔，並將空字串過濾掉
-        after77 = x[77:]
-        z = [i for i in after77.split(':') if i != ""]
-        recieve_free_usage = z[0]
-        recieve_Item = z[1]
-        recieve_totle_Item = z[2]
-        codetype = z[3]
-        if codetype == '0': codetype = 'Big5'
-        elif codetype == '1': codetype = 'UTF-8'
-        elif codetype =='2': codetype = 'Base64'
+    def _decode_base64(text):
+        """ 還原 Base64 的品項內容；不是 Base64 (例如已經還原過) 時原樣回傳 """
+        compact = re.sub(r"\s", "", text).rstrip("=")
+        if not compact or not re.fullmatch(r"[A-Za-z0-9+/]+", compact):
+            return text
+        # 只讀到左方時，內容可能斷在一半，捨去最後不完整的部分
+        if len(compact) % 4 == 1:
+            compact = compact[:-1]
+        try:
+            raw = base64.b64decode(compact + "=" * (-len(compact) % 4))
+        except binascii.Error:
+            return text
+        for encoding in ("utf-8", "cp950"):
+            for cut in range(4):
+                try:
+                    decoded = raw[:len(raw) - cut].decode(encoding)
+                except UnicodeDecodeError:
+                    continue
+                return decoded if ":" in decoded else text
+        return text
 
-        # print("發票字軌(10位)    : " + self.recieve)
-        # print("發票開立日期 (7位): " + self.recieve_date)
-        # print("隨機碼 (4位)      : " + self.recieve_randam)
-        # print("銷售額 (8位)      : " + self.recieve_sale + " 元")
-        # print("總計額 (8位)      : " + self.recieve_total_sale + " 元")
-        # print("買方統一編號 (8位): " + self.recieve_buyer_invoice_num)
-        # print("賣方統一編號 (8位): " + self.recieve_seller_invoice_num)
-        # print("加密驗證資訊(24位): " + self.recieve_AESencode)
-        # print("營業人使用區(10位): " + self.recieve_free_usage)
-        # print("品目筆數          : " + self.recieve_Item)
-        # print("品目總筆數        : " + self.recieve_totle_Item)
-        # =======span 鎖定品目比數後方資料彙整=======
-        x = x[QRService.ITEM_HEADER.match(x, 77).end():].split(":")
-        # print(x)
-        # =======split 將資料變成list一一拆解=======
-        # =======將list依照[1, 3, 5]的資料連接=======
-        items=' '.join(x[0:len(x):3])
-        item_quantity=' '.join(x[1:len(x):3])
-        items_price=' '.join(x[2:len(x):3])
-        # print(items, item_quantity, items_price)
-        return QRCodeInfo(
-            recieve,
-            recieve_date,
-            recieve_randam,
-            recieve_sale,
-            recieve_total_sale,
-            recieve_buyer_invoice_num,
-            recieve_seller_invoice_num,
-            recieve_AESencode,
-            after77,
-            recieve_free_usage,
-            recieve_Item,
-            recieve_totle_Item,
-            codetype,
-            items,
-            item_quantity,
-            items_price
-            )
+    # ==========================
+    # 品項內容
+    # ==========================
+    @staticmethod
+    def _triples(body):
+        parts = [part.strip() for part in body.split(":")]
+        return list(zip(parts[0::3], parts[1::3], parts[2::3]))
+
+    @staticmethod
+    def _score(body):
+        """ 數量與單價都是數字的品項數，減去對不齊的品項數 """
+        rows = [row for row in QRService._triples(body) if any(row)]
+        good = sum(bool(name) and None not in (to_number(quantity), to_number(price))
+                   for name, quantity, price in rows)
+        return good - (len(rows) - good)
+
+    @staticmethod
+    def _merge_body(left, right, code):
+        """ 接上右方 QR Code 的內容。右方無法辨識時，仍保留左方的品項 """
+        right = right[len(QRService.RIGHT_MARK):].strip()
+        if code == "2":
+            joined = QRService._decode_base64(left + right)
+            if joined != left + right:
+                return joined
+            left, right = QRService._decode_base64(left), QRService._decode_base64(right)
+        else:
+            left, right = QRService._fix_text(left, code), QRService._fix_text(right, code)
+        if not right:
+            return left
+        # 左方可能斷在品項之間，也可能斷在品名或數字中間；選擇最對得齊的接法
+        candidates = (left + right, left.rstrip(":") + ":" + right.lstrip(":"), left)
+        return max(candidates, key=QRService._score)
 
     @staticmethod
     def split_items(after77):
@@ -168,9 +144,42 @@ class QRService:
         header = QRService.ITEM_HEADER.match(after77 or "")
         if not header:
             return []
-        parts = after77[header.end():].split(":")
-        triples = zip(parts[0::3], parts[1::3], parts[2::3])
-        return [(name.strip(), quantity, price) for name, quantity, price in triples if name.strip()]
+        body, code = after77[header.end():], header.group(4)
+        # 以前儲存的發票可能還是 Base64 或亂碼，讀取時一併還原
+        body = QRService._decode_base64(body) if code == "2" else QRService._fix_text(body, code)
+        return [row for row in QRService._triples(body) if row[0]]
+
+    @staticmethod
+    def reInfo(main_qr, right_qr=None):
+        """ 解析左方 QR Code 的固定格式，並接上右方 QR Code 的品項 """
+        x = main_qr
+        after77 = x[77:]
+        free_usage = item_count = total_count = code = ""
+        header = QRService.ITEM_HEADER.match(after77)
+        if header:
+            free_usage, item_count, total_count, code = header.groups()
+            body = QRService._merge_body(after77[header.end():], right_qr or QRService.RIGHT_MARK, code)
+            after77 = f":{free_usage}:{item_count}:{total_count}:{code}:{body}"
+        items = QRService.split_items(after77)
+        buyer = x[37:45]
+        return QRCodeInfo(
+            recieve=x[:10],
+            recieve_date=x[10:17],
+            recieve_randam=x[17:21],
+            recieve_sale=str(int(x[21:29], 16)),
+            recieve_total_sale=str(int(x[29:37], 16)),
+            recieve_buyer_invoice_num="一般消費者" if buyer == "00000000" else buyer,
+            recieve_seller_invoice_num=x[45:53],
+            recieve_AESencode=x[53:77],
+            after77=after77,
+            recieve_free_usage=free_usage,
+            recieve_Item=item_count,
+            recieve_totle_Item=total_count,
+            codetype=QRService.CODE_TYPES.get(code, code),
+            items=' '.join(name for name, _, _ in items),
+            item_quantity=' '.join(quantity for _, quantity, _ in items),
+            items_price=' '.join(price for _, _, price in items),
+        )
 
     # ==========================
     # QRCodeInfo → API Data
