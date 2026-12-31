@@ -87,8 +87,12 @@ def save_invoice():
         total_amount = to_number(data.get("推算總金額"))
         if not invoice_num or invoice_date is None or total_amount is None:
             return jsonify({"success": False, "message": "請填寫發票號碼、日期和總金額"}), 400
-        if invoice_service.find_duplicate(current_user.id, invoice_num, invoice_date):
-            return jsonify({"success": False, "message": "這張發票已經存過了"}), 409
+        duplicate = invoice_service.find_duplicate(current_user.id, invoice_num, invoice_date)
+        if duplicate:
+            message = "這張發票已經存過了"
+            if duplicate.user_id != current_user.id:
+                message = "家人已經存過這張發票，不用再存一次"
+            return jsonify({"success": False, "message": message}), 409
 
         # 改用 SQLAlchemy ORM 語法將資料寫入
         new_record = InvoiceRecord(

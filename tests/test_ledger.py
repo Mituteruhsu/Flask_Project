@@ -355,3 +355,33 @@ def test_login_never_redirects_to_another_site(target):
 def test_login_form_returns_to_the_page_that_required_login():
     page = app.test_client().get("/auth/login?next=/invoice/upload").get_data(as_text=True)
     assert 'action="/auth/login?next=/invoice/upload"' in page or 'action="/auth/login?next=%2Finvoice%2Fupload"' in page
+
+
+def test_the_same_invoice_is_counted_once_per_family():
+    mom, dad = add_user("mom", "王家", FamilyRole.PARENT), add_user("dad", "王家", FamilyRole.PARENT)
+    neighbour, solo = add_user("neighbour", "李家", FamilyRole.PARENT), add_user("solo")
+    assert save(mom).status_code == 200
+    refused = save(dad)
+    assert refused.status_code == 409 and "家人已經存過" in refused.get_json()["message"]
+    assert "這張發票已經存過了" in save(mom).get_json()["message"]
+    # 別的家庭、沒有家庭的人不受影響
+    assert save(neighbour).status_code == 200 and save(solo).status_code == 200
+
+
+def test_restoring_from_trash_does_not_create_a_second_copy():
+    mom, dad = add_user("mom", "王家", FamilyRole.PARENT), add_user("dad", "王家", FamilyRole.PARENT)
+    deleted = save(mom).get_json()["detail_url"].rsplit("/", 1)[1]
+    mom.post(f"/user/invoices/{deleted}/delete")
+    kept = save(dad).get_json()["detail_url"].rsplit("/", 1)[1]
+    page = mom.post(f"/user/invoices/{deleted}/restore", follow_redirects=True).get_data(as_text=True)
+    assert "不能再復原" in page and len(export(mom, "invoices")) == 1
+    mom.post(f"/user/invoices/{kept}/delete")
+    assert "發票紀錄已復原" in mom.post(f"/user/invoices/{deleted}/restore", follow_redirects=True).get_data(as_text=True)
+
+
+def test_invoice_list_links_to_the_detail_page():
+    mom = add_user("mom", "王家", FamilyRole.PARENT)
+    url = save(mom).get_json()["detail_url"]
+    for page in ("/user/", "/user/invoices"):
+        assert f'href="{url}"' in mom.get(page).get_data(as_text=True)
+    assert mom.get(url).status_code == 200

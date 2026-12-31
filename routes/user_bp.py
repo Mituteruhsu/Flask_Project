@@ -163,6 +163,10 @@ def user_restore_invoice(invoice_id):
         abort(404)
     if not membership.can_edit_record(invoice):
         abort(403)
+    if invoice_service.find_duplicate(invoice.user_id, invoice.invoice_num, invoice.invoice_date,
+                                      exclude_id=invoice.id):
+        flash("家裡已經有同一張發票，不能再復原，否則會重複計算", "warning")
+        return redirect(url_for("user.user_invoice_trash"))
     invoice_service.restore_from_trash(invoice_id)
     flash("發票紀錄已復原", "success")
     return redirect(url_for("user.user_invoice_trash"))

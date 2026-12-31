@@ -16,12 +16,12 @@ ROLES = {
     "唯讀家人": ("許家", FamilyRole.VIEWER), "尚未加入家庭": (None, None)}
 # 每種身份看得到的段落；role、who、problems 所有人都有
 SECTIONS = {
-    "家長": {"scan", "invoices", "change", "members", "download"},
-    "小孩": {"scan", "invoices", "change", "download"},
-    "唯讀家人": {"invoices"},
+    "家長": {"scan", "spending", "invoices", "change", "members", "download"},
+    "小孩": {"scan", "spending", "invoices", "change", "download"},
+    "唯讀家人": {"spending", "invoices"},
     "尚未加入家庭": {"scan", "download"},
     "尚未加入家庭、管理員": {"scan", "download", "admin"},
-    "家長、管理員": {"scan", "invoices", "change", "members", "download", "admin"}}
+    "家長、管理員": {"scan", "spending", "invoices", "change", "members", "download", "admin"}}
 
 
 def login_as(label):

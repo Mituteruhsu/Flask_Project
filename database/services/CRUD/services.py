@@ -101,10 +101,14 @@ class InvoiceService(BaseService):
         return self.filter_by(user_id=user_id, is_deleted=False)
 
     def find_duplicate(self, user_id: int, invoice_num: str, invoice_date: str, exclude_id: int = None):
-        """ 同一位使用者是否已有號碼與日期相同的發票；編輯時用 exclude_id 排除自己 """
-        same = self.filter_by(user_id=user_id, invoice_num=invoice_num,
-                              invoice_date=invoice_date, is_deleted=False)
-        return next((invoice for invoice in same if invoice.id != exclude_id), None)
+        """ 自己或家人是否已有號碼與日期相同的發票，避免全家重複計算；用 exclude_id 排除自己這張 """
+        families = db.select(FamilyMember.family_id).where(FamilyMember.user_id == user_id)
+        relatives = db.select(FamilyMember.user_id).where(FamilyMember.family_id.in_(families))
+        stmt = db.select(InvoiceRecord).where(
+            (InvoiceRecord.user_id == user_id) | InvoiceRecord.user_id.in_(relatives),
+            InvoiceRecord.invoice_num == invoice_num, InvoiceRecord.invoice_date == invoice_date,
+            InvoiceRecord.is_deleted.is_(False), InvoiceRecord.id != (exclude_id or 0))
+        return db.session.scalars(stmt).first()
 
     def update_invoice_from_form(self, invoice_id: int, form) -> InvoiceRecord:
         """ 處理發票表單更新並提交資料庫 """

@@ -28,7 +28,8 @@
     <li>掃描並儲存發票：{{ page('invoice.upload_view', '掃描與匯出') }}</li>
     {% endif %}
     {% if role %}
-    <li>看全家最近的發票：{{ page('user.user_index', '我的 Dashboard') }}</li>
+    <li>看全家每個月花多少：{{ page('user.user_index', '每月花費') }}</li>
+    <li>找全家的發票、看明細：{{ page('user.user_invoices', '全部發票') }}</li>
     {% endif %}
     {% if role == 'parent' %}
     <li>編輯、刪除全家的發票，在{{ page('user.user_invoice_trash', '垃圾桶') }}復原</li>
@@ -72,24 +73,29 @@
 {% endif %}
 
 {% if role %}
-{% call section('invoices', '看全家的發票') %}
-<p>打開{{ page('user.user_index', '我的 Dashboard') }}，「最近的發票紀錄」會列出全家最後存入的 10 張發票，也會寫出是誰記錄的。</p>
-{% if can_save %}
-<p class="mb-0">更早的發票不會列在這裡，也沒辦法修改。想看全部，請<a href="#download">下載檔案</a>。</p>
-{% else %}
-<p class="mb-0">更早的發票不會列在這裡。想看全部，請家長下載檔案給你。</p>
-{% endif %}
+{% call section('spending', '看每個月花多少') %}
+<p>打開{{ page('user.user_index', '每月花費') }}。最上面會直接告訴你這個月花了多少、和上個月差多少。</p>
+<p>下面有兩個按鈕，選你想看的：</p>
+<ul>
+    <li><strong>錢花在哪裡：</strong>各分類花多少、近 6 個月的變化、每個人記了多少。</li>
+    <li><strong>常買哪些東西：</strong>哪些東西買最多次、總共花多少。</li>
+</ul>
+<p>想看別的月份，在上方選月份，再按「查看」。</p>
+<p class="mb-0">這裡只計算存進來的發票。沒有發票的現金花費，不會算在內。</p>
+{% endcall %}
+
+{% call section('invoices', '找發票、看明細') %}
+<p>打開{{ page('user.user_invoices', '全部發票') }}，可以用月份、日期、分類、記錄人或發票號碼來找。</p>
+<p class="mb-0">按發票號碼，會看到這張發票買了哪些東西、每樣多少錢，也會寫出是誰記錄的。沒有 QR Code 的收據不會有品項。</p>
 {% endcall %}
 {% endif %}
 
-{# 新功能說明放這裡（一）：每月花費圖表、全部發票列表。完成後請一併修改上面「更早的發票不會列在這裡」 #}
-{# 新功能說明放這裡（二）：單張發票的詳細內容與品項 #}
 
 {% if role in ('parent', 'child') %}
 {% call section('change', '修改、刪除、復原發票') %}
 <p>{{ '你可以處理全家的發票。' if role == 'parent' else '你只能處理自己存的發票。家人的發票會顯示「無權限」。' }}</p>
 <ul class="mb-0">
-    <li><strong>修改：</strong>在{{ page('user.user_index', '我的 Dashboard') }}找到發票，按「編輯」，改好後按「儲存」。</li>
+    <li><strong>修改：</strong>在{{ page('user.user_invoices', '全部發票') }}找到發票，按「編輯」，改好後按「儲存」。</li>
     <li><strong>刪除：</strong>按「刪除」，再按確定。發票會先放進垃圾桶。</li>
     <li><strong>復原：</strong>打開{{ page('user.user_invoice_trash', '垃圾桶') }}，按「復原」。</li>
 </ul>
@@ -185,12 +191,12 @@
 <h3 class="h6 fw-bold">金額不對</h3>
 <p>
     還沒儲存時，直接在「總金額」改。
-    {%- if role %}已經儲存的話，到{{ page('user.user_index', '我的 Dashboard') }}按「編輯」修改。
+    {%- if role %}已經儲存的話，到{{ page('user.user_invoices', '全部發票') }}按「編輯」修改。
     {%- else %}已經儲存的話，要先加入家庭才能修改。{% endif %}
 </p>
 
-<h3 class="h6 fw-bold">顯示「這張發票已經存過了」</h3>
-<p>你已經存過號碼和日期相同的發票，不用再存。{% if role %}但是網站不會檢查家人存過的發票。同一張發票請只由一個人存，不然會重複計算。{% endif %}</p>
+<h3 class="h6 fw-bold">顯示發票已經存過</h3>
+<p>你{% if role %}或家人{% endif %}已經存過號碼和日期相同的發票，不用再存，花費也不會重複計算。</p>
 
 <h3 class="h6 fw-bold">刷卡單存不進去</h3>
 <p>儲存時一定要有發票號碼。刷卡單上沒有發票號碼，所以不能存。請改拍發票。</p>

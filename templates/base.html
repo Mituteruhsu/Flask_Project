@@ -43,6 +43,7 @@
                     {% if current_user.roles|selectattr('name', 'equalto', 'admin')|list %}
                     {{ nav_link('admin.admin_index', '管理後台') }}
                     {% endif %}
+                    {{ nav_link('help.index', '使用說明') }}
                     <li class="nav-item nav-user">
                         <span>{{ current_user.username }}</span>
                         <a class="btn btn-dark btn-sm" href="{{ url_for('auth.logout') }}">登出</a>
