@@ -13,7 +13,7 @@
 ![SQLite](https://img.shields.io/badge/Database-SQLite-003B57?logo=sqlite)
 ![SQLAlchemy](https://img.shields.io/badge/ORM-SQLAlchemy-red)
 ![Jinja2](https://img.shields.io/badge/Template-Jinja2-green)
-![RapidOCR](https://img.shields.io/badge/OCR-RapidOCR-orange)
+![PP-OCRv6](https://img.shields.io/badge/OCR-PP--OCRv6_small-orange)
 ![QRCode](https://img.shields.io/badge/QRCode-Decoder-success)
 ![OpenAI](https://img.shields.io/badge/AI-OpenAI-412991?logo=openai)
 ![License](https://img.shields.io/badge/License-MIT-lightgrey)

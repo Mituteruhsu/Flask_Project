@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -151,6 +152,23 @@ def test_doubtful_amount_is_left_blank(text):
 def test_image_without_text_gives_a_falsy_result():
     blank = np.full((200, 200, 3), 255, dtype=np.uint8)
     assert not OCRService.ocr_process(blank)
+
+
+@pytest.mark.parametrize("angle", [0, 4, -4, 180, 184])
+def test_label_and_amount_stay_on_one_line_however_the_photo_is_held(angle):
+    page = Image.new("RGB", (900, 700), "white")
+    draw, font = ImageDraw.Draw(page), ImageFont.load_default(36)
+    for y, (left, right) in enumerate([("AB-12345678", "2026/01/15"), ("Milk", "92"), ("Bread", "298"), ("TOTAL", "390")]):
+        draw.text((100, 200 + y * 70), left, "black", font)
+        draw.text((800, 200 + y * 70), right, "black", font, anchor="ra")
+    photo = np.array(page.rotate(angle, Image.BICUBIC, fillcolor="white"))[:, :, ::-1]
+    rows = [row.split("\t") for row in OCRService.ocr_process(photo).splitlines()]
+    assert rows == [["AB-12345678", "2026/01/15"], ["Milk", "92"], ["Bread", "298"], ["TOTAL", "390"]]
+
+
+@pytest.mark.parametrize("shape", [(1, 1, 3), (4000, 1, 3), (10, 3000, 3)])
+def test_a_strip_of_an_image_is_not_blown_up(shape):
+    assert OCRService.ocr_process(np.full(shape, 200, dtype=np.uint8)) is None
 
 
 @pytest.mark.parametrize("name, category", [
