@@ -45,7 +45,7 @@ def parse_items(after77):
     for name, quantity, price in QRService.split_items(after77):
         quantity, price = to_number(quantity), to_number(price)
         known = quantity is not None and price is not None
-        items.append((name, quantity, price, round(quantity * price, 2) if known else None))
+        items.append((name, quantity, price, to_number(round(quantity * price, 2)) if known else None))
     return items
 
 
