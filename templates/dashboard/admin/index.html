@@ -3,7 +3,7 @@
 {% block title %}系統管理者儀表板 - 資料庫檢視器{% endblock %}
 
 {% block content %}
-<div class="container-fluid py-4">
+<div class="admin-page">
 	<div class="row mb-3">
 		{% include "dashboard/admin/_header.html" %}
 	</div>
@@ -14,20 +14,20 @@
 		<!-- 右側：資料表內容詳細區 -->
 		<div class="col-md-9 col-lg-10">
 			{% if selected_table %}
-			<div class="card shadow-sm">
-				<div class="card-header bg-white d-flex justify-content-between align-items-center py-3">
-					<h5 class="mb-0">
-						目前檢視 Table: <code class="fs-4 text-primary">{{ selected_table }}</code>
-					</h5>
-					<span class="badge bg-light text-light border">
+			<div class="card overflow-hidden">
+				<div class="card-header page-head mb-0">
+					<h1 class="page-title">
+						資料表 {{ selected_table }}
+					</h1>
+					<span class="text-muted">
 						總資料筆數：<strong>{{ total_count }}</strong> 筆（最多顯示 100 筆）
 					</span>
 				</div>
 
 				<div class="card-body p-0">
 					<div class="table-responsive" style="max-height: 65vh;">
-						<table class="table table-hover table-striped border-0 mb-0 align-middle">
-							<thead class="table-dark sticky-top">
+						<table class="table table-hover table-striped mb-0 align-middle">
+							<thead class="sticky-top">
 								<tr>
 								{% for col in table_columns %}
 									<th scope="col" class="text-nowrap px-3">{{ col }}</th>
@@ -41,7 +41,7 @@
 									{% for col in table_columns %}
 										<td class="text-nowrap px-3">
 										{% if row[col] is none %}
-											<span class="badge bg-secondary opacity-50">NULL</span>
+											<span class="badge bg-secondary">NULL</span>
 										{% elif row[col] is sameas true %}
 											<span class="badge bg-success">TRUE</span>
 										{% elif row[col] is sameas false %}
@@ -56,7 +56,6 @@
 								{% else %}
 								<tr>
 									<td colspan="{{ table_columns|length }}" class="text-center py-5 text-muted">
-									<i class="bi bi-inbox fs-1 d-block mb-2"></i>
 									目前此資料表尚無任何資料紀錄
 									</td>
 								</tr>

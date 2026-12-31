@@ -1,167 +1,210 @@
-/* static/client/css/style.css */
+/* 登入後各頁的樣式。先調整 Bootstrap 的變數，頁面照常使用 Bootstrap 的 class。
+   顏色與首頁 (index_style.css) 相同，但工作頁面以白色與淡薄荷色為主。 */
+:root {
+    color-scheme: light;
+    --ink: #12383a;
+    --ink-soft: #47676a;
+    --mint: #8fe3d0;
+    --mint-pale: #e9faf5;
+    --lemon: #ffe14d;
+    --line: #cfe3e0;
 
-/* 深色主題 */
-body {
-    background-color: #F2F0EB;
-    color: #8CADD3;
+    --bs-body-bg: #f3fbf8;
+    --bs-body-color: var(--ink);
+    --bs-body-font-family: "Chiron GoRound TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+    --bs-body-line-height: 1.6;
+    --bs-border-color: var(--line);
+    --bs-dark-rgb: 18, 56, 58;
+    --bs-secondary-color: var(--ink-soft);
+    --bs-link-color-rgb: 18, 56, 58;
+    --bs-link-hover-color-rgb: 18, 56, 58;
 }
 
-/* base.html */
+/* 分類顏色：由首頁的珊瑚、天藍、檸檬、薄荷調整而來，任兩色在一般與紅綠色盲視覺下都分得出來。
+   任何元素加上 data-category="飲食" 就能用 var(--category) 取得顏色，全站同一分類同一顏色。
+   天藍與檸檬對白底的對比不足，旁邊一定要有文字。 */
+[data-category] { --category: #7c8d8e; }               /* 其他 */
+[data-category="飲食"] { --category: #e45c54; }
+[data-category="生活用品"] { --category: #38acfc; }
+[data-category="交通"] { --category: #d0a010; }
+[data-category="居住"] { --category: #2060a8; }
+[data-category="醫療"] { --category: #049c84; }
+[data-category="教育"] { --category: #9468e4; }
+[data-category="娛樂"] { --category: #942470; }
+[data-category="服飾"] { --category: #34641c; }
+[data-category="金融"] { --category: #12383a; }
+[data-category="未分類"], [data-category="折扣與差額"] { --category: #b7c6c5; }
+
+h1, h2, h3, h4, h5 { font-weight: 900; }
+h2 { margin-bottom: .9rem; font-size: 1.3rem; }
+.page-title { margin: 0; font-size: 1.7rem; }
+.page-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 1rem; }
+.empty { margin: 0; padding: 28px 16px; border-radius: 14px; background: var(--mint-pale); text-align: center; }
+
+a:focus-visible, button:focus-visible, .btn:focus-visible, .navbar-toggler:focus-visible {
+    outline: 3px solid var(--ink);
+    outline-offset: 3px;
+    box-shadow: none;
+}
+
+/* ===== 導覽列 ===== */
 .navbar {
-    background-color: #1B2A4A;
+    --bs-navbar-color: var(--ink);
+    --bs-navbar-hover-color: var(--ink);
+    --bs-navbar-brand-color: var(--ink);
+    --bs-navbar-brand-hover-color: var(--ink);
+    --bs-nav-link-color: var(--ink);
+    --bs-nav-link-hover-color: var(--ink);
+    background: var(--mint);
+}
+.navbar-brand { display: flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 900; }
+.navbar .nav-link { display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 12px; font-weight: 700; }
+.navbar .nav-link:hover { background: #ffffff80; }
+.navbar .nav-link[aria-current] { background: #fff; }
+.navbar-toggler { min-height: 44px; border: 2px solid var(--ink); border-radius: 22px; color: var(--ink); font-size: 1rem; font-weight: 700; }
+.nav-user { display: flex; align-items: center; gap: 12px; padding-left: 12px; }
+.nav-user span { overflow-wrap: anywhere; }
+
+/* ===== 卡片與按鈕 ===== */
+.card { --bs-card-bg: #fff; --bs-card-border-color: var(--line); --bs-card-border-radius: 20px; --bs-card-inner-border-radius: 19px; --bs-card-cap-bg: var(--mint-pale); margin-bottom: 20px; }
+.card > .card-body, .card.card-body { padding: clamp(16px, 2.4vw, 26px); }
+.card-header { font-weight: 700; }
+.form-card { max-width: 620px; }
+.form-card .btn { align-self: flex-start; }
+
+.btn { --bs-btn-border-radius: 22px; --bs-btn-font-weight: 700; display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding-inline: 20px; }
+.btn-sm { --bs-btn-border-radius: 22px; --bs-btn-font-size: .95rem; padding-inline: 16px; }
+.btn-icon { flex: none; width: 44px; padding: 0; }
+.btn-close { min-width: 44px; min-height: 44px; padding: 0; }
+.btn-dark { --bs-btn-bg: var(--ink); --bs-btn-border-color: var(--ink); --bs-btn-hover-bg: #1f5558; --bs-btn-hover-border-color: #1f5558; --bs-btn-active-bg: #0b2628; --bs-btn-disabled-bg: var(--ink); }
+.btn-outline-dark, .btn-outline-primary, .btn-outline-success {
+    --bs-btn-color: var(--ink); --bs-btn-border-color: var(--ink); --bs-btn-bg: #fff;
+    --bs-btn-hover-bg: var(--mint); --bs-btn-hover-color: var(--ink); --bs-btn-hover-border-color: var(--ink);
+    --bs-btn-active-bg: var(--mint); --bs-btn-active-color: var(--ink); --bs-btn-active-border-color: var(--ink);
+}
+.btn-outline-danger { --bs-btn-color: #a82a1c; --bs-btn-border-color: #a82a1c; --bs-btn-bg: #fff; --bs-btn-hover-bg: #a82a1c; --bs-btn-hover-border-color: #a82a1c; --bs-btn-active-bg: #8a2015; }
+
+/* ===== 表單 ===== */
+.form-label { font-weight: 700; }
+.form-control, .form-select { min-height: 44px; border-color: #7c9a98; border-radius: 12px; background-color: #fff; color: var(--ink); }
+.form-control:focus, .form-select:focus { border-color: var(--ink); background-color: #fff; color: var(--ink); box-shadow: 0 0 0 3px var(--mint); }
+.form-control[type="file"] { padding-block: 9px; }
+.form-control[type="file"]::file-selector-button { margin-block: -9px; padding-block: 9px; background: var(--mint-pale); color: var(--ink); }
+.form-control::placeholder { color: #5f7b7c; }
+.form-check { display: flex; align-items: center; min-height: 44px; gap: 10px; padding-left: 0; }
+.form-check .form-check-input { flex: none; width: 22px; height: 22px; margin: 0; border-color: var(--ink-soft); background-color: #fff; }
+.form-check-input:checked { border-color: var(--ink); background-color: var(--ink); }
+.form-check-input:focus { border-color: var(--ink); box-shadow: 0 0 0 3px var(--mint); }
+.form-check-label { padding: 9px 0; }
+
+/* ===== 表格 ===== */
+.table { --bs-table-bg: #fff; --bs-table-border-color: var(--line); --bs-table-color: var(--ink); --bs-table-hover-bg: var(--mint-pale); --bs-table-hover-color: var(--ink); --bs-table-striped-bg: #f6fcfa; --bs-table-striped-color: var(--ink); }
+.table thead th { background: var(--mint-pale); font-weight: 700; }
+.table-actions { text-align: right; white-space: nowrap; }
+.amount { font-variant-numeric: tabular-nums; text-align: right; }
+.unreadable { font-weight: 700; color: #a82a1c; overflow-wrap: anywhere; }
+
+/* 手機上每一列改成上下排列，不需要左右捲動 */
+@media (max-width: 767.98px) {
+    .table-stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .table-stack, .table-stack tbody, .table-stack tr, .table-stack td { display: block; width: 100%; }
+    .table-stack tr { padding: 12px 0; border-bottom: 1px solid var(--line); }
+    .table-stack tr:last-child { border-bottom: 0; }
+    .table-stack td { padding: 3px 0; border: 0; text-align: right; overflow-wrap: anywhere; }
+    .table-stack td[data-label]::before { content: attr(data-label); float: left; margin-right: 16px; color: var(--ink-soft); }
+    .table-stack td::after { content: ""; display: block; clear: both; }
+    .table-stack .stack-title { font-weight: 700; text-align: left; }
+    .table-stack .table-actions { padding-top: 8px; white-space: normal; }
+
+    /* 發票的內容一看就懂，不需要標題：第一行日期與金額，第二行號碼與記錄人 */
+    .invoice-table tr { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; }
+    .invoice-table td[data-label]::before { content: none; }
+    .invoice-table .invoice-day, .invoice-table .invoice-num { text-align: left; }
+    .invoice-table .invoice-day, .invoice-table .amount { grid-row: 1; font-weight: 700; }
+    .invoice-table .invoice-day { grid-column: 1; }
+    .invoice-table .amount { grid-column: 2; text-align: right; }
+    .invoice-table .table-actions { grid-column: 1 / -1; }
+
+    /* 常買的東西：第一行品名與金額，第二行次數與數量 */
+    .items-table tr { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; }
+    .items-table td[data-label="總共花了"] { grid-area: 1 / 2; font-weight: 700; }
+    .items-table td[data-label="總共花了"]::before { content: none; }
+    .items-table td[data-label="買了幾次"] { grid-area: 2 / 1; text-align: left; }
+    .items-table td[data-label="總數量"] { grid-area: 2 / 2; }
+    .items-table td[data-label="買了幾次"]::before, .items-table td[data-label="總數量"]::before { float: none; margin-right: 6px; }
 }
 
-/* 設定導覽列中所有連結與文字的顏色 */
-.navbar .navbar-brand,
-.navbar a,
-.navbar span {
-    color: #E8ECE9;
+/* ===== 每月花費 ===== */
+.month-picker { display: flex; align-items: center; gap: 8px; }
+.month-picker .form-select { width: auto; min-width: 0; flex: 1 1 auto; font-weight: 700; }
+.month-picker .btn { flex: none; }
+
+.summary-text { margin-bottom: 10px; font-size: clamp(1.25rem, 2.3vw, 1.6rem); line-height: 1.6; text-wrap: pretty; }
+.summary-text strong { font-size: 1.5em; font-weight: 900; line-height: 1.2; white-space: nowrap; }
+.summary-note { margin-bottom: 2px; color: var(--ink-soft); }
+.summary-note + .btn { margin-top: 16px; }
+.summary-warning { margin: 14px 0 0; padding: 10px 16px; border-radius: 12px; background: #fff6c2; }
+
+.switch { display: flex; gap: 6px; max-width: 460px; margin-bottom: 20px; padding: 5px; border: 1px solid var(--line); border-radius: 30px; background: #fff; }
+.switch a { display: flex; flex: 1; align-items: center; justify-content: center; min-height: 46px; border-radius: 23px; font-weight: 700; text-decoration: none; }
+.switch a:hover { background: var(--mint-pale); }
+.switch a[aria-current] { background: var(--ink); color: #fff; }
+
+.report-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; align-items: start; }
+.report-grid .card:first-child { grid-row: span 2; }
+.chart-note { margin: 12px 0 0; color: var(--ink-soft); font-size: .95rem; }
+
+.bars { margin: 0; padding: 0; list-style: none; }
+.bar-row { display: grid; grid-template-columns: 6.2em minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 44px; color: var(--ink); text-decoration: none; }
+a.bar-row { margin-inline: -8px; padding-inline: 8px; border-radius: 12px; }
+a.bar-row:hover { background: var(--mint-pale); }
+a.bar-row:hover .bar-name { text-decoration: underline; }
+.bar-name { font-weight: 700; overflow-wrap: anywhere; }
+.bar-track i { display: block; min-width: 3px; height: 20px; border-radius: 0 4px 4px 0; background: var(--category, #5f8f8d); }
+.bar-amount { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bar-total { grid-template-columns: 1fr auto; border-top: 1px solid var(--line); font-weight: 900; }
+
+.trend { display: flex; margin: 0; padding: 0; list-style: none; }
+.trend li { flex: 1 1 0; min-width: 0; }
+.trend a { display: block; border-radius: 12px; color: var(--ink); text-align: center; text-decoration: none; }
+.trend a:hover { background: var(--mint-pale); }
+.trend-plot { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 190px; padding-top: 26px; border-bottom: 1px solid #9db8b5; }
+.trend-plot i { flex: none; width: 24px; border-radius: 4px 4px 0 0; background: #a9c4c1; }
+.trend-amount { margin-bottom: 4px; font-size: .82rem; line-height: 1.3; }
+.trend-month { display: block; padding: 8px 0; }
+.trend a[aria-current] { font-weight: 900; }
+.trend a[aria-current] i { background: var(--ink); }
+
+/* ===== 全部發票 ===== */
+.filters .card-body { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 16px; }
+.filter-actions { display: flex; flex-wrap: wrap; grid-column: 1 / -1; align-items: center; gap: 12px; }
+.filter-actions .form-check { margin: 0 auto 0 0; }
+.result-text { font-size: 1.1rem; font-weight: 700; }
+.pager { margin-top: 16px; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; }
+
+@media (max-width: 991.98px) {
+    .report-grid { grid-template-columns: minmax(0, 1fr); }
+    .navbar-collapse { padding-top: 8px; }
+    .nav-user { justify-content: space-between; padding-block: 8px; }
+}
+@media (max-width: 575.98px) {
+    .month-picker { width: 100%; }
+    .filters .card-body { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .filters .card-body > div:first-child, .filters .card-body > div:nth-child(6) { grid-column: 1 / -1; }
+    .filter-actions .form-check { flex: 1 0 100%; }
+    .filter-actions .btn { flex: 1; }
+    .bar-row { grid-template-columns: 5.2em minmax(0, 1fr) auto; gap: 8px; }
+    .bar-total { grid-template-columns: 1fr auto; }
 }
 
-/* 設定按鈕的邊框與文字顏色，並處理滑鼠懸停效果 */
-.navbar .btn-outline-light {
-    color: #E8ECE9;
-    border-color: #E8ECE9;
-}
+/* ===== 管理後台 ===== */
+.admin-banner { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding: 14px 20px; border-radius: 16px; background: var(--ink); color: #fff; }
+.list-group { --bs-list-group-bg: #fff; --bs-list-group-color: var(--ink); --bs-list-group-action-color: var(--ink); --bs-list-group-active-color: var(--ink); --bs-list-group-active-bg: var(--mint); --bs-list-group-active-border-color: var(--mint); }
+.list-group-item { flex: none; min-height: 44px; overflow-wrap: anywhere; }
+.list-group-item.active { font-weight: 700; }
+.table-list { max-height: 55vh; overflow-y: auto; }
+.btn-collapse { width: 100%; min-height: 44px; border: 0; color: var(--ink); text-align: left; }
 
-.navbar .btn-outline-light:hover {
-    color: #1B2A4A; /* 滑鼠懸停時文字變深色，利於閱讀 */
-    background-color: #E8ECE9;
-}
-
-
-/* 卡片深色主題 */
-.card {
-    background-color: #D3E4F1;
-    border-color: #2A4B7C;
-}
-
-.card-header {
-    background-color: #0f2a1b;
-    border-bottom-color: #335541;
-}
-
-#admin-users-btn {
-     background-color: #2D4A3E;
-}
-
-#admin-users-btn:hover {
-    color: #E8ECE9; /* 滑鼠懸停時文字變深色，利於閱讀 */
-    background-color: #5A7D6C;
-}
-
-/* 讓相機預覽即時顯示黑白 */
-#video {
-    object-fit: cover;
-}
-
-/* 視覺隱藏，但保留 layout & render tree */
-.hidden-visual {
-    opacity: 0;
-    pointer-events: none;
-}
-
-/* 顯示 */
-.visible-visual {
-    opacity: 1;
-    pointer-events: auto;
-}
-
-/* video / canvas 預設狀態 */
-#video,
-#overlay,
-#processedCanvas {
-    transition: opacity 0.2s ease;
-}
-
-/* 表單深色主題 */
-.form-control,
-.form-select {
-    background-color: #0f2a1d;
-    border-color: #33553e;
-    color: #e5e7eb;
-}
-
-.form-control:focus,
-.form-select:focus {
-    background-color: #0f2a20;
-    border-color: #3bf6b8;
-    color: #e5e7eb;
-    box-shadow: 0 0 0 0.2rem rgba(59, 246, 206, 0.25);
-}
-
-.form-check-input {
-    background-color: #0f2a1d;
-    border-color: #33553d;
-}
-
-.form-check-input:checked {
-    background-color: #3bf683;
-    border-color: #3bf689;
-}
-
-/* 表格深色主題 */
-.table {
-    color: #e5e7eb;
-}
-
-.table thead {
-    background-color: #0f2a1a;
-}
-
-.table tbody tr {
-    border-bottom-color: #335541;
-}
-
-.table tbody tr:hover {
-    background-color: #1e3b23;
-}
-
-/* Canvas 顯示調整 */
-#processedCanvas {
-    display: block;
-}
-
-/* 預覽區內的 canvas */
-#previewContainer.showing-image {
-    padding: 0;
-    border: none;
-    background-color: transparent;
-}
-
-#previewContainer.showing-image > div {
-    display: none;
-}
-
-/* 暗色背景的 placeholder */
-.bg-light {
-    background-color: #1e2d3b !important;
-}
-
-.border-dashed {
-    border-style: dashed !important;
-}
-
-/* 相機 placeholder */
-#cameraPlaceholder {
-    background-color: #0f202a;
-}
-
-/* 自定義滾動條 */
-::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
-}
-
-::-webkit-scrollbar-track {
-    background: #0f2a1d;
-}
-
-::-webkit-scrollbar-thumb {
-    background: #476952;
-    border-radius: 4px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-    background: #64748b;
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
 }

@@ -1,21 +1,21 @@
 {% extends "base.html" %}
-{% block title %}登入 - 發票辨識系統{% endblock %}
+{% block title %}登入 - AI 發票收據記帳{% endblock %}
 
 {% block content %}
 <div class="row justify-content-center">
-    <div class="col-md-5">
-        <div class="card shadow-sm mt-4">
-            <div class="card-body p-4">
-                <h4 class="card-title mb-4 text-center">登入</h4>
+    <div class="col-md-7 col-lg-5">
+        <div class="card mt-lg-4">
+            <div class="card-body">
+                <h1 class="page-title mb-4">登入</h1>
                 <form method="POST" action="{{ url_for('auth.login', next=request.args.get('next')) }}">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <div class="mb-3">
-                        <label class="form-label">帳號 / Email</label>
-                        <input type="text" name="identifier" class="form-control" required autofocus>
+                        <label class="form-label" for="identifier">帳號 / Email</label>
+                        <input type="text" name="identifier" id="identifier" class="form-control" autocomplete="username" required autofocus>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label">密碼</label>
-                        <input type="password" name="password" class="form-control" required>
+                        <label class="form-label" for="password">密碼</label>
+                        <input type="password" name="password" id="password" class="form-control" autocomplete="current-password" required>
                     </div>
                     <div class="form-check mb-3">
                         <input type="checkbox" name="remember" class="form-check-input" id="remember">
