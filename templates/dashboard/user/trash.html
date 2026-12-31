@@ -1,21 +1,22 @@
 {% extends "base.html" %}
+{% from "dashboard/user/_macros.html" import document_cell, document_name %}
 {% block title %}垃圾桶{% endblock %}
 
 {% block content %}
 <div class="page-head">
     <h1 class="page-title">垃圾桶</h1>
-    <a href="{{ url_for('user.user_invoices') }}" class="btn btn-outline-dark btn-sm">返回全部發票</a>
+    <a href="{{ url_for('user.user_invoices') }}" class="btn btn-outline-dark btn-sm">返回全部單據</a>
 </div>
 
 <section class="card">
     <div class="card-body">
-        <p class="text-muted">刪除的發票會留在這裡，不會算進花費，隨時可以復原。</p>
+        <p class="text-muted">刪除的單據會留在這裡，不會算進花費，隨時可以復原。</p>
         {% if invoices %}
         <table class="table table-hover align-middle table-stack mb-0">
             <thead>
                 <tr>
                     <th scope="col">日期</th>
-                    <th scope="col">發票號碼</th>
+                    <th scope="col">單據</th>
                     <th scope="col">記錄人</th>
                     <th scope="col" class="text-end">總金額</th>
                     <th scope="col">刪除時間</th>
@@ -27,15 +28,15 @@
                 {% set invoice = entry.invoice %}
                 <tr>
                     <td data-label="日期">{{ entry.day or invoice.invoice_date or "讀不到" }}</td>
-                    <td data-label="發票號碼">{{ invoice.invoice_num }}</td>
+                    <td data-label="單據">{{ document_cell(entry, has_link=False) }}</td>
                     <td data-label="記錄人">{{ nicknames.get(invoice.user_id, invoice.owner.username) }}</td>
                     <td data-label="總金額" class="amount">{{ entry.amount|money if entry.amount is not none else "讀不到" }}</td>
-                    <td data-label="刪除時間">{{ invoice.deleted_at.strftime("%Y-%m-%d %H:%M") if invoice.deleted_at else "-" }}</td>
+                    <td data-label="刪除時間">{{ invoice.deleted_at|taiwan_time if invoice.deleted_at else "-" }}</td>
                     <td class="table-actions">
                         {% if membership.can_edit_record(invoice) %}
                         <form method="POST" action="{{ url_for('user.user_restore_invoice', invoice_id=invoice.id) }}" class="d-inline">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                            <button type="submit" class="btn btn-outline-success btn-sm" aria-label="復原發票 {{ invoice.invoice_num }}">復原</button>
+                            <button type="submit" class="btn btn-outline-success btn-sm" aria-label="復原{{ document_name(invoice) }}">復原</button>
                         </form>
                         {% else %}
                         <span class="text-muted small">只能查看</span>

@@ -10,7 +10,7 @@ from database.services.CRUD.services import family_member_service, invitation_se
 family_bp = Blueprint("family", __name__, url_prefix="/family")
 
 # ==========================================================
-#  家庭使用者 Dashboard（家庭層：自己的家庭 / 發票紀錄）
+#  家庭使用者 Dashboard（家庭層：自己的家庭 / 單據紀錄）
 # ==========================================================
 
 # ---------- User：Family Members（家庭成員列表）----------

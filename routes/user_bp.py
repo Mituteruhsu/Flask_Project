@@ -7,8 +7,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from core.database import db
 from database.models.family.family_member import FamilyMember
 from database.services.CRUD.services import invoice_service
-from routes.auth_bp import is_local_path
-from routes.invoice_bp import detail_url, refuse
+from routes.invoice_bp import back_url, detail_url, refuse
 from services import stats_service
 from services.document_kinds import DOCUMENT_KINDS
 from services.export_service import CATEGORY_LABELS
@@ -34,9 +33,15 @@ def month_name(month):
     """ 2026-01 → 2026 年 1 月 """
     return f"{int(month[:4])} 年 {int(month[5:7])} 月"
 
-def nicknames(family):
-    """ {user_id: 家庭內暱稱} """
-    return {member.user_id: member.nickname for member in family.members}
+@user_bp.app_template_filter("kind_label")
+def kind_label(kind):
+    """ receipt → 收據 """
+    return DOCUMENT_KINDS[kind].label
+
+@user_bp.app_template_filter("taiwan_time")
+def taiwan_time(moment):
+    """ 資料庫存的是主機當地時間（雲端主機是 UTC），顯示時換成台灣時間 """
+    return moment.astimezone(stats_service.TAIWAN).strftime("%Y-%m-%d %H:%M")
 
 def chosen_view():
     """ 網址指定的分析優先，並記住供下次使用；沒有指定時用上次的選擇 """
@@ -47,20 +52,15 @@ def chosen_view():
         view = session.get("spending_view")
     return view if view in VIEWS else next(iter(VIEWS))
 
-def back_url():
-    """ 編輯或刪除後回到原本的頁面（例如篩選過的發票列表），只接受站內路徑 """
-    target = request.values.get("next", "")
-    return target if is_local_path(target) else url_for("user.user_index")
-
 # ==========================================================
-#  使用者 Dashboard（家庭層：自己的家庭 / 發票紀錄）
+#  使用者 Dashboard（家庭層：自己的家庭 / 單據紀錄）
 # ==========================================================
 # ---------- User：Index（首頁） ----------
 @user_bp.route("/")
 @login_required
 @family_member_required
 def user_index():
-    """ 記帳主頁：某個月的花費，以及最近記下的幾張發票 """
+    """ 記帳主頁：某個月的花費，以及最近記下的幾張單據 """
     membership: FamilyMember = g.membership
     family = membership.family
     invoices = invoice_service.get_family_invoices(family_id=family.id)
@@ -68,19 +68,19 @@ def user_index():
         "dashboard/user/index.html",
         family=family,
         membership=membership,
-        nicknames=nicknames(family),
+        nicknames=family.nicknames,
         views=VIEWS,
         view=chosen_view(),
         report=stats_service.month_report(invoices, request.args.get("month")),
         recent=stats_service.read_invoices(invoices[:RECENT_INVOICES]),
     )
 
-# ---------- User：Invoice List（全部發票）----------
+# ---------- User：Invoice List（全部單據）----------
 @user_bp.route("/invoices")
 @login_required
 @family_member_required
 def user_invoices():
-    """ 全家的發票，可篩選與換頁 """
+    """ 全家的單據，可篩選與換頁 """
     membership: FamilyMember = g.membership
     family = membership.family
     invoices = invoice_service.get_family_invoices(family_id=family.id)
@@ -88,11 +88,12 @@ def user_invoices():
     return render_template(
         "dashboard/user/invoices.html",
         membership=membership,
-        nicknames=nicknames(family),
+        nicknames=family.nicknames,
         criteria=criteria,
         result=stats_service.search_invoices(invoices, criteria, request.args.get("page", 1, type=int)),
         months=stats_service.months_with_invoices(invoices),
         categories=stats_service.CATEGORIES,
+        kinds=DOCUMENT_KINDS,
     )
 
 # ---------- User：Invoice Edit（更新） ----------
@@ -103,12 +104,13 @@ def user_edit_invoice(invoice_id):
     """ 編輯單據：GET 是表單，POST 收表單送出的 JSON；掃描讀到的原文不會改變 """
     membership: FamilyMember = g.membership
     invoice = invoice_service.get_by_id(invoice_id)
-    if not invoice or invoice.is_deleted:  # 垃圾桶內的發票要先復原才能編輯
+    if not invoice or invoice.is_deleted:  # 垃圾桶內的單據要先復原才能編輯
         abort(404)
     if not membership.can_edit_record(invoice):
         abort(403)
     if request.method == "GET":
-        return render_template("dashboard/invoice_form.html", data=saved_form(invoice), back_url=back_url(),
+        return render_template("dashboard/invoice_form.html", data=saved_form(invoice),
+                               back_url=back_url("user.user_index"),
                                kinds=DOCUMENT_KINDS, item_categories=CATEGORY_LABELS)
 
     try:
@@ -126,7 +128,7 @@ def user_edit_invoice(invoice_id):
         current_app.logger.exception("單據更新失敗")
         return refuse("沒有存成功，請稍後再試一次", 500)
     flash("單據已更新", "success")
-    return jsonify({"success": True, "redirect": back_url()})
+    return jsonify({"success": True, "redirect": back_url("user.user_index")})
 
 # ---------- User：Invoice Delete（軟刪除）----------
 @user_bp.route("/invoices/<int:invoice_id>/delete", methods=["POST"])
@@ -144,8 +146,8 @@ def user_delete_invoice(invoice_id):
         
     # 💡 呼叫服務層執行軟刪除
     invoice_service.soft_delete(invoice_id)
-    flash("發票紀錄已移至垃圾桶", "success")
-    return redirect(back_url())
+    flash("單據已移到垃圾桶", "success")
+    return redirect(back_url("user.user_index"))
 
 # ---------- User：Invoice Trash（垃圾桶）----------
 @user_bp.route("/invoices/trash")
@@ -162,7 +164,7 @@ def user_invoice_trash():
     
     return render_template(
         "dashboard/user/trash.html", invoices=stats_service.read_invoices(deleted_invoices),
-        nicknames=nicknames(family), membership=membership
+        nicknames=family.nicknames, membership=membership
     )
 
 # ---------- User：Invoice Restore（復原）----------
@@ -170,7 +172,7 @@ def user_invoice_trash():
 @login_required
 @family_member_required
 def user_restore_invoice(invoice_id):
-    """ 從垃圾桶還原發票 """
+    """ 從垃圾桶還原單據 """
     membership: FamilyMember = g.membership    
     invoice = invoice_service.get_by_id(invoice_id)
     if not invoice:
@@ -182,5 +184,5 @@ def user_restore_invoice(invoice_id):
         flash("家裡已經有同一張發票，不能再復原，否則會重複計算", "warning")
         return redirect(url_for("user.user_invoice_trash"))
     invoice_service.restore_from_trash(invoice_id)
-    flash("發票紀錄已復原", "success")
+    flash("單據已復原", "success")
     return redirect(url_for("user.user_invoice_trash"))

@@ -1,15 +1,15 @@
 {% extends "base.html" %}
 {% from "dashboard/user/_macros.html" import invoice_table %}
-{% block title %}全部發票{% endblock %}
+{% block title %}全部單據{% endblock %}
 
 {% block content %}
 {% set conditions = criteria.to_args() %}
 <div class="page-head">
-    <h1 class="page-title">全部發票</h1>
+    <h1 class="page-title">全部單據</h1>
     <a href="{{ url_for('user.user_invoice_trash') }}" class="btn btn-outline-dark btn-sm">垃圾桶</a>
 </div>
 
-<form method="GET" action="{{ url_for('user.user_invoices') }}" class="card filters" aria-label="篩選發票">
+<form method="GET" action="{{ url_for('user.user_invoices') }}" class="card filters" aria-label="篩選單據">
     <div class="card-body">
         <div>
             <label class="form-label" for="month">整個月份</label>
@@ -27,6 +27,13 @@
             <input type="date" id="end" name="end" class="form-control" value="{{ criteria.end or '' }}">
         </div>
         <div>
+            <label class="form-label" for="kind">單據種類</label>
+            <select id="kind" name="kind" class="form-select">
+                <option value="">全部種類</option>
+                {% for key, kind in kinds.items() %}<option value="{{ key }}"{% if key == criteria.kind %} selected{% endif %}>{{ kind.label }}</option>{% endfor %}
+            </select>
+        </div>
+        <div>
             <label class="form-label" for="category">分類</label>
             <select id="category" name="category" class="form-select">
                 <option value="">全部分類</option>
@@ -41,8 +48,8 @@
             </select>
         </div>
         <div>
-            <label class="form-label" for="number">發票號碼</label>
-            <input type="search" id="number" name="number" class="form-control" value="{{ criteria.number }}" placeholder="可以只打後面幾碼" autocomplete="off">
+            <label class="form-label" for="number">號碼、店名或品項</label>
+            <input type="search" id="number" name="number" class="form-control" value="{{ criteria.number }}" placeholder="可以只打一部分" autocomplete="off">
         </div>
         <div class="filter-actions">
             <div class="form-check">
@@ -50,20 +57,20 @@
                 <label class="form-check-label" for="unreadable">只看日期或金額讀不到的</label>
             </div>
             {% if conditions %}<a class="btn btn-outline-dark" href="{{ url_for('user.user_invoices') }}">清除條件</a>{% endif %}
-            <button type="submit" class="btn btn-dark">找發票</button>
+            <button type="submit" class="btn btn-dark">找單據</button>
             {% if membership.family_role.value != 'viewer' %}
             <button type="submit" class="btn btn-outline-dark" formaction="{{ url_for('invoice.export_csv') }}">匯出 CSV</button>
-            <p class="form-text w-100 m-0">「匯出 CSV」會照上面選的日期和條件，把所有頁的發票和品項放在同一個檔案。沒選就是全部。</p>
+            <p class="form-text w-100 m-0">「匯出 CSV」會照上面選的日期和條件，把所有頁的單據和品項放在同一個檔案。沒選就是全部。</p>
             {% endif %}
         </div>
     </div>
 </form>
 
-<section class="card" aria-label="發票列表">
+<section class="card" aria-label="單據列表">
     <div class="card-body">
         <p class="result-text" role="status">
             {% if criteria.start or criteria.end %}{{ criteria.start or "最早" }} 到 {{ criteria.end or "現在" }}，{% endif -%}
-            找到 {{ result.count }} 張發票{% if result.count %}，合計 {{ result.total|money }}{% endif -%}
+            找到 {{ result.count }} 張單據{% if result.count %}，合計 {{ result.total|money }}{% endif -%}
             {% if criteria.category and result.count %}，其中{{ criteria.category }} {{ result.category_total|money }}{% endif %}。
         </p>
         {% if result.unpriced_count %}<p class="text-muted">有 {{ result.unpriced_count }} 張金額讀不到，沒有算進合計。</p>{% endif %}
@@ -72,9 +79,9 @@
         {% if result.rows %}
         {{ invoice_table(result.rows, membership, nicknames, criteria.category) }}
         {% elif conditions %}
-        <p class="empty">沒有符合條件的發票，試試放寬日期，或<a href="{{ url_for('user.user_invoices') }}">清除所有條件</a>。</p>
+        <p class="empty">沒有符合條件的單據，試試放寬日期，或<a href="{{ url_for('user.user_invoices') }}">清除所有條件</a>。</p>
         {% else %}
-        <p class="empty">還沒有任何發票，存進來的發票都會列在這裡。</p>
+        <p class="empty">還沒有任何單據，存進來的單據都會列在這裡。</p>
         {% endif %}
 
         {% if result.pages > 1 %}

@@ -13,6 +13,11 @@ class Family(db.Model, TimestampMixin):
     members = db.relationship("FamilyMember", back_populates="family", cascade="all, delete-orphan")
     invitations = db.relationship("FamilyInvitation", back_populates="family", cascade="all, delete-orphan")
 
+    @property
+    def nicknames(self) -> dict:
+        """ {user_id: 家庭內暱稱} """
+        return {member.user_id: member.nickname for member in self.members}
+
     def has_capability(self, capability_name: str) -> bool:
         """檢查這個家庭目前的方案是否擁有某功能"""
         if not self.plan:

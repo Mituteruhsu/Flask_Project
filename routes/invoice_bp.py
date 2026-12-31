@@ -7,6 +7,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from core.database import db
 from database.models.family.family_member import FamilyMember, FamilyRole
 from database.services.CRUD.services import invoice_service
+from routes.auth_bp import is_local_path
 from services.document_kinds import DOCUMENT_KINDS
 from services.export_service import CATEGORY_LABELS, full_table, read_items, to_csv, whole_category
 from services.image_service import UnreadableImage
@@ -49,6 +50,11 @@ def detail_url(invoice):
     """ 明細頁的網址；看不到的單據（例如已停用的成員）回傳 None """
     return url_for("invoice.invoice_detail", invoice_id=invoice.id) if _can_view(invoice) else None
 
+def back_url(default):
+    """ 處理完後回到原本的頁面（例如篩選過的單據列表），只接受站內路徑 """
+    target = request.values.get("next", "")
+    return target if is_local_path(target) else url_for(default)
+
 # 路由 2：使用者核對後按下儲存，發送 POST 請求到這裡
 @invoice_bp.route('/api/save_invoice', methods=['POST'])
 @login_required
@@ -84,8 +90,7 @@ def save_invoice():
 
 def _ask_about(similar, membership):
     """ 可能重複時的說明：是哪一種單據、誰存的 """
-    who = "你" if similar.user_id == current_user.id else next(
-        member.nickname for member in membership.family.members if member.user_id == similar.user_id)
+    who = "你" if similar.user_id == current_user.id else membership.family.nicknames[similar.user_id]
     return (f"{'家裡' if membership else '你'}已經有一張同一天、同金額的單據"
             f"（{DOCUMENT_KINDS[similar.document_kind].label}，{who}存的）。如果是另外一次花費，請按「照樣儲存」。")
 
@@ -101,15 +106,20 @@ def upload_view():
 @invoice_bp.route('/<int:invoice_id>', methods=['GET'])
 @login_required
 def invoice_detail(invoice_id):
-    """ 已儲存發票的明細：記錄人本人或同一個家庭的成員才看得到 """
+    """ 已儲存單據的明細：記錄人本人或同一個家庭的成員才看得到 """
     invoice = invoice_service.get_by_id(invoice_id)
     if not invoice or invoice.is_deleted or not _can_view(invoice):
         abort(404)
+    membership = get_active_membership()
     items = read_items(invoice)
-    detail = InvoiceService.describe(
-        items, invoice.total_amount, invoice.sales_amount, invoice.total_item_count)
-    return render_template('invoice_detail.html', invoice=invoice, items=items, detail=detail,
-                           whole_category=whole_category(invoice), method=method_label(invoice.method))
+    return render_template(
+        'invoice_detail.html', invoice=invoice, items=items,
+        detail=InvoiceService.describe(
+            items, invoice.total_amount, invoice.sales_amount, invoice.total_item_count),
+        whole_category=whole_category(invoice), method=method_label(invoice.method),
+        nicknames=membership.family.nicknames if membership else {},
+        can_edit=membership is not None and membership.can_edit_record(invoice),
+        back_url=back_url("user.user_invoices" if membership else "join.start"))
 
 def _can_view(invoice):
     if invoice.user_id == current_user.id:
@@ -121,18 +131,19 @@ def _can_view(invoice):
 @invoice_bp.route('/export.csv', methods=['GET'])
 @login_required
 def export_csv():
-    """ 下載 CSV：看得到的發票整張表，條件和「全部發票」相同，沒有條件就是全部 """
+    """ 下載 CSV：看得到的單據整張表，條件和「全部單據」相同，沒有條件就是全部 """
     membership = get_active_membership()
     if membership and membership.family_role == FamilyRole.VIEWER:
         abort(403)
     criteria = InvoiceFilter.from_args(request.args)
     found, _ = filter_invoices(invoice_service.get_visible_invoices(current_user.id, membership), criteria)
     if not found:
-        flash("沒有符合條件的發票，所以沒有下載檔案", "warning")
+        flash("沒有符合條件的單據，所以沒有下載檔案", "warning")
         return redirect(url_for("user.user_invoices", **criteria.to_args()) if membership else url_for("join.start"))
     period = f"{criteria.start or 'first'}_{criteria.end or today()}" if criteria.start or criteria.end else f"all_{today()}"
     return Response(
-        to_csv(full_table([entry.invoice for entry, _ in found])),
+        to_csv(full_table([entry.invoice for entry, _ in found],
+                          membership.family.nicknames if membership else {})),
         mimetype="text/csv",
         headers={"Content-Disposition": f"attachment; filename=invoices_{period}.csv"},
     )

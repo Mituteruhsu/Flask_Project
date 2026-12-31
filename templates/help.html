@@ -25,28 +25,28 @@
 </p>
 <ul>
     {% if can_save %}
-    <li>掃描並儲存發票：{{ page('invoice.upload_view', '掃描發票') }}</li>
+    <li>掃描並儲存單據：{{ page('invoice.upload_view', '掃描單據') }}</li>
     {% endif %}
     {% if role %}
     <li>看全家每個月花多少：{{ page('user.user_index', '每月花費') }}</li>
-    <li>找全家的發票、看明細：{{ page('user.user_invoices', '全部發票') }}</li>
+    <li>找全家的單據、看明細：{{ page('user.user_invoices', '全部單據') }}</li>
     {% endif %}
     {% if role == 'parent' %}
-    <li>編輯、刪除全家的發票，在{{ page('user.user_invoice_trash', '垃圾桶') }}復原</li>
+    <li>編輯、刪除全家的單據，在{{ page('user.user_invoice_trash', '垃圾桶') }}復原</li>
     {% if can_manage %}
     <li>邀請、修改、移除家人：{{ page('family.family_members', '家庭成員管理') }}</li>
     {% else %}
     <li>看家裡有哪些成員：{{ page('family.family_members', '家庭成員管理') }}</li>
     {% endif %}
     {% elif role == 'child' %}
-    <li>編輯、刪除自己的發票，在{{ page('user.user_invoice_trash', '垃圾桶') }}復原</li>
+    <li>編輯、刪除自己的單據，在{{ page('user.user_invoice_trash', '垃圾桶') }}復原</li>
     <li>看家裡有哪些成員：{{ page('family.family_members', '家庭成員管理') }}</li>
     {% elif role == 'viewer' %}
-    <li>看被刪除的發票：{{ page('user.user_invoice_trash', '垃圾桶') }}</li>
+    <li>看被刪除的單據：{{ page('user.user_invoice_trash', '垃圾桶') }}</li>
     <li>看家裡有哪些成員：{{ page('family.family_members', '家庭成員管理') }}</li>
     {% endif %}
     {% if can_save %}
-    <li>下載{{ '全家' if role else '自己' }}的發票檔案：{% if role %}{{ page('user.user_invoices', '全部發票') }}{% else %}{{ page('join.start', '開始記帳') }}{% endif %}</li>
+    <li>下載{{ '全家' if role else '自己' }}的單據檔案：{% if role %}{{ page('user.user_invoices', '全部單據') }}{% else %}{{ page('join.start', '開始記帳') }}{% endif %}</li>
     {% endif %}
     {% if is_admin %}
     <li>建立和修改帳號：{{ page('admin.admin_users', '使用者管理') }}</li>
@@ -54,25 +54,32 @@
     {% endif %}
 </ul>
 {% if role == 'viewer' %}
-<p>你只能看，不能新增、修改、刪除或下載發票。需要的話，請家庭的主人幫你改身份。</p>
+<p>你只能看，不能新增、修改、刪除或下載單據。需要的話，請家庭的主人幫你改身份。</p>
 {% elif not role %}
-<p>你還沒有加入家庭，所以網站上看不到已存的發票，也不能修改或刪除。想確認存了什麼，請下載檔案來看。</p>
-<p>想看花費、修改發票，請到{{ page('join.start', '開始記帳') }}建立自己的家庭，一個人用也可以。家人已經有家庭的話，請對方給你邀請連結，用這個帳號打開就能加入。</p>
+<p>你還沒有加入家庭，所以網站上看不到已存的單據，也不能修改或刪除。想確認存了什麼，請下載檔案來看。</p>
+<p>想看花費、修改單據，請到{{ page('join.start', '開始記帳') }}建立自己的家庭，一個人用也可以。家人已經有家庭的話，請對方給你邀請連結，用這個帳號打開就能加入。</p>
 {% endif %}
 <p class="mb-0">遇到問題時，請看下面的<a href="#problems">常見問題</a>。</p>
 {% endcall %}
 
 {% if can_save %}
-{% call section('scan', '掃描並儲存發票') %}
+{% call section('scan', '掃描並儲存單據') %}
 <ol>
-    <li>打開{{ page('invoice.upload_view', '掃描發票') }}。</li>
-    <li>在「選擇發票照片」選一張照片，等候辨識完成。</li>
-    <li>拿紙本核對發票號碼、日期、總金額。不對就直接改。下面會列出讀到的每樣東西，供你對照。</li>
-    <li>按「確認並儲存」。看到「發票紀錄儲存成功！」才算存好。按「查看這張發票的明細」可以再看一次完整內容。</li>
+    <li>打開{{ page('invoice.upload_view', '掃描單據') }}。</li>
+    <li>在「選擇照片」選照片。一次最多 10 張，一張照片只拍一張單據。</li>
+    <li>網站會一張一張讀。讀好以後，拿紙本核對單據種類、日期、總金額，不對就直接改。</li>
+    <li>看「買了什麼」。點一下品項，可以改品名、分類、數量、單價。沒有品項的話，選這張單據算在哪一類。</li>
+    <li>按「儲存這張」，看到「已儲存」才算存好。離開之前，請確認每一張都存好了。</li>
 </ol>
-<p class="mb-0">
-    照片有讀到 QR Code 時，資料比較準。沒有讀到時，網站會改用文字辨識，<strong>金額常會出錯，一定要對照紙本</strong>。
-</p>
+<p>照片有讀到 QR Code 時，資料比較準。沒有讀到時，網站會改用文字辨識，<strong>金額常會出錯，一定要對照紙本</strong>。</p>
+<p>單據種類看紙上印的字來選：</p>
+<ul>
+    <li><strong>發票：</strong>有 2 個英文字母和 8 個數字的號碼。三聯式發票也選這個。</li>
+    <li><strong>收據：</strong>寫著收據或繳費單，例如看醫生、學費、停車、水電。</li>
+    <li><strong>三聯單：</strong>送貨單、維修單、請款單這類複寫的單子。</li>
+    <li><strong>其他單據：</strong>刷卡單、網購訂單等。</li>
+</ul>
+<p class="mb-0">單據沒有號碼時，號碼留空就好，網站會記成 NA。</p>
 {% endcall %}
 {% endif %}
 
@@ -81,26 +88,27 @@
 <p>打開{{ page('user.user_index', '每月花費') }}。最上面會直接告訴你這個月花了多少、和上個月差多少。</p>
 <p>下面有兩個按鈕，選你想看的：</p>
 <ul>
-    <li><strong>錢花在哪裡：</strong>各分類花多少、近 6 個月的變化、每個人記了多少。</li>
+    <li><strong>錢花在哪裡：</strong>各分類花多少、近 6 個月的變化、每個人記了多少、各種單據花了多少。</li>
     <li><strong>常買哪些東西：</strong>哪些東西買最多次、總共花多少。</li>
 </ul>
 <p>想看別的月份，在上方選月份，再按「查看」。</p>
-<p class="mb-0">這裡只計算存進來的發票。沒有發票的現金花費，不會算在內。</p>
+<p class="mb-0">這裡只計算存進來的單據。沒有存進來的花費，不會算在內。</p>
 {% endcall %}
 
-{% call section('invoices', '找發票、看明細') %}
-<p>打開{{ page('user.user_invoices', '全部發票') }}，可以用月份、日期、分類、記錄人或發票號碼來找。</p>
-<p class="mb-0">按發票號碼，會看到這張發票買了哪些東西、每樣多少錢，也會寫出是誰記錄的。沒有 QR Code 的收據不會有品項。</p>
+{% call section('invoices', '找單據、看明細') %}
+<p>打開{{ page('user.user_invoices', '全部單據') }}，可以用月份、日期、單據種類、分類或記錄人來找，也可以打號碼、店名或品項。</p>
+<p>想找沒有號碼的單據，在「號碼、店名或品項」打 NA。</p>
+<p class="mb-0">按「單據」那一欄的名稱，會看到這張單據買了哪些東西、每樣多少錢，也會寫出是誰記錄的。</p>
 {% endcall %}
 {% endif %}
 
 
 {% if role in ('parent', 'child') %}
-{% call section('change', '修改、刪除、復原發票') %}
-<p>{{ '你可以處理全家的發票。' if role == 'parent' else '你只能處理自己存的發票。家人的發票會顯示「無權限」。' }}</p>
+{% call section('change', '修改、刪除、復原單據') %}
+<p>{{ '你可以處理全家的單據。' if role == 'parent' else '你只能處理自己存的單據。家人的單據會顯示「只能查看」。' }}</p>
 <ul class="mb-0">
-    <li><strong>修改：</strong>在{{ page('user.user_invoices', '全部發票') }}找到發票，按「編輯」，改好後按「儲存」。</li>
-    <li><strong>刪除：</strong>按「刪除」，再按確定。發票會先放進垃圾桶。</li>
+    <li><strong>修改：</strong>在{{ page('user.user_invoices', '全部單據') }}找到單據，按「編輯」，改好後按「儲存」。種類、店名、日期、金額、品項和分類都能改。</li>
+    <li><strong>刪除：</strong>按「刪除」，再按確定。單據會先放進垃圾桶。</li>
     <li><strong>復原：</strong>打開{{ page('user.user_invoice_trash', '垃圾桶') }}，按「復原」。</li>
 </ul>
 {% endcall %}
@@ -115,8 +123,8 @@
 </ol>
 <p>一條連結只能給一個人用，7 天內有效。傳錯人的話，在同一頁按「取消」，連結就不能用了。</p>
 <p>要改稱謂、暱稱或身份，在名單上按「編輯」。只有家庭的主人可以改。</p>
-<p>不想讓對方再看家裡的發票，可以取消勾選「啟用中」。對方存過的發票會留在家裡。</p>
-<p class="mb-0">按「移除」則會讓對方離開家庭，對方存的發票也不會再出現在家裡。</p>
+<p>不想讓對方再看家裡的單據，可以取消勾選「啟用中」。對方存過的單據會留在家裡。</p>
+<p class="mb-0">按「移除」則會讓對方離開家庭，對方存的單據也不會再出現在家裡。</p>
 {% endcall %}
 {% endif %}
 
@@ -124,19 +132,19 @@
 {% call section('download', '下載檔案，用 Excel 或 Google Sheet 打開') %}
 <ol>
     {% if role %}
-    <li>打開{{ page('user.user_invoices', '全部發票') }}。只要某段日期的話，先選月份，或填「從哪一天」和「到哪一天」。</li>
+    <li>打開{{ page('user.user_invoices', '全部單據') }}。只要某段日期的話，先選月份，或填「從哪一天」和「到哪一天」。</li>
     <li>按「匯出 CSV」。沒有選條件就會下載全部。</li>
     {% else %}
-    <li>打開{{ page('join.start', '開始記帳') }}，按最下面的「下載我存過的發票」。加入或建立家庭後，才能選日期。</li>
+    <li>打開{{ page('join.start', '開始記帳') }}，按最下面的「下載我存過的單據」。加入或建立家庭後，才能選日期。</li>
     {% endif %}
     <li>用 Excel 直接打開檔案。用 Google Sheet 的話，要自己從「檔案 → 匯入」選這個檔案。</li>
 </ol>
 <ul class="mb-0">
-    <li>檔案裡是{{ '全家' if role else '你自己' }}的發票，不包含已刪除的。</li>
-    <li>檔案不會自動更新。有新發票時，請重新下載。</li>
-    <li>發票和品項在同一張表，一個品項一列。「發票總金額」只寫在每張發票的第一列，直接加總就是總花費。</li>
-    <li>品項只有從 QR Code 讀到的，可能不完整，所以算總花費請用「發票總金額」，不要用「小計」。</li>
-    {% if role %}<li>選了日期時，日期讀不到的發票不會放進檔案。</li>{% endif %}
+    <li>檔案裡是{{ '全家' if role else '你自己' }}的單據，不包含已刪除的。</li>
+    <li>檔案不會自動更新。有新單據時，請重新下載。</li>
+    <li>單據和品項在同一張表，一個品項一列。「發票總金額」只寫在每張單據的第一列，直接加總就是總花費。</li>
+    <li>品項加起來可能和總金額不同，例如有稅或折扣，所以算總花費請用「發票總金額」，不要用「小計」。</li>
+    {% if role %}<li>選了日期時，日期讀不到的單據不會放進檔案。</li>{% endif %}
 </ul>
 {% endcall %}
 {% endif %}
@@ -152,9 +160,9 @@
 </ol>
 <ul class="mb-0">
     <li><strong>有人忘記密碼：</strong>在使用者管理按「編輯」，填新密碼後儲存。</li>
-    <li><strong>刪除帳號：</strong>已經存過發票或加入家庭的帳號，目前刪不掉。</li>
-    <li><strong>刪除家庭：</strong>家庭和成員名單會消失，不能復原。每個人的發票還在。</li>
-    <li>管理員在「DB 全表檢視」看得到所有家庭的發票資料，請只把管理員給信任的人。</li>
+    <li><strong>刪除帳號：</strong>已經存過單據或加入家庭的帳號，目前刪不掉。</li>
+    <li><strong>刪除家庭：</strong>家庭和成員名單會消失，不能復原。每個人的單據還在。</li>
+    <li>管理員在「DB 全表檢視」看得到所有家庭的單據資料，請只把管理員給信任的人。</li>
 </ul>
 {% endcall %}
 {% endif %}
@@ -173,8 +181,8 @@
         </thead>
         <tbody>
             {% for task, answers in [
-                ('儲存發票', ['可以', '可以', '不行', '可以']),
-                ('看發票', ['全家', '全家', '全家', '不行']),
+                ('儲存單據', ['可以', '可以', '不行', '可以']),
+                ('看單據', ['全家', '全家', '全家', '不行']),
                 ('修改、刪除、復原', ['全家', '自己的', '不行', '不行']),
                 ('下載檔案', ['全家', '全家', '不行', '自己的']),
                 ('看成員名單', ['可以', '可以', '可以', '不行']),
@@ -188,7 +196,7 @@
         </tbody>
     </table>
 </div>
-<p class="mb-0">管理員另外可以管理帳號和家庭。管理員也有自己的家庭身份，看發票時照上表。</p>
+<p class="mb-0">管理員另外可以管理帳號和家庭。管理員也有自己的家庭身份，看單據時照上表。</p>
 {% endcall %}
 
 {% call section('problems', '常見問題') %}
@@ -199,22 +207,31 @@
 <h3 class="h6 fw-bold">金額不對</h3>
 <p>
     還沒儲存時，直接在「總金額」改。
-    {%- if role %}已經儲存的話，到{{ page('user.user_invoices', '全部發票') }}按「編輯」修改。
+    {%- if role %}已經儲存的話，到{{ page('user.user_invoices', '全部單據') }}按「編輯」修改。
     {%- else %}已經儲存的話，要先加入家庭才能修改。{% endif %}
 </p>
 
 <h3 class="h6 fw-bold">顯示發票已經存過</h3>
 <p>你{% if role %}或家人{% endif %}已經存過號碼和日期相同的發票，不用再存，花費也不會重複計算。</p>
 
-<h3 class="h6 fw-bold">刷卡單存不進去</h3>
-<p>儲存時一定要有發票號碼。刷卡單上沒有發票號碼，所以不能存。請改拍發票。</p>
+<h3 class="h6 fw-bold">網站問是不是重複</h3>
+<p>已經有同一天、同金額的單據時，網站會先問你。是同一筆花費就按「不存這張」，是另外一次花費才按「照樣儲存」。</p>
+
+<h3 class="h6 fw-bold">刷卡單可以存嗎</h3>
+<p>可以，單據種類選「其他單據」。但是同一筆花費已經存過發票的話，就不要再存刷卡單，不然會算兩次。</p>
+
+<h3 class="h6 fw-bold">品項或分類不對</h3>
+<p>
+    點一下那個品項就能改，也可以自己加品項或刪除。
+    {%- if role %}已經儲存的話，先按「編輯」。改好後，每月花費會跟著更新。{% endif %}
+</p>
 {% endif %}
 
 {% if role in ('parent', 'child') %}
-<h3 class="h6 fw-bold">不小心刪掉發票</h3>
-<p>打開{{ page('user.user_invoice_trash', '垃圾桶') }}，找到那張發票，按「復原」。{% if role == 'child' %}家人的發票要請家長復原。{% endif %}</p>
+<h3 class="h6 fw-bold">不小心刪掉單據</h3>
+<p>打開{{ page('user.user_invoice_trash', '垃圾桶') }}，找到那張單據，按「復原」。{% if role == 'child' %}家人的單據要請家長復原。{% endif %}</p>
 {% elif role == 'viewer' %}
-<h3 class="h6 fw-bold">發票不見了</h3>
+<h3 class="h6 fw-bold">單據不見了</h3>
 <p>先看{{ page('user.user_invoice_trash', '垃圾桶') }}。如果在裡面，請家長幫忙復原。</p>
 {% endif %}
 

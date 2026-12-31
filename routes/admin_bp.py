@@ -143,9 +143,9 @@ def admin_delete_user(user_id):
 
     user = User.query.get_or_404(user_id)
     username = user.username
-    # 發票與家庭都指向這個帳號，直接刪除會讓家人的帳目遺失，所以拒絕
+    # 單據與家庭都指向這個帳號，直接刪除會讓家人的帳目遺失，所以拒絕
     if user.invoices:
-        flash(f"「{username}」存過發票，不能刪除", "warning")
+        flash(f"「{username}」存過單據，不能刪除", "warning")
         return redirect(url_for("admin.admin_users"))
     if user.family_memberships or family_service.filter_by(owner_user_id=user.id):
         flash(f"「{username}」屬於一個家庭，請先移出家庭或刪除家庭", "warning")

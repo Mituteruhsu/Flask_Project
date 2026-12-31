@@ -211,7 +211,7 @@ def test_unreadable_photo_can_be_filled_in_by_hand(scan, monkeypatch):
     assert result["辨識方法"] == "手動輸入"
     url = save(amy, {**result, "單據種類": "receipt", "發票號碼": "", "開立日期": "2026-01-06", "推算總金額": "50"})
     page = amy.get(url).get_data(as_text=True)
-    assert "手動輸入" in page and "沒有讀到" in page and "沒有品項明細" in page
+    assert "手動輸入" in page and "沒有讀到" in page and "這張單據沒有品項" in page
 
 
 # ==================== 已儲存發票的明細頁 ====================

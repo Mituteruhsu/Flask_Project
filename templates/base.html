@@ -34,12 +34,12 @@
                 <ul class="navbar-nav ms-auto align-items-lg-center">
                     {% if current_user.family_memberships|selectattr('is_active')|list %}
                     {{ nav_link('user.user_index', '每月花費') }}
-                    {{ nav_link('user.user_invoices', '全部發票') }}
+                    {{ nav_link('user.user_invoices', '全部單據') }}
                     {% else %}
                     {{ nav_link('join.start', '開始記帳') }}
                     {% endif %}
                     {% if not current_user.family_memberships|selectattr('is_active')|selectattr('family_role.value', 'equalto', 'viewer')|list %}
-                    {{ nav_link('invoice.upload_view', '掃描發票') }}
+                    {{ nav_link('invoice.upload_view', '掃描單據') }}
                     {% endif %}
                     {% if current_user.family_memberships|selectattr('is_active')|list %}
                     {{ nav_link('family.family_members', '家庭成員') }}

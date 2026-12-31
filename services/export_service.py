@@ -11,6 +11,7 @@ import json
 from dataclasses import dataclass
 
 from services.ai_parser_service import AIParserService
+from services.document_kinds import DOCUMENT_KINDS
 from services.invoice_fields import to_iso_date, to_number
 from services.qr_service import QRService
 
@@ -88,10 +89,11 @@ def whole_category(invoice):
     return CATEGORY_LABELS.get(invoice.category, UNCATEGORIZED)
 
 
-def full_table(invoices):
+def full_table(invoices, nicknames):
     """
     整張表：一個品項一列，沒有品項的單據也有一列，分類和小計就是整張的分類和總金額。
     整張單據才有的數字只寫在該張的第一列，直接加總就是正確的花費，不會因為品項多而重複計算。
+    nicknames：{user_id: 家庭內暱稱}，不在裡面的記錄人寫帳號。
     """
     rows = []
     for invoice in invoices:
@@ -106,11 +108,13 @@ def full_table(invoices):
                 *(totals if position == 0 else [None] * len(totals)),
                 *detail,
                 invoice.seller_invoice_num, invoice.buyer_invoice_num,
-                invoice.owner.username, invoice.method,
+                nicknames.get(invoice.user_id, invoice.owner.username), invoice.method,
+                DOCUMENT_KINDS[invoice.document_kind].label, invoice.shop_name,
             ])
     return ExportTable(
         ["發票編號", "發票號碼", "日期", "月份", "發票總金額", "品項總筆數", "已取得品項數",
-         "品項", "數量", "單價", "小計", "分類", "賣方統編", "買方統編", "記錄人", "辨識方法"],
+         "品項", "數量", "單價", "小計", "分類", "賣方統編", "買方統編", "記錄人", "辨識方法",
+         "單據種類", "店名"],
         rows,
     )
 

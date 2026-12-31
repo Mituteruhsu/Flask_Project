@@ -36,12 +36,12 @@ NO_NUMBER = "NA"
 _NO_NUMBER_WORDS = {"", "NA", "N/A", "N.A.", "N.A", "無", "沒有", "無號碼", "未偵測到", "NONE", "NULL"}
 
 
-def normalize_invoice_num(value):
-    """'ab-12345678' 轉成 'AB12345678'；查詢時用，空的代表沒有這個條件"""
-    return str(value or "").strip().upper().replace("-", "")
+def search_key(value):
+    """'ab-1234 5678' 轉成 'AB12345678'；比對文字時不管全形半形、大小寫、空白與連字號"""
+    return re.sub(r"[\s-]", "", unicodedata.normalize("NFKC", str(value or ""))).upper()
 
 
 def to_document_num(value):
     """要存進資料庫的號碼；沒有號碼的單據一律記成 NA"""
-    text = re.sub(r"[\s-]", "", unicodedata.normalize("NFKC", str(value or ""))).upper()
+    text = search_key(value)
     return NO_NUMBER if text in _NO_NUMBER_WORDS else text

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
-{% block title %}發票明細{% endblock %}
+{% from "dashboard/user/_macros.html" import delete_button %}
+{% block title %}單據明細{% endblock %}
 
 {% macro amount(value) %}{{ "沒有讀到" if value is none else "{:,}".format(value) }}{% endmacro %}
 {% macro fact(name, value) %}
@@ -8,13 +9,19 @@
 {% endmacro %}
 
 {% block content %}
-<div class="card">
-    <div class="card-body text-dark">
-        <h4 class="mb-3">發票明細</h4>
+<div class="page-head">
+    <h1 class="page-title">單據明細</h1>
+    <a href="{{ back_url }}" class="btn btn-outline-dark btn-sm">返回</a>
+</div>
+<section class="card">
+    <div class="card-body">
         <dl class="row">
-            {{ fact("發票號碼", invoice.invoice_num) }}
+            {{ fact("單據種類", invoice.document_kind|kind_label) }}
+            {{ fact("發票號碼" if invoice.document_kind == "invoice" else "單據號碼", invoice.invoice_num) }}
+            {% if invoice.shop_name %}{{ fact("店名", invoice.shop_name) }}{% endif %}
             {{ fact("日期", invoice.invoice_date) }}
             {{ fact("總金額", amount(detail["總金額"])) }}
+            {% if not items %}{{ fact("分類", whole_category) }}{% endif %}
             {% if invoice.method == "QR Code" %}
             {{ fact("銷售額（未稅）", "發票沒有分開列出" if detail["銷售額"] is none else amount(detail["銷售額"])) }}
             {% if detail["稅額"] is not none %}{{ fact("稅額", amount(detail["稅額"])) }}{% endif %}
@@ -22,10 +29,9 @@
             {{ fact("賣方統編", invoice.seller_invoice_num) }}
             {{ fact("買方統編", invoice.buyer_invoice_num) }}
             {{ fact("隨機碼", invoice.random_code) }}
-            {% if not items %}{{ fact("分類", whole_category) }}{% endif %}
             {{ fact("讀取方式", method) }}
-            {{ fact("記錄人", invoice.owner.username) }}
-            {{ fact("記錄時間", invoice.created_at.strftime("%Y-%m-%d %H:%M")) }}
+            {{ fact("記錄人", nicknames.get(invoice.user_id, invoice.owner.username)) }}
+            {{ fact("記錄時間", invoice.created_at|taiwan_time) }}
         </dl>
 
         {% if detail["提醒"] %}
@@ -34,7 +40,7 @@
         </ul>
         {% endif %}
 
-        <h5>品項明細</h5>
+        <h2 class="h5">品項明細</h2>
         {% if items %}
         <table class="table align-middle">
             <thead>
@@ -65,12 +71,16 @@
         {% elif invoice.items_detail %}
         <p class="text-break">{{ invoice.items_detail }}</p>
         {% else %}
-        <p>這張發票沒有品項明細。只有讀到 QR Code 的發票才能列出品項。</p>
+        <p>這張單據沒有品項。{% if can_edit %}可以按「編輯」自己加。{% endif %}</p>
         {% endif %}
 
+        {% if can_edit %}
+        <a class="btn btn-dark btn-sm" href="{{ url_for('user.user_edit_invoice', invoice_id=invoice.id, next=request.full_path) }}">編輯</a>
+        {{ delete_button(invoice, back_url) }}
+        {% endif %}
         {% if not current_user.family_memberships|selectattr('is_active')|selectattr('family_role.value', 'equalto', 'viewer')|list %}
-        <a class="btn btn-outline-dark" href="{{ url_for('invoice.upload_view') }}">掃描發票</a>
+        <a class="btn btn-outline-dark btn-sm" href="{{ url_for('invoice.upload_view') }}">掃描單據</a>
         {% endif %}
     </div>
-</div>
+</section>
 {% endblock %}

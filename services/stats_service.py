@@ -1,23 +1,24 @@
 # services/stats_service.py
 """
-家庭花費統計：把發票整理成每月花費、分類、常買品項與成員花費，並提供發票查詢。
+家庭花費統計：把單據整理成每月花費、分類、常買品項、成員與單據種類的花費，並提供查詢。
 
-分類金額一定會加總成發票總金額，每張發票的差額這樣處理：
+分類金額一定會加總成單據總金額，每張單據的差額這樣處理：
 - 沒有品項：整張的金額放進這張選的分類，沒有選就是「未分類」。
 - 品項加總比總金額少（沒有單價、稅額外加…）：差額放進「未分類」。
-- 品項加總比總金額多（整張發票打折）：差額是負數，放進「折扣與差額」。
+- 品項加總比總金額多（整張打折）：差額是負數，放進「折扣與差額」。
   單價是負數的品項（折價券）也放在這裡。兩者分開，才不會互相抵銷而看不出來。
-- 差額不到 1 元是四捨五入造成的，併入該張發票金額最大的分類。
+- 差額不到 1 元是四捨五入造成的，併入該張金額最大的分類。
 
-日期或金額讀不到的發票不會算進任何金額，但一定會回報張數。
+日期或金額讀不到的單據不會算進任何金額，但一定會回報張數。
 """
 from calendar import monthrange
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
+from services.document_kinds import DOCUMENT_KINDS
 from services.export_service import CATEGORY_LABELS, UNCATEGORIZED, read_items, whole_category
-from services.invoice_fields import NO_NUMBER, normalize_invoice_num, to_iso_date, to_number
+from services.invoice_fields import NO_NUMBER, search_key, to_iso_date, to_number
 
 DISCOUNT = "折扣與差額"
 CATEGORIES = [*CATEGORY_LABELS.values(), UNCATEGORIZED, DISCOUNT]
@@ -47,10 +48,10 @@ def shift_month(month, offset):
     return f"{count // 12:04d}-{count % 12 + 1:02d}"
 
 
-# ==================== 單張發票 ====================
+# ==================== 單張單據 ====================
 @dataclass(frozen=True)
 class Entry:
-    """讀成可計算格式的發票；day 或 amount 是 None 代表原始資料讀不到"""
+    """讀成可計算格式的單據；day 或 amount 是 None 代表原始資料讀不到"""
     invoice: object
     day: str | None
     amount: float | None
@@ -63,6 +64,16 @@ class Entry:
     def readable(self):
         return self.day is not None and self.amount is not None
 
+    @property
+    def second_line(self):
+        """列表的第二行：店名；沒有店名又沒有號碼時寫買了什麼，才分得出是哪一張"""
+        if self.invoice.shop_name or self.invoice.invoice_num != NO_NUMBER:
+            return self.invoice.shop_name
+        items = read_items(self.invoice)
+        if not items:
+            return whole_category(self.invoice)
+        return items[0].name + (f" 等 {len(items)} 項" if len(items) > 1 else "")
+
 
 def read_invoices(invoices):
     return [Entry(invoice, to_iso_date(invoice.invoice_date), to_number(invoice.total_amount))
@@ -70,7 +81,7 @@ def read_invoices(invoices):
 
 
 def months_with_invoices(invoices):
-    """有發票的月份，新到舊"""
+    """有單據的月份，新到舊"""
     return sorted({entry.month for entry in read_invoices(invoices) if entry.day}, reverse=True)
 
 
@@ -81,7 +92,7 @@ def _tidy(number):
 
 
 def split_by_category(entry):
-    """{分類: 金額}，加總等於發票總金額；規則見檔案開頭。金額讀不到時回傳空的。"""
+    """{分類: 金額}，加總等於單據總金額；規則見檔案開頭。金額讀不到時回傳空的。"""
     if entry.amount is None:
         return {}
     split = defaultdict(float)
@@ -150,7 +161,8 @@ class MonthReport:
     items: list                   # [ItemSummary]，次數多到少
     itemless_count: int           # 沒有品項明細、無法列入常買品項的張數
     members: list                 # [(user_id, 金額)]，金額大到小
-    undated_count: int            # 全部發票中日期讀不到的張數
+    kinds: list                   # [(單據種類的 key, 金額, 張數)]，金額大到小
+    undated_count: int            # 全部單據中日期讀不到的張數
     unpriced_count: int           # 這個月金額讀不到的張數
 
     @property
@@ -187,6 +199,7 @@ def month_report(invoices, month=None, now=None):
         items=_top_items(chosen),
         itemless_count=sum(not read_items(entry.invoice) for entry in chosen),
         members=_by_member(chosen),
+        kinds=_by_kind(chosen),
         undated_count=sum(entry.day is None for entry in entries),
         unpriced_count=sum(entry.month == month and entry.amount is None for entry in entries),
     )
@@ -196,7 +209,7 @@ def _compare(chosen, by_month, month, until):
     previous_month = shift_month(month, -1)
     previous = by_month.get(previous_month, [])
     if until:
-        # 已經有日期更晚的發票時，比較範圍要跟著延長，否則兩邊的天數不同
+        # 已經有日期更晚的單據時，比較範圍要跟著延長，否則兩邊的天數不同
         until = max([until, *(int(entry.day[8:]) for entry in chosen)])
         previous = [entry for entry in previous if int(entry.day[8:]) <= until]
     if not chosen or not previous:
@@ -223,7 +236,7 @@ def _trend(by_month, month, current):
 
 
 def _top_items(entries):
-    """常買的東西：出現在幾張發票就算買幾次。只合併完全相同的品名，不猜測是不是同一種商品。"""
+    """常買的東西：出現在幾張單據就算買幾次。只合併完全相同的品名，不猜測是不是同一種商品。"""
     items = {}
     for entry in entries:
         for item in read_items(entry.invoice):
@@ -245,14 +258,23 @@ def _by_member(entries):
                   key=lambda pair: -pair[1])
 
 
-# ==================== 發票查詢 ====================
+def _by_kind(entries):
+    groups = defaultdict(list)
+    for entry in entries:
+        groups[entry.invoice.document_kind].append(entry)
+    return sorted(((kind, _total(group), len(group)) for kind, group in groups.items()),
+                  key=lambda row: -row[1])
+
+
+# ==================== 查詢 ====================
 @dataclass(frozen=True)
 class InvoiceFilter:
     start: str | None = None
     end: str | None = None
+    kind: str | None = None
     category: str | None = None
     member: int | None = None
-    number: str = ""
+    number: str = ""              # 號碼、店名或品項的一部分
     unreadable: bool = False      # 只看日期或金額讀不到的
 
     @classmethod
@@ -264,9 +286,10 @@ class InvoiceFilter:
             start, end = f"{month}-01", f"{month}-{monthrange(int(month[:4]), int(month[5:7]))[1]}"
         if start and end and start > end:
             start, end = end, start
-        category = args.get("category")
-        return cls(start, end, category if category in CATEGORIES else None,
-                   args.get("member", type=int), normalize_invoice_num(args.get("number")),
+        kind, category = args.get("kind"), args.get("category")
+        return cls(start, end, kind if kind in DOCUMENT_KINDS else None,
+                   category if category in CATEGORIES else None,
+                   args.get("member", type=int), args.get("number", "").strip(),
                    bool(args.get("unreadable")))
 
     def to_args(self):
@@ -287,13 +310,15 @@ class InvoicePage:
     left_out_count: int           # 日期或金額讀不到，無法判斷是否符合條件的張數
 
 
-def _number_matches(wanted, number):
-    """可以只打一部分；剛好打 NA 時只找沒有號碼的單據，不找 NA12345678 這種號碼"""
+def _text_matches(wanted, invoice):
+    """號碼、店名或品項，可以只打一部分；剛好打 NA 時只找沒有號碼的單據，不找 NA12345678 這種號碼"""
+    wanted, number = search_key(wanted), search_key(invoice.invoice_num)
     if not wanted:
         return True
-    if NO_NUMBER in (wanted, number):
-        return wanted == number
-    return wanted in number
+    if wanted == NO_NUMBER:
+        return number == NO_NUMBER
+    names = [invoice.shop_name, *(item.name for item in read_items(invoice))]
+    return (number != NO_NUMBER and wanted in number) or any(wanted in search_key(name) for name in names)
 
 
 def filter_invoices(invoices, criteria):
@@ -305,7 +330,8 @@ def filter_invoices(invoices, criteria):
     for entry in read_invoices(invoices):
         invoice = entry.invoice
         if ((criteria.member and invoice.user_id != criteria.member)
-                or not _number_matches(criteria.number, normalize_invoice_num(invoice.invoice_num))
+                or (criteria.kind and invoice.document_kind != criteria.kind)
+                or not _text_matches(criteria.number, invoice)
                 or (criteria.unreadable and entry.readable)):
             continue
         if entry.day and ((criteria.start and entry.day < criteria.start)

@@ -56,22 +56,21 @@
             前一個月沒有紀錄，所以沒有比較。
             {% endif %}
         </p>
-        <p class="summary-note">只計算已經存進來的 {{ report.count }} 張發票，沒有發票的現金花費不包含在內。
-        </p>
+        <p class="summary-note">只計算已經存進來的 {{ report.count }} 張單據，沒有存進來的花費不包含在內。</p>
         {% else %}
-        <p class="summary-text">{{ report.month|month_name }}還沒有可以計算的發票。</p>
+        <p class="summary-text">{{ report.month|month_name }}還沒有可以計算的單據。</p>
         <p class="summary-note">
             {% if report.latest_month %}最近一次有紀錄的是 <a href="{{ url_for('user.user_index', month=report.latest_month, view=view) }}">{{ report.latest_month|month_name }}</a>。
-            {% else %}存進第一張發票後，這裡會告訴你家裡花了多少、花在哪裡。{% endif %}
+            {% else %}存進第一張單據後，這裡會告訴你家裡花了多少、花在哪裡。{% endif %}
         </p>
         {% if membership.family_role.value != 'viewer' %}
-        <a class="btn btn-dark" href="{{ url_for('invoice.upload_view') }}">掃描發票</a>
+        <a class="btn btn-dark" href="{{ url_for('invoice.upload_view') }}">掃描單據</a>
         {% endif %}
         {% endif %}
         {% if report.unpriced_count or report.undated_count %}
         <p class="summary-warning">
-            {% if report.unpriced_count %}這個月有 {{ report.unpriced_count }} 張發票的金額讀不到，{% endif %}
-            {%- if report.undated_count %}有 {{ report.undated_count }} 張發票的日期讀不到、不知道是哪個月，{% endif %}
+            {% if report.unpriced_count %}這個月有 {{ report.unpriced_count }} 張單據的金額讀不到，{% endif %}
+            {%- if report.undated_count %}有 {{ report.undated_count }} 張單據的日期讀不到、不知道是哪個月，{% endif %}
             {{- "" }}都沒有算進來。<a href="{{ url_for('user.user_invoices', unreadable=1) }}">看是哪幾張</a>
         </p>
         {% endif %}
@@ -89,7 +88,7 @@
     <div class="card-body">
         <h2 id="itemsTitle">{{ report.month|month_name }}常買的東西</h2>
         {% if report['items'] %}
-        <p class="text-muted">依購買次數排列，出現在幾張發票就算買幾次。品名要完全相同才會算在一起。</p>
+        <p class="text-muted">依購買次數排列，出現在幾張單據就算買幾次。品名要完全相同才會算在一起。</p>
         <table class="table align-middle table-stack items-table mb-0">
             <thead>
                 <tr>
@@ -111,12 +110,12 @@
             </tbody>
         </table>
         {% elif report.count %}
-        <p class="empty">這個月的發票都沒有品項明細，所以看不出常買什麼。掃描電子發票的 QR Code 才讀得到品項。</p>
+        <p class="empty">這個月的單據都沒有品項，所以看不出常買什麼。電子發票的品項會從 QR Code 讀出來，收據和三聯單要自己加。</p>
         {% else %}
-        <p class="empty">這個月還沒有發票，存進有品項的電子發票後，這裡會列出最常買的東西。</p>
+        <p class="empty">這個月還沒有單據，存進有品項的單據後，這裡會列出最常買的東西。</p>
         {% endif %}
         {% if report.itemless_count and report['items'] %}
-        <p class="text-muted mt-3 mb-0">這個月有 {{ report.itemless_count }} 張發票沒有品項明細，沒有列進來。</p>
+        <p class="text-muted mt-3 mb-0">這個月有 {{ report.itemless_count }} 張單據沒有品項，沒有列進來。</p>
         {% endif %}
     </div>
 </section>
@@ -132,7 +131,7 @@
             {% endfor %}
             {{ bar_list(rows, report.total) }}
             {% set labels = rows|map(attribute="name")|list %}
-            {% if "未分類" in labels %}<p class="chart-note">「未分類」是發票沒有品項明細，或品項加起來比總金額少的部分。</p>{% endif %}
+            {% if "未分類" in labels %}<p class="chart-note">「未分類」是還沒選分類的單據，或品項加起來比總金額少的部分。</p>{% endif %}
             {% if "折扣與差額" in labels %}<p class="chart-note">「折扣與差額」是折價，或品項加起來比總金額多的部分，要從上面扣掉。</p>{% endif %}
             {% else %}
             <p class="empty">這個月還沒有花費可以分類。</p>
@@ -171,7 +170,19 @@
             {{- rows.append({"name": nicknames[user_id], "amount": amount, "url": url_for('user.user_invoices', month=report.month, member=user_id)}) or "" -}}
             {% endfor %}
             {{ bar_list(rows, report.total) }}
-            <p class="chart-note">以存發票的人計算，不一定是付錢的人。</p>
+            <p class="chart-note">以存單據的人計算，不一定是付錢的人。</p>
+        </div>
+    </section>
+
+    <section class="card" aria-labelledby="kindTitle">
+        <div class="card-body">
+            <h2 id="kindTitle">各種單據花了多少</h2>
+            {% set rows = [] %}
+            {% for kind, amount, count in report.kinds %}
+            {{- rows.append({"name": kind|kind_label, "note": count ~ " 張", "amount": amount, "url": url_for('user.user_invoices', month=report.month, kind=kind)}) or "" -}}
+            {% endfor %}
+            {{ bar_list(rows, report.total) }}
+            <p class="chart-note">每張單據只算在一種裡，加起來就是這個月的總花費。</p>
         </div>
     </section>
     {% endif %}
@@ -181,9 +192,9 @@
 <section class="card" aria-labelledby="recentTitle">
     <div class="card-body">
         <div class="page-head mb-2">
-            <h2 id="recentTitle" class="mb-0">最近存的發票</h2>
+            <h2 id="recentTitle" class="mb-0">最近存的單據</h2>
             <div class="d-flex gap-2">
-                <a href="{{ url_for('user.user_invoices') }}" class="btn btn-dark btn-sm">看全部發票</a>
+                <a href="{{ url_for('user.user_invoices') }}" class="btn btn-dark btn-sm">看全部單據</a>
                 <a href="{{ url_for('user.user_invoice_trash') }}" class="btn btn-outline-dark btn-sm">垃圾桶</a>
             </div>
         </div>
@@ -192,7 +203,7 @@
         {% for entry in recent %}{{- rows.append((entry, None)) or "" -}}{% endfor %}
         {{ invoice_table(rows, membership, nicknames) }}
         {% else %}
-        <p class="empty">目前沒有發票紀錄。</p>
+        <p class="empty">目前沒有單據。</p>
         {% endif %}
     </div>
 </section>

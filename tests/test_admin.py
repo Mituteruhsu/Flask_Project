@@ -84,7 +84,7 @@ def test_user_with_invoices_cannot_be_deleted(admin):
     with app.app_context():
         user_id = User.query.filter_by(username="newbie").one().id
     page = admin.post(f"/admin/users/{user_id}/delete", follow_redirects=True)
-    assert "存過發票，不能刪除" in page.get_data(as_text=True)
+    assert "存過單據，不能刪除" in page.get_data(as_text=True)
     assert "newbie" in usernames()
 
 

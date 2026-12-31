@@ -2,7 +2,7 @@
 import json
 import re
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 from sqlalchemy.exc import OperationalError
@@ -13,8 +13,9 @@ from test_ledger import edit_invoice, form_content
 from test_scan_detail import left_qr, scan  # noqa: F401
 from test_stats import add, text
 from core.database import db
-from database.models.family.family_member import FamilyRole
+from database.models.family.family_member import FamilyMember, FamilyRole
 from database.models.invoice import InvoiceRecord
+from database.models.user import User
 from database.services.CRUD.services import invoice_service
 from services import stats_service
 from services.ocr_service import OCRService
@@ -329,3 +330,131 @@ def test_a_page_left_open_for_hours_can_still_save(mom, monkeypatch):
     paper = {"單據種類": "receipt", "開立日期": "2026-01-06", "推算總金額": 350}
     assert mom.post("/invoice/api/save_invoice", json=paper).status_code == 400
     assert mom.post("/invoice/api/save_invoice", json=paper, headers={"X-CSRFToken": token}).status_code == 200
+
+
+# ==================== 找單據、匯出 ====================
+@pytest.fixture
+def papers(mom):
+    """四種單據各一張；金額就是它的代號"""
+    keep(mom, "invoice", "AB12345678", total=1, items=[{**MILK, "name": "７-Select 鮮奶"}])
+    keep(mom, "receipt", total=2, 店名="7-ELEVEN 門市")
+    keep(mom, "triplicate", total=3, items=[{**MILK, "name": "修理水龍頭"}, {**MILK, "name": "NAIL 釘子"}])
+    keep(mom, "other", "NA-1234", total=4, 店名="巷口麵店")
+    return mom
+
+
+@pytest.mark.parametrize("conditions, totals", [
+    ({"kind": "receipt"}, [2]), ({"kind": "other"}, [4]), ({"kind": "發票"}, [1, 2, 3, 4]), ({"kind": ""}, [1, 2, 3, 4]),
+    ({"kind": "triplicate", "number": "麵"}, []),
+    ({"number": "ab-1234"}, [1]), ({"number": "麵店"}, [4]), ({"number": "修理"}, [3]),
+    ({"number": "7-select"}, [1]), ({"number": "7 eleven"}, [2]), ({"number": "1234"}, [1, 4]),      # 不管全形、大小寫、連字號
+    ({"number": "NA"}, [2, 3]), ({"number": " na "}, [2, 3]), ({"number": "nai"}, [3]), ({"number": "NA12"}, [4]),
+    ({"number": "-"}, [1, 2, 3, 4]), ({"number": "找不到"}, []),
+])
+def test_list_and_export_find_the_same_papers(papers, conditions, totals):
+    assert sorted(int(row["發票總金額"]) for row in download(papers, **conditions) if row["發票總金額"]) == totals
+    page = text(papers.get("/user/invoices", query_string=conditions))
+    assert (f"找到{len(totals)}張單據" if totals else "沒有符合條件的單據") in page
+
+
+def test_list_tells_papers_without_a_number_apart(papers):
+    keep(papers, "receipt", total=350, 整張分類="MEDICAL")
+    for record in [row["發票編號"] for row in download(papers, kind="other")]:
+        papers.post(f"/user/invoices/{record}/delete")
+    page = text(papers.get("/user/invoices"))
+    for cell in ("發票AB12345678mom", "收據NA7-ELEVEN門市mom", "三聯單NA修理水龍頭等2項mom", "收據NA醫療mom"):
+        assert cell in page
+    trash = papers.get("/user/invoices/trash")
+    assert "其他單據NA1234巷口麵店mom" in text(trash)
+    assert not re.search(r'href="/invoice/\d', trash.text)        # 垃圾桶裡的打不開明細
+
+
+def test_paging_keeps_the_kind_and_the_search_text(mom):
+    for number in range(21):
+        add("mom", "2026-06-01", "1", number=f"R{number}", shop_name="7-11", document_kind="receipt")
+    page = mom.get("/user/invoices?kind=receipt&number=7-11").text
+    assert "page=2&amp;kind=receipt&amp;number=7-11" in page and 'value="7-11"' in page
+
+
+def test_month_page_opens_the_papers_of_one_kind(papers):
+    page = papers.get("/user/?month=2026-01").text
+    assert "其他單據1張NT$4三聯單1張NT$3收據1張NT$2發票1張NT$1合計NT$10" in text(papers.get("/user/?month=2026-01"))
+    link = re.search(r'href="([^"]+kind=triplicate[^"]*)"', page).group(1).replace("&amp;", "&")
+    assert "找到1張單據，合計NT$3。" in text(papers.get(link))
+
+
+OLD_HEADERS = ["發票編號", "發票號碼", "日期", "月份", "發票總金額", "品項總筆數", "已取得品項數", "品項", "數量", "單價",
+               "小計", "分類", "賣方統編", "買方統編", "記錄人", "辨識方法"]
+
+
+def test_new_columns_are_added_after_the_old_ones(papers):
+    rows = download(papers)
+    assert list(rows[0]) == [*OLD_HEADERS, "單據種類", "店名"]
+    assert {(row["單據種類"], row["店名"]) for row in rows} == {
+        ("發票", ""), ("收據", "7-ELEVEN 門市"), ("三聯單", ""), ("其他單據", "巷口麵店")}
+
+
+def test_recorder_is_shown_by_the_name_the_family_uses(mom):
+    kid, alone = add_user("kid", "許家", FamilyRole.CHILD), add_user("alone")
+    with app.app_context():
+        FamilyMember.query.join(User).filter(User.username == "kid").one().nickname = "小寶"
+        db.session.commit()
+    urls = {client: keep(client).get_json()["detail_url"] for client in (kid, alone)}
+    assert "記錄人小寶" in text(mom.get(urls[kid])) and download(mom)[0]["記錄人"] == "小寶"
+    assert "記錄人alone" in text(alone.get(urls[alone])) and download(alone)[0]["記錄人"] == "alone"
+
+
+# ==================== 明細頁 ====================
+def test_saved_paper_can_be_corrected_or_deleted_from_its_own_page(mom):
+    url = keep(mom, 店名="巷口麵店").get_json()["detail_url"]
+    record = url.rsplit("/", 1)[1]
+    page = mom.get(url)
+    assert "單據種類收據單據號碼NA店名巷口麵店" in text(page) and "可以按「編輯」自己加" in text(page)
+    edit = re.search(r'href="(/user/invoices/\d+/edit[^"]*)"', page.text).group(1)
+    reply = mom.post(edit, json={**form_content(mom.get(edit)), "推算總金額": 80}).get_json()
+    assert reply["redirect"].split("?")[0] == url and "單據已更新" in mom.get(reply["redirect"]).text
+
+    # 從篩選過的列表打開，返回與刪除後都回到那個列表
+    back = "/user/invoices?kind=receipt"
+    page = mom.get(url, query_string={"next": back}).text
+    assert f'href="{back}"' in page and f'name="next" value="{back}"' in page
+    assert mom.get(url, query_string={"next": "//evil.example/"}).text.count("evil.example") == 1        # 只在編輯連結的 next 裡
+    assert mom.post(f"/user/invoices/{record}/delete", data={"next": back}).location == back
+    assert mom.get(url).status_code == 404
+
+
+@pytest.mark.parametrize("name, family, role, may_edit", [
+    ("dad", "許家", FamilyRole.PARENT, True), ("sis", "許家", FamilyRole.CHILD, False),
+    ("gran", "許家", FamilyRole.VIEWER, False), ("kid", None, None, True)])
+def test_only_those_who_may_edit_see_the_buttons(mom, name, family, role, may_edit):
+    kid = add_user("kid", "許家", FamilyRole.CHILD)
+    url = keep(kid).get_json()["detail_url"]
+    page = (add_user(name, family, role) if family else kid).get(url).text
+    assert ("/edit?" in page, "/delete" in page, "可以按「編輯」" in page) == (may_edit,) * 3
+    assert ">返回</a>" in page
+
+
+def test_person_without_a_family_gets_a_way_back_but_no_edit_button():
+    alone = add_user("alone")
+    page = alone.get(keep(alone).get_json()["detail_url"]).text
+    assert 'href="/start" class="btn btn-outline-dark btn-sm">返回' in page and "/edit" not in page and "/delete" not in page
+
+
+@pytest.fixture
+def utc_host(monkeypatch):
+    """雲端主機的時鐘是 UTC"""
+    monkeypatch.setenv("TZ", "UTC")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+def test_times_are_shown_in_taiwan_time(mom, utc_host):
+    record = add("mom", "2026-01-06", "1", created_at=datetime(2026, 1, 6, 20, 30))
+    assert "記錄時間2026-01-0704:30" in text(mom.get(f"/invoice/{record}"))
+    with app.app_context():
+        invoice = db.session.get(InvoiceRecord, record)
+        invoice.is_deleted, invoice.deleted_at = True, datetime(2026, 1, 31, 16, 5)
+        db.session.commit()
+    assert "2026-02-0100:05" in text(mom.get("/user/invoices/trash"))

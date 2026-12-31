@@ -358,12 +358,12 @@ def test_restoring_from_trash_does_not_create_a_second_copy():
     page = mom.post(f"/user/invoices/{deleted}/restore", follow_redirects=True).get_data(as_text=True)
     assert "不能再復原" in page and len(export(mom, "invoices")) == 1
     mom.post(f"/user/invoices/{kept}/delete")
-    assert "發票紀錄已復原" in mom.post(f"/user/invoices/{deleted}/restore", follow_redirects=True).get_data(as_text=True)
+    assert "單據已復原" in mom.post(f"/user/invoices/{deleted}/restore", follow_redirects=True).get_data(as_text=True)
 
 
 def test_invoice_list_links_to_the_detail_page():
     mom = add_user("mom", "王家", FamilyRole.PARENT)
     url = save(mom).get_json()["detail_url"]
     for page in ("/user/", "/user/invoices"):
-        assert f'href="{url}"' in mom.get(page).get_data(as_text=True)
+        assert f'href="{url}?next={page}?"' in mom.get(page).get_data(as_text=True)      # 看完可以回到同一頁
     assert mom.get(url).status_code == 200

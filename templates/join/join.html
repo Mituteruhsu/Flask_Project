@@ -15,8 +15,8 @@
             <a class="btn btn-dark" href="{{ url_for('dashboard.index') }}">回到我的家庭</a>
             {% else %}
             <p>邀請你的稱謂是「<strong>{{ relation[0] }}</strong>」。加入後，
-                {{- {'parent': '你可以記帳，也可以修改全家的發票。', 'child': '你可以記帳，並修改自己的發票。', 'viewer': '你可以看全家的帳，但不能新增或修改。'}[relation[1].value] }}</p>
-            <p class="text-muted">家人會看到你存過的發票，你也會看到家人的。稱謂不對的話，請主人修改。</p>
+                {{- {'parent': '你可以記帳，也可以修改全家的單據。', 'child': '你可以記帳，並修改自己的單據。', 'viewer': '你可以看全家的帳，但不能新增或修改。'}[relation[1].value] }}</p>
+            <p class="text-muted">家人會看到你存過的單據，你也會看到家人的。稱謂不對的話，請主人修改。</p>
             {{ form.hidden_tag() }}
             {% if current_user.is_authenticated %}
             <p>你登入的帳號是「{{ current_user.username }}」。</p>
