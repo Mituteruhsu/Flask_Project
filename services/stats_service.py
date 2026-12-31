@@ -1,0 +1,320 @@
+# services/stats_service.py
+"""
+家庭花費統計：把發票整理成每月花費、分類、常買品項與成員花費，並提供發票查詢。
+
+分類金額一定會加總成發票總金額，每張發票的差額這樣處理：
+- 品項加總比總金額少（沒有品項、沒有單價、稅額外加…）：差額放進「未分類」。
+- 品項加總比總金額多（整張發票打折）：差額是負數，放進「折扣與差額」。
+  單價是負數的品項（折價券）也放在這裡。兩者分開，才不會互相抵銷而看不出來。
+- 差額不到 1 元是四捨五入造成的，併入該張發票金額最大的分類。
+
+日期或金額讀不到的發票不會算進任何金額，但一定會回報張數。
+"""
+from calendar import monthrange
+from collections import defaultdict
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+
+from forms.invoice_forms import normalize_invoice_num
+from services.export_service import CATEGORY_LABELS, category_label, parse_items
+from services.invoice_fields import to_iso_date, to_number
+
+UNCATEGORIZED = "未分類"
+DISCOUNT = "折扣與差額"
+CATEGORIES = [*CATEGORY_LABELS.values(), UNCATEGORIZED, DISCOUNT]
+
+TREND_MONTHS = 6
+TOP_ITEMS = 10
+PAGE_SIZE = 20
+
+TAIWAN = timezone(timedelta(hours=8))
+
+
+# ==================== 月份 ====================
+def today():
+    """台灣的今天；雲端主機的時區可能不同，不能直接用主機日期"""
+    return datetime.now(TAIWAN).date()
+
+
+def parse_month(text):
+    """'2026-01'、'115/1' 轉成 'YYYY-MM'，看不懂時回傳 None"""
+    day = to_iso_date(f"{text or ''}-1".replace("/", "-"))
+    return day[:7] if day else None
+
+
+def shift_month(month, offset):
+    """往前或往後推幾個月"""
+    count = int(month[:4]) * 12 + int(month[5:7]) - 1 + offset
+    return f"{count // 12:04d}-{count % 12 + 1:02d}"
+
+
+# ==================== 單張發票 ====================
+@dataclass(frozen=True)
+class Entry:
+    """讀成可計算格式的發票；day 或 amount 是 None 代表原始資料讀不到"""
+    invoice: object
+    day: str | None
+    amount: float | None
+
+    @property
+    def month(self):
+        return self.day[:7] if self.day else None
+
+    @property
+    def readable(self):
+        return self.day is not None and self.amount is not None
+
+
+def read_invoices(invoices):
+    return [Entry(invoice, to_iso_date(invoice.invoice_date), to_number(invoice.total_amount))
+            for invoice in invoices]
+
+
+def months_with_invoices(invoices):
+    """有發票的月份，新到舊"""
+    return sorted({entry.month for entry in read_invoices(invoices) if entry.day}, reverse=True)
+
+
+def _tidy(number):
+    """去掉浮點數誤差，整數就用整數"""
+    number = round(number, 2)
+    return int(number) if number == int(number) else number
+
+
+def split_by_category(entry):
+    """{分類: 金額}，加總等於發票總金額；規則見檔案開頭。金額讀不到時回傳空的。"""
+    if entry.amount is None:
+        return {}
+    split = defaultdict(float)
+    for name, _, _, subtotal in parse_items(entry.invoice.after77_data):
+        if subtotal:
+            split[category_label(name) if subtotal > 0 else DISCOUNT] += subtotal
+    difference = round(entry.amount - sum(split.values()), 2)
+    if split and abs(difference) < 1:
+        split[max(split, key=split.get)] += difference
+    elif difference:
+        split[UNCATEGORIZED if difference > 0 else DISCOUNT] += difference
+    return {label: _tidy(amount) for label, amount in split.items() if _tidy(amount)}
+
+
+def _total(entries):
+    return _tidy(sum(entry.amount for entry in entries))
+
+
+def _category_totals(entries):
+    totals = defaultdict(float)
+    for entry in entries:
+        for label, amount in split_by_category(entry).items():
+            totals[label] += amount
+    return {label: _tidy(amount) for label, amount in totals.items()}
+
+
+# ==================== 每月花費 ====================
+@dataclass(frozen=True)
+class Comparison:
+    """和前一個月比較。until 有值時，兩邊都只算到該日（這個月還沒過完）"""
+    month: str
+    until: int | None
+    total: float
+    difference: float
+    top_category: str | None      # 變化最多的分類；未分類與折扣看不出買了什麼，不列入
+    top_difference: float
+
+
+@dataclass
+class ItemSummary:
+    name: str
+    invoices: set = field(default_factory=set)
+    quantity: float = 0
+    amount: float = 0
+    incomplete: bool = False      # 有幾次沒讀到數量或單價，合計會偏低
+
+    @property
+    def times(self):
+        return len(self.invoices)
+
+
+@dataclass(frozen=True)
+class MonthReport:
+    month: str
+    current_month: str
+    previous_month: str | None    # 沒有更早的資料時是 None
+    next_month: str | None
+    months: list                  # 可以選的月份，新到舊
+    latest_month: str | None      # 最近一個有資料的月份
+    count: int                    # 有算進金額的張數
+    total: float
+    comparison: Comparison | None
+    categories: list              # [(分類, 金額)]，金額大到小；折扣固定在最後
+    trend: list                   # [(月份, 金額)]，舊到新
+    items: list                   # [ItemSummary]，次數多到少
+    itemless_count: int           # 沒有品項明細、無法列入常買品項的張數
+    members: list                 # [(user_id, 金額)]，金額大到小
+    undated_count: int            # 全部發票中日期讀不到的張數
+    unpriced_count: int           # 這個月金額讀不到的張數
+
+    @property
+    def is_current(self):
+        return self.month == self.current_month
+
+
+def month_report(invoices, month=None, now=None):
+    """整理某個月的花費；month 沒有填或看不懂時用這個月"""
+    now = now or today()
+    current = f"{now:%Y-%m}"
+    month = parse_month(month) or current
+    entries = read_invoices(invoices)
+
+    by_month = defaultdict(list)
+    for entry in entries:
+        if entry.readable:
+            by_month[entry.month].append(entry)
+    chosen = by_month.get(month, [])
+    months = sorted({entry.month for entry in entries if entry.day} | {current, month}, reverse=True)
+
+    return MonthReport(
+        month=month,
+        current_month=current,
+        previous_month=shift_month(month, -1) if month > months[-1] else None,
+        next_month=shift_month(month, 1) if month < months[0] else None,
+        months=months,
+        latest_month=max(by_month, default=None),
+        count=len(chosen),
+        total=_total(chosen),
+        comparison=_compare(chosen, by_month, month, now.day if month == current else None),
+        categories=_ranked(_category_totals(chosen)),
+        trend=_trend(by_month, month, current),
+        items=_top_items(chosen),
+        itemless_count=sum(not parse_items(entry.invoice.after77_data) for entry in chosen),
+        members=_by_member(chosen),
+        undated_count=sum(entry.day is None for entry in entries),
+        unpriced_count=sum(entry.month == month and entry.amount is None for entry in entries),
+    )
+
+
+def _compare(chosen, by_month, month, until):
+    previous_month = shift_month(month, -1)
+    previous = by_month.get(previous_month, [])
+    if until:
+        # 已經有日期更晚的發票時，比較範圍要跟著延長，否則兩邊的天數不同
+        until = max([until, *(int(entry.day[8:]) for entry in chosen)])
+        previous = [entry for entry in previous if int(entry.day[8:]) <= until]
+    if not chosen or not previous:
+        return None
+    before, after = _category_totals(previous), _category_totals(chosen)
+    changes = {label: _tidy(after.get(label, 0) - before.get(label, 0))
+               for label in CATEGORY_LABELS.values()}
+    top = max(changes, key=lambda label: abs(changes[label]))
+    total = _total(previous)
+    return Comparison(previous_month, until, total, _tidy(_total(chosen) - total),
+                      top if changes[top] else None, changes[top])
+
+
+def _ranked(totals):
+    return sorted(((label, amount) for label, amount in totals.items() if amount),
+                  key=lambda pair: (pair[0] == DISCOUNT, -pair[1]))
+
+
+def _trend(by_month, month, current):
+    """最近 6 個月；選的月份不在裡面時，改成到那個月為止的 6 個月"""
+    end = current if shift_month(current, 1 - TREND_MONTHS) <= month <= current else month
+    months = [shift_month(end, offset) for offset in range(1 - TREND_MONTHS, 1)]
+    return [(name, _total(by_month.get(name, []))) for name in months]
+
+
+def _top_items(entries):
+    """常買的東西：出現在幾張發票就算買幾次。只合併完全相同的品名，不猜測是不是同一種商品。"""
+    items = {}
+    for entry in entries:
+        for name, quantity, _, subtotal in parse_items(entry.invoice.after77_data):
+            if subtotal is not None and subtotal < 0:      # 折價券不是買來的東西
+                continue
+            item = items.setdefault(name, ItemSummary(name))
+            item.invoices.add(entry.invoice.id)
+            item.quantity = _tidy(item.quantity + (quantity or 0))
+            item.amount = _tidy(item.amount + (subtotal or 0))
+            item.incomplete |= subtotal is None
+    return sorted(items.values(), key=lambda item: (-item.times, -item.amount, item.name))[:TOP_ITEMS]
+
+
+def _by_member(entries):
+    totals = defaultdict(float)
+    for entry in entries:
+        totals[entry.invoice.user_id] += entry.amount
+    return sorted(((user_id, _tidy(amount)) for user_id, amount in totals.items()),
+                  key=lambda pair: -pair[1])
+
+
+# ==================== 發票查詢 ====================
+@dataclass(frozen=True)
+class InvoiceFilter:
+    start: str | None = None
+    end: str | None = None
+    category: str | None = None
+    member: int | None = None
+    number: str = ""
+    unreadable: bool = False      # 只看日期或金額讀不到的
+
+    @classmethod
+    def from_args(cls, args):
+        """從網址參數建立；選了月份就以月份為準，看不懂的條件當作沒有填"""
+        start, end = to_iso_date(args.get("start")), to_iso_date(args.get("end"))
+        month = parse_month(args.get("month"))
+        if month:
+            start, end = f"{month}-01", f"{month}-{monthrange(int(month[:4]), int(month[5:7]))[1]}"
+        if start and end and start > end:
+            start, end = end, start
+        category = args.get("category")
+        return cls(start, end, category if category in CATEGORIES else None,
+                   args.get("member", type=int), normalize_invoice_num(args.get("number")),
+                   bool(args.get("unreadable")))
+
+    def to_args(self):
+        """換頁連結用的參數，沒有填的不放"""
+        values = {**self.__dict__, "unreadable": 1 if self.unreadable else None}
+        return {key: value for key, value in values.items() if value}
+
+
+@dataclass(frozen=True)
+class InvoicePage:
+    rows: list                    # [(Entry, 所選分類的金額)]
+    page: int
+    pages: int
+    count: int
+    total: float
+    category_total: float         # 有選分類時，該分類的合計
+    unpriced_count: int           # 結果中金額讀不到、沒有算進合計的張數
+    left_out_count: int           # 日期或金額讀不到，無法判斷是否符合條件的張數
+
+
+def search_invoices(invoices, criteria, page=1):
+    """依條件篩選，日期新到舊；日期讀不到的排在最後"""
+    found, left_out = [], 0
+    for entry in read_invoices(invoices):
+        invoice = entry.invoice
+        if ((criteria.member and invoice.user_id != criteria.member)
+                or criteria.number not in normalize_invoice_num(invoice.invoice_num)
+                or (criteria.unreadable and entry.readable)):
+            continue
+        if entry.day and ((criteria.start and entry.day < criteria.start)
+                          or (criteria.end and entry.day > criteria.end)):
+            continue
+        if ((entry.day is None and (criteria.start or criteria.end))
+                or (entry.amount is None and criteria.category)):
+            left_out += 1
+            continue
+        amount = split_by_category(entry).get(criteria.category) if criteria.category else None
+        if criteria.category and amount is None:
+            continue
+        found.append((entry, amount))
+
+    found.sort(key=lambda row: (row[0].day or "", row[0].invoice.id), reverse=True)
+    pages = max(1, -(-len(found) // PAGE_SIZE))
+    page = min(max(page, 1), pages)
+    priced = [entry for entry, _ in found if entry.amount is not None]
+    return InvoicePage(
+        rows=found[(page - 1) * PAGE_SIZE:page * PAGE_SIZE],
+        page=page, pages=pages, count=len(found), total=_total(priced),
+        category_total=_tidy(sum(amount or 0 for _, amount in found)),
+        unpriced_count=len(found) - len(priced), left_out_count=left_out,
+    )
