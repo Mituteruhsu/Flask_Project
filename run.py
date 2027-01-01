@@ -44,10 +44,20 @@ DB_PATH = os.path.join(PROJECT_DIR, 'invoices.db')
 # 程式啟動時，立即初始化或檢查資料庫
 # 配置 Flask-SQLAlchemy 連線路徑
 # 設定環境變數 DATABASE_URL 可改用其他資料庫，例如測試時避免動到 invoices.db
-DATABASE_URL = os.environ.get('DATABASE_URL') or f"sqlite:///{DB_PATH}"
-# 有些服務給的網址開頭是 postgres://，SQLAlchemy 只認 postgresql://
-if DATABASE_URL.startswith("postgres://"):
-    DATABASE_URL = "postgresql://" + DATABASE_URL[len("postgres://"):]
+def _clean_database_url(value):
+    """ 整理從主控台複製來的網址：去掉空白、引號，以及常一起複製到的 psql 或 DATABASE_URL= 開頭 """
+    value = (value or "").strip()
+    for prefix in ("DATABASE_URL=", "psql "):
+        if value.startswith(prefix):
+            value = value[len(prefix):].strip()
+    value = value.strip("'\"")
+    # 有些服務給的網址開頭是 postgres://，SQLAlchemy 只認 postgresql://
+    if value.startswith("postgres://"):
+        value = "postgresql://" + value[len("postgres://"):]
+    return value
+
+
+DATABASE_URL = _clean_database_url(os.environ.get('DATABASE_URL')) or f"sqlite:///{DB_PATH}"
 app.config['SQLALCHEMY_DATABASE_URI'] = DATABASE_URL
 if not DATABASE_URL.startswith("sqlite"):
     # 雲端資料庫（例如 Neon）閒置時會休眠並切斷連線，使用前先確認連線還活著
