@@ -65,6 +65,25 @@ a:focus-visible, button:focus-visible, .btn:focus-visible, .navbar-toggler:focus
 .nav-user { display: flex; align-items: center; gap: 12px; padding-left: 12px; }
 .nav-user a:not(.btn) { display: flex; align-items: center; min-height: 44px; color: var(--ink); overflow-wrap: anywhere; }
 
+/* 手機和平板的常用功能列：在導覽列下方，往下捲時停在畫面最上面。電腦版選單本來就攤開，不顯示 */
+.quick-nav { position: sticky; top: 0; z-index: 1020; border-bottom: 1px solid var(--line); background: #fff; box-shadow: 0 4px 12px rgb(18 56 58 / .08); }
+.quick-nav ul { display: flex; gap: 6px; margin-block: 0; padding-block: 6px; list-style: none; }
+.quick-nav li { flex: 1 1 0; min-width: 0; }
+.quick-nav a { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 8px; border-radius: 22px; color: var(--ink); font-weight: 700; text-decoration: none; white-space: nowrap; }
+.quick-nav a:hover { background: var(--mint-pale); }
+.quick-nav a[aria-current] { background: var(--ink); color: #fff; }
+.quick-nav svg { flex: none; }
+@media (min-width: 992px) {
+    .quick-nav { display: none; }
+}
+@media (max-width: 991.98px) {
+    .navbar .nav-quick { display: none; }        /* 已經在常用功能列，選單裡不再重複 */
+    html { scroll-padding-top: 72px; }           /* 用鍵盤跳欄位或點錨點時，不會被常用功能列蓋住 */
+}
+@media (max-width: 359.98px) {
+    .quick-nav a { gap: 4px; padding: 0 4px; font-size: .95rem; }
+}
+
 /* ===== 卡片與按鈕 ===== */
 .card { --bs-card-bg: #fff; --bs-card-border-color: var(--line); --bs-card-border-radius: 20px; --bs-card-inner-border-radius: 19px; --bs-card-cap-bg: var(--mint-pale); margin-bottom: 20px; }
 .card > .card-body, .card.card-body { padding: clamp(16px, 2.4vw, 26px); }

@@ -1,6 +1,10 @@
 <!-- templates/base.html -->
-{% macro nav_link(endpoint, text) %}
-<li class="nav-item"><a class="nav-link" href="{{ url_for(endpoint) }}"{% if request.endpoint == endpoint %} aria-current="page"{% endif %}>{{ text }}</a></li>
+{% macro nav_link(endpoint, text, extra_class="") %}
+<li class="nav-item{% if extra_class %} {{ extra_class }}{% endif %}"><a class="nav-link" href="{{ url_for(endpoint) }}"{% if request.endpoint == endpoint %} aria-current="page"{% endif %}>{{ text }}</a></li>
+{% endmacro %}
+{# 手機版固定在上方的常用功能。endpoints 是「算在這一項裡」的頁面，例如編輯單據也算在全部單據 #}
+{% macro quick_link(endpoints, text, icon) %}
+<li><a href="{{ url_for(endpoints[0]) }}"{% if request.endpoint in endpoints %} aria-current="page"{% endif %}><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" d="{{ icon }}"/></svg><span>{{ text }}</span></a></li>
 {% endmacro %}
 <!DOCTYPE html>
 <html lang="zh-TW">
@@ -33,13 +37,13 @@
             <div class="collapse navbar-collapse" id="mainMenu">
                 <ul class="navbar-nav ms-auto align-items-lg-center">
                     {% if current_user.family_memberships|selectattr('is_active')|list %}
-                    {{ nav_link('user.user_index', '每月花費') }}
-                    {{ nav_link('user.user_invoices', '全部單據') }}
+                    {{ nav_link('user.user_index', '每月花費', 'nav-quick') }}
+                    {{ nav_link('user.user_invoices', '全部單據', 'nav-quick') }}
                     {% else %}
-                    {{ nav_link('join.start', '開始記帳') }}
+                    {{ nav_link('join.start', '開始記帳', 'nav-quick') }}
                     {% endif %}
                     {% if not current_user.family_memberships|selectattr('is_active')|selectattr('family_role.value', 'equalto', 'viewer')|list %}
-                    {{ nav_link('invoice.upload_view', '新增單據') }}
+                    {{ nav_link('invoice.upload_view', '新增單據', 'nav-quick') }}
                     {% endif %}
                     {% if current_user.family_memberships|selectattr('is_active')|list %}
                     {{ nav_link('family.family_members', '家庭成員') }}
@@ -62,6 +66,23 @@
             {% endif %}
         </div>
     </nav>
+
+    {% if current_user.is_authenticated %}
+    {# 手機和平板：三個最常用的功能一直留在畫面上方，不用打開選單。導覽列照常在它上面，往下捲時才會捲走 #}
+    <nav class="quick-nav" aria-label="常用功能">
+        <ul class="container">
+            {% if not current_user.family_memberships|selectattr('is_active')|selectattr('family_role.value', 'equalto', 'viewer')|list %}
+            {{ quick_link(['invoice.upload_view'], '新增單據', 'M12 5v14M5 12h14') }}
+            {% endif %}
+            {% if current_user.family_memberships|selectattr('is_active')|list %}
+            {{ quick_link(['user.user_invoices', 'user.user_edit_invoice', 'user.user_invoice_trash', 'invoice.invoice_detail'], '全部單據', 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01') }}
+            {{ quick_link(['user.user_index'], '每月花費', 'M4 20V10M10 20V4M16 20v-7M21 20H3') }}
+            {% else %}
+            {{ quick_link(['join.start'], '開始記帳', 'M5 12h14M13 6l6 6-6 6') }}
+            {% endif %}
+        </ul>
+    </nav>
+    {% endif %}
 
     <main class="container py-4">
         {% block flash_messages %}
