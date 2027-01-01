@@ -1,6 +1,7 @@
 # routes/auth.py
 from flask import Blueprint, render_template, redirect, url_for, request, flash
 from flask_login import login_user, logout_user, login_required, current_user
+from sqlalchemy import func
 from werkzeug.security import check_password_hash
 from database.models.user import User
 from database.services.CRUD.services import user_service
@@ -35,8 +36,9 @@ def login():
         password = request.form.get("password", "")
         remember = bool(request.form.get("remember"))
 
+        # 帳號不分大小寫：手機鍵盤常把第一個字母自動變大寫（Admin），註冊時也已經不允許只差大小寫的帳號
         user = User.query.filter(
-            (User.username == identifier) | (User.email == identifier.lower()) | (User.email == identifier)
+            (func.lower(User.username) == identifier.lower()) | (User.email == identifier.lower()) | (User.email == identifier)
         ).first()
 
         # google 登入的帳號可能沒有 password_hash，這裡一併防呆

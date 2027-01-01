@@ -11,7 +11,7 @@
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <div class="mb-3">
                         <label class="form-label" for="identifier">帳號 / Email</label>
-                        <input type="text" name="identifier" id="identifier" class="form-control" autocomplete="username" required autofocus>
+                        <input type="text" name="identifier" id="identifier" class="form-control" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required autofocus>
                     </div>
                     <div class="mb-3">
                         <label class="form-label" for="password">密碼</label>
