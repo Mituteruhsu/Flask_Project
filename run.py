@@ -71,7 +71,9 @@ try:
     from sqlalchemy.engine import make_url
     make_url(DATABASE_URL)
 except Exception:
-    raise SystemExit(_describe_bad_url(DATABASE_URL)) from None
+    print(_describe_bad_url(DATABASE_URL), flush=True)
+    # 結束碼 3 讓 gunicorn 直接停下，不會一直重開；Render 會保留上一版網站
+    raise SystemExit(3) from None
 app.config['SQLALCHEMY_DATABASE_URI'] = DATABASE_URL
 if not DATABASE_URL.startswith("sqlite"):
     # 雲端資料庫（例如 Neon）閒置時會休眠並切斷連線，使用前先確認連線還活著
