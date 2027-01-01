@@ -57,7 +57,21 @@ def _clean_database_url(value):
     return value
 
 
+def _describe_bad_url(value):
+    """ 網址格式不對時，說明它長什麼樣子，但不印出內容（裡面可能有密碼） """
+    scheme = value.split("://", 1)[0] if "://" in value else None
+    return (f"DATABASE_URL 格式不對：長度 {len(value)}，"
+            f"{'開頭是 ' + scheme + '://' if scheme and scheme.isascii() and scheme.replace('+', '').isalnum() else '沒有 xxx:// 開頭'}，"
+            f"{'有' if '@' in value else '沒有'} @，{'有' if ' ' in value else '沒有'}空格，"
+            f"{'有' if 'host=' in value else '沒有'} host=。應該是 postgresql://使用者:密碼@主機/資料庫?sslmode=require")
+
+
 DATABASE_URL = _clean_database_url(os.environ.get('DATABASE_URL')) or f"sqlite:///{DB_PATH}"
+try:
+    from sqlalchemy.engine import make_url
+    make_url(DATABASE_URL)
+except Exception:
+    raise SystemExit(_describe_bad_url(DATABASE_URL)) from None
 app.config['SQLALCHEMY_DATABASE_URI'] = DATABASE_URL
 if not DATABASE_URL.startswith("sqlite"):
     # 雲端資料庫（例如 Neon）閒置時會休眠並切斷連線，使用前先確認連線還活著
