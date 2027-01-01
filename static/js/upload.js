@@ -229,7 +229,10 @@ deleteChosen.addEventListener("click", () => {
     for (const photo of chosen) remove(photo);
     isDeleting = false;
     showProgress();
-    focusNext();
+    // 剩下的卡片維持原本收起或打開的樣子，只把焦點放在下一張的標題上，不自動打開
+    const [next] = photos.filter(({ root }) => root?.isConnected);
+    const heading = next?.root.querySelector("summary");
+    (heading ?? photoInput).focus({ preventScroll: true });
 });
 chooseAll.addEventListener("click", () => {
     const ready = readyPhotos();
