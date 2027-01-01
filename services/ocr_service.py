@@ -19,6 +19,10 @@ class OCRService:
     # 平均信心低於這個值，就把照片上下顛倒再讀一次
     DOUBTFUL_SCORE = 0.9
 
+    # 記憶體小的主機用環境變數調低：OCR_MAX_SIDE 是偵測時照片的長邊，OCR_THREADS 是運算執行緒數
+    MAX_SIDE = int(os.environ.get("OCR_MAX_SIDE", "2000"))
+    THREADS = int(os.environ.get("OCR_THREADS", "4"))
+
     _engine = None
     _lock = Lock()
 
@@ -27,7 +31,7 @@ class OCRService:
         """ 模型只載入一次 """
         with cls._lock:
             if cls._engine is None:
-                cls._engine = TinyPPOCR(cls.DET_MODEL, cls.REC_MODEL)
+                cls._engine = TinyPPOCR(cls.DET_MODEL, cls.REC_MODEL, threads=cls.THREADS, max_side=cls.MAX_SIDE)
         return cls._engine
 
     @classmethod

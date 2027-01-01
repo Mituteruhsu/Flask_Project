@@ -1,6 +1,7 @@
 # services/invoice_service.py
 import os
 import tempfile
+from threading import Lock
 from services.image_service import ImageService
 from services.qr_service import QRService
 from services.ocr_service import OCRService
@@ -14,8 +15,16 @@ def method_label(method):
 
 
 class InvoiceService:
+    # 一次只處理一張照片：照片與模型都很吃記憶體，同時處理兩張可能超過小主機的上限
+    _working = Lock()
+
     @classmethod
     def recognize(cls, image_file):
+        with cls._working:
+            return cls._recognize(image_file)
+
+    @classmethod
+    def _recognize(cls, image_file):
         """
         負責整合 QR Code 辨識與 AI-OCR 辨識的流程
         1. 先進行圖片預處理

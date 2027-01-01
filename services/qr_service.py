@@ -19,6 +19,8 @@ class QRService:
     ITEM_HEADER = re.compile(r':([^:]*):(\d+):(\d+):(\d)(?::|$)')
     RIGHT_MARK = "**"
     CODE_TYPES = {"0": "Big5", "1": "UTF-8", "2": "Base64"}
+    # 重試時放大後的長邊上限；一般手機照片（4032）放大 1.5 倍，小照片仍然放大 2 倍
+    ENLARGE_LIMIT = 6000
 
     @staticmethod
     def decode_qrcode(img):
@@ -26,8 +28,13 @@ class QRService:
         lefts, rights = QRService._read_codes(img)
         if not lefts or not rights:
             # 收據上的 QR Code 很小，少讀到一個時放大再試一次
-            bigger = img.resize((img.width * 2, img.height * 2), Image.BICUBIC)
+            # 先轉灰階再放大（zbar 本來就只看灰階），記憶體只要彩色的三分之一；長邊最多放大到 ENLARGE_LIMIT
+            scale = min(2.0, QRService.ENLARGE_LIMIT / max(img.size))
+            gray = img.convert("L")
+            bigger = gray.resize((round(img.width * scale), round(img.height * scale)), Image.BICUBIC) if scale > 1 else gray
+            del gray
             retried = QRService._read_codes(bigger)
+            del bigger
             lefts, rights = lefts or retried[0], rights or retried[1]
         print(f"QR Code：左方 {len(lefts)} 個，右方 {len(rights)} 個")
         if not lefts:

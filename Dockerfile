@@ -5,7 +5,13 @@ FROM python:3.13-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     # 測試資料庫放在程式資料夾外面；Render 免費方案重開就清空，正好只留測試資料
-    DATABASE_URL=sqlite:////data/test.db
+    DATABASE_URL=sqlite:////data/test.db \
+    # 免費方案只有 512 MB 記憶體：照片長邊縮到 2000、OCR 偵測用 1600、只開一個運算執行緒
+    IMAGE_MAX_SIDE=2000 \
+    OCR_MAX_SIDE=1600 \
+    OCR_THREADS=1 \
+    # 限制 glibc 的記憶體區塊數，多執行緒時記憶體不會越用越多
+    MALLOC_ARENA_MAX=2
 
 # pyzbar 需要系統的 zbar 函式庫來讀 QR Code
 RUN apt-get update \
@@ -21,4 +27,4 @@ RUN mkdir -p /data
 
 # Render 會用環境變數 PORT 告訴程式要聽哪個埠（預設 10000）
 # 記憶體小，只開一個 worker，讓 OCR 模型只載入一份；辨識可能較慢，timeout 放寬
-CMD gunicorn run:app --bind 0.0.0.0:${PORT:-10000} --workers 1 --threads 4 --timeout 180
+CMD gunicorn run:app --bind 0.0.0.0:${PORT:-10000} --workers 1 --threads 2 --timeout 180
