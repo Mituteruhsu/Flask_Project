@@ -55,9 +55,15 @@ class FamilyMember(db.Model, TimestampMixin):
         return self.family_role == FamilyRole.PARENT and not owner_is_here
 
     def can_edit_record(self, record) -> bool:
-        """業務層權限判斷：家長可編輯自己家庭的全部，其他人只能編輯自己的（唯讀家人是加入前存的）"""
+        """
+        業務層權限判斷：家長可編輯自己家庭的全部，其他人只能編輯自己的（唯讀家人是加入前存的）。
+        單據記在別的家庭時（以前待過的家庭），誰都不能在這裡修改；被移除的家人存的單據留在家裡，由家長管理
+        """
+        family_id = getattr(record, "family_id", None)       # 信用卡沒有這個欄位
+        if family_id is not None and family_id != self.family_id:
+            return False
         if self.family_role == FamilyRole.PARENT:
-            return any(member.user_id == record.user_id for member in self.family.members)
+            return family_id == self.family_id or any(member.user_id == record.user_id for member in self.family.members)
         return record.user_id == self.user_id
 
     def __repr__(self):

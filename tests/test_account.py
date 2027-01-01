@@ -157,14 +157,14 @@ def test_a_family_made_by_mistake_can_be_deleted_to_join_the_right_one():
     assert len(export(mom, "invoices")) == 1            # 單據沒有不見，跟著本人加入新的家
 
 
-def test_leaving_takes_only_your_own_records():
+def test_leaving_keeps_your_records_in_the_family_and_shows_you_only_your_own():
     mom, kid = add_user("mom", "許家", FamilyRole.PARENT), add_user("kid", "許家", FamilyRole.CHILD)
     save(mom)
     save(kid, 發票號碼="CD12345678", 已確認=True)
-    assert "你存的 1 張單據" in page(kid.get("/family/settings"))
+    assert "你存的 1 張單據會留在家裡的紀錄" in page(kid.get("/family/settings"))
     kid.post("/family/leave")
-    assert [row["記錄人"] for row in export(mom, "invoices")] == ["mom"]
-    assert len(export(kid, "invoices")) == 1
+    assert sorted(row["記錄人"] for row in export(mom, "invoices")) == ["kid", "mom"]      # 已經發生的花費留在家裡
+    assert [row["發票號碼"] for row in export(kid, "invoices")] == ["CD12345678"]       # 只看得到自己的
 
 
 def test_suspended_member_can_leave():
@@ -180,3 +180,48 @@ def test_removing_someone_warns_about_their_records():
     mom, kid = add_user("mom", "許家", FamilyRole.PARENT), add_user("kid", "許家", FamilyRole.CHILD)
     save(kid)
     assert "\\u5b58\\u7684 1 \\u5f35" in page(mom.get("/family/members"))        # 存的 1 張
+
+
+
+# ==================== 移除家人：單據留在家裡，對方只看得到自己的 ====================
+def test_removed_member_records_stay_with_the_family_and_the_member_sees_only_their_own():
+    from test_stats import add
+    mom, kid = add_user("mom", "許家", FamilyRole.PARENT), add_user("kid", "許家", FamilyRole.CHILD)
+    save(mom)
+    save(kid, 發票號碼="CD12345678", 已確認=True)
+    old = add("kid", "2026-06-01", "300", number="NA")             # 以前的資料沒有記家庭（family_id 是 NULL）
+    ids = {row["發票號碼"]: row["發票編號"] for row in export(mom, "invoices")}
+    mom.post(f"/family/members/{member_id('kid')}/delete")
+
+    # 家裡：以前的花費不會變少，家長還能修改
+    assert sorted(row["記錄人"] for row in export(mom, "invoices")) == ["kid", "kid", "mom"]
+    assert "300" in page(mom.get("/user/invoices"))
+    assert mom.get(f"/user/invoices/{ids['CD12345678']}/edit").status_code == 200
+
+    # 被移除的人：看得到自己存過的（下載、明細），看不到也改不了家人的
+    assert sorted(row["發票號碼"] for row in export(kid, "invoices")) == ["CD12345678", "NA"]
+    assert kid.get(f"/invoice/{ids['CD12345678']}").status_code == 200
+    assert kid.get(f"/invoice/{ids['AB12345678']}").status_code == 404
+    assert kid.get("/user/invoices").location == "/start"
+    assert kid.get(f"/user/invoices/{old}/edit").status_code == 302
+
+    # 加入別的家庭後，以前的單據不會跟過去，也不能在那裡修改
+    dad = add_user("dad", "林家", FamilyRole.PARENT)
+    kid.post(invite(dad), data={"nickname": "小明"})
+    assert member("kid")[0] == "林家"
+    assert "CD12345678" not in page(dad.get("/user/invoices")) and "300" not in page(dad.get("/user/invoices"))
+    assert kid.get(f"/user/invoices/{ids['CD12345678']}/edit").status_code in (403, 404)
+    assert dad.get(f"/invoice/{ids['CD12345678']}").status_code == 404
+    # 新家庭存的照常算新家庭的
+    save(kid, 發票號碼="EF12345678", 已確認=True)
+    assert [row["發票號碼"] for row in export(dad, "invoices")] == ["EF12345678"]
+    assert "CD12345678" in page(mom.get("/user/invoices"))
+
+
+def test_deleting_a_family_gives_its_records_back_to_the_people_who_saved_them():
+    mom, kid = add_user("mom", "許家", FamilyRole.PARENT), add_user("kid", "許家", FamilyRole.CHILD)
+    save(kid)
+    mom.post(f"/family/members/{member_id('kid')}/delete")
+    mom.post("/family/leave")                                          # 只剩自己，整個家庭刪除
+    assert count(Family) == 0
+    assert len(export(kid, "invoices")) == 1

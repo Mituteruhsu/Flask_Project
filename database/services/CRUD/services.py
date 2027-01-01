@@ -98,10 +98,12 @@ class FamilyMemberService(BaseService):
 
     def leave(self, member: FamilyMember) -> str | None:
         """
-        離開家庭；沒有別人時整個家庭一起刪除。單據屬於存的人，會跟著離開，不會刪除。
+        離開家庭；沒有別人時整個家庭一起刪除，單據回到存的人身上。
+        家庭還在時，在這個家庭存的單據是家裡已經發生的花費，留在家庭；離開的人只看得到自己存的。
         不能離開時回傳原因
         """
         if len(member.family.members) == 1:
+            InvoiceService().release_family(member.family_id)
             db.session.delete(member.family)
         elif member.is_owner:
             if not any(other.is_active for other in member.family.members if other is not member):
@@ -110,6 +112,7 @@ class FamilyMemberService(BaseService):
         elif self.is_last_active_parent(member):
             return "家庭至少要有一位啟用中的家長，請主人先指定另一位家長"
         else:
+            InvoiceService().keep_in_family(member.user_id, member.family_id)
             db.session.delete(member)
         db.session.commit()
         return None
@@ -182,13 +185,31 @@ class InvoiceService(BaseService):
     def __init__(self):
         super().__init__(InvoiceRecord)
 
+    @staticmethod
+    def visible_in_family(family_id: int):
+        """
+        家庭看得到的單據：記在這個家庭的，加上還沒記在任何家庭、而存的人是這個家庭成員的。
+        被移除或離開的家人存的單據已經記在家庭裡，所以還在；對方加入別的家庭時，這些單據不會跟過去
+        """
+        members = db.select(FamilyMember.user_id).where(FamilyMember.family_id == family_id)
+        return (InvoiceRecord.family_id == family_id) | (
+            InvoiceRecord.family_id.is_(None) & InvoiceRecord.user_id.in_(members))
+
+    def keep_in_family(self, user_id: int, family_id: int):
+        """ 家人被移除或離開前呼叫：對方在這個家庭存的單據（含垃圾桶）留在家庭；由呼叫的人 commit """
+        db.session.execute(db.update(InvoiceRecord).where(
+            InvoiceRecord.user_id == user_id, InvoiceRecord.family_id.is_(None)).values(family_id=family_id))
+
+    def release_family(self, family_id: int):
+        """ 刪除家庭前呼叫：記在這個家庭的單據回到存的人身上；由呼叫的人 commit """
+        db.session.execute(db.update(InvoiceRecord).where(
+            InvoiceRecord.family_id == family_id).values(family_id=None))
+
     def get_family_invoices(self, family_id: int, is_deleted: bool = False, limit: int = None):
-        """ 查詢特定家庭的發票紀錄 (封裝原本寫在路由內的三表 Join) """
+        """ 家庭的單據，新存的在前；哪些算家庭的見 visible_in_family """
         stmt = (
             db.select(InvoiceRecord)
-            .join(User, InvoiceRecord.user_id == User.id)
-            .join(FamilyMember, FamilyMember.user_id == User.id)
-            .filter(FamilyMember.family_id == family_id, InvoiceRecord.is_deleted == is_deleted)
+            .filter(self.visible_in_family(family_id), InvoiceRecord.is_deleted == is_deleted)
             .order_by(InvoiceRecord.created_at.desc())
         )
         if limit:
@@ -209,10 +230,10 @@ class InvoiceService(BaseService):
         """
         if document_kind != INVOICE or invoice_num == NO_NUMBER:
             return None
-        families = db.select(FamilyMember.family_id).where(FamilyMember.user_id == user_id)
-        relatives = db.select(FamilyMember.user_id).where(FamilyMember.family_id.in_(families))
+        family_id = db.session.scalar(db.select(FamilyMember.family_id).where(FamilyMember.user_id == user_id))
+        mine = (InvoiceRecord.user_id == user_id) & InvoiceRecord.family_id.is_(None)
         stmt = db.select(InvoiceRecord).where(
-            (InvoiceRecord.user_id == user_id) | InvoiceRecord.user_id.in_(relatives),
+            (mine | self.visible_in_family(family_id)) if family_id else mine,
             InvoiceRecord.document_kind == INVOICE,
             InvoiceRecord.invoice_num == invoice_num, InvoiceRecord.invoice_date == invoice_date,
             InvoiceRecord.is_deleted.is_(False), InvoiceRecord.id != (exclude_id or 0))
@@ -221,7 +242,7 @@ class InvoiceService(BaseService):
     def trash_duplicates(self, user_id: int) -> int:
         """ 剛加入家庭的人和家人存過同一張發票時，把這個人的那張放進垃圾桶，回傳張數；由呼叫的人 commit """
         moved = 0
-        for invoice in self.filter_by(user_id=user_id, is_deleted=False):
+        for invoice in self.filter_by(user_id=user_id, is_deleted=False, family_id=None):   # 留在以前家庭的不算
             if self.find_duplicate(user_id, invoice.document_kind, invoice.invoice_num, invoice.invoice_date,
                                    exclude_id=invoice.id):
                 invoice.is_deleted, invoice.deleted_at = True, datetime.now()

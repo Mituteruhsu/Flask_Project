@@ -129,8 +129,9 @@ def family_delete_member(member_id):
         flash("家庭至少要有一位啟用中的家長，不能移除", "warning")
         return redirect(url_for("family.family_members"))
     nickname = target.nickname
+    invoice_service.keep_in_family(target.user_id, target.family_id)      # 已經發生的花費留在家裡
     family_member_service.delete(target.id)
-    flash(f"已將「{nickname}」移出家庭，對方存的單據也一起離開了", "success")
+    flash(f"已將「{nickname}」移出家庭。對方存的單據留在家裡的紀錄，對方之後只看得到自己存的，看不到家人的", "success")
     return redirect(url_for("family.family_members"))
 
 # --------- 所有成員：家庭設定（自己的暱稱、離開）；主人另外可以改名稱、交出主人 ----------

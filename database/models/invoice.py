@@ -39,6 +39,9 @@ class InvoiceRecord(db.Model, TimestampMixin, SoftDeleteMixin):
     category: Mapped[str] = mapped_column(String(20), nullable=True)                           # 整張的分類 (CATEGORY_LABELS 的 key)，有品項時是 NULL
     payer_user_id: Mapped[int] = mapped_column(Integer, ForeignKey('users.id'), nullable=True)  # 付錢的人；NULL 是沒有指定的舊資料，見 payer_id
     payment_method: Mapped[str] = mapped_column(String(40), nullable=True)                     # 付款方式的文字，見 services/payment.py；NULL 是沒有記
+    # 屬於哪個家庭的紀錄。NULL 是以前的資料或沒有家庭時存的，跟著存的人（存的人在哪個家庭就算哪個家庭）；
+    # 有值時留在那個家庭，存的人被移除或離開後也一樣。見 InvoiceService.visible_in_family
+    family_id: Mapped[int] = mapped_column(Integer, ForeignKey('families.id'), nullable=True, index=True)
     
     # --- 系統管理與第三方整合必備欄位 ---
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)               # 本地資料庫建立時間

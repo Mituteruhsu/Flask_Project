@@ -52,7 +52,7 @@
     <a href="{{ url_for('family.family_members') }}" class="btn btn-outline-dark">管理家庭成員</a>
     {% endif %}
     {% else %}
-    <p>你存的 {{ saved_count }} 張單據會跟著你離開，不再算進這個家的花費。要回來的話，需要主人再邀請你。</p>
+    <p>你存的 {{ saved_count }} 張單據會留在家裡的紀錄，繼續算進這個家的花費。離開後你只看得到自己存過的單據（可以下載），看不到家人的。要回來的話，需要主人再邀請你。</p>
     {% endif %}
     {% if alone or not membership.is_owner %}
     <form method="POST" action="{{ url_for('family.family_leave') }}"

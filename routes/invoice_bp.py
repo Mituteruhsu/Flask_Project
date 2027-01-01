@@ -124,7 +124,8 @@ def save_invoice():
                 return refuse("".join(filter(None, questions)), 409, needs_confirm=True,
                               detail_url=similar and detail_url(similar))
         add_card(record, new_card)
-        saved = invoice_service.create(**record, **scan_originals(data), user_id=current_user.id)
+        saved = invoice_service.create(**record, **scan_originals(data), user_id=current_user.id,
+                                       family_id=membership.family_id if membership else None)
     except SQLAlchemyError:
         db.session.rollback()
         current_app.logger.exception("單據儲存失敗")
@@ -169,11 +170,15 @@ def invoice_detail(invoice_id):
         back_url=back_url("user.user_invoices" if membership else "join.start"))
 
 def _can_view(invoice):
+    """ 自己存的一定看得到（離開家庭後也是）；家人存的要是這個家庭的紀錄 """
     if invoice.user_id == current_user.id:
         return True
     membership = get_active_membership()
-    return membership is not None and FamilyMember.query.filter_by(
-        family_id=membership.family_id, user_id=invoice.user_id).first() is not None
+    if membership is None:
+        return False
+    if invoice.family_id is not None:
+        return invoice.family_id == membership.family_id
+    return FamilyMember.query.filter_by(family_id=membership.family_id, user_id=invoice.user_id).first() is not None
 
 @invoice_bp.route('/export.csv', methods=['GET'])
 @login_required

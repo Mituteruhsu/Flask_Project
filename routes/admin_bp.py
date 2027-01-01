@@ -215,6 +215,7 @@ def admin_edit_family(family_id):
 @admin_required
 def admin_delete_family(family_id):
     family = Family.query.get_or_404(family_id)
+    invoice_service.release_family(family.id)   # 記在這個家庭的單據回到存的人身上
     db.session.delete(family)  # cascade="all, delete-orphan" 會一併刪除 FamilyMember
     db.session.commit()
     flash(f"已刪除家庭「{family.name}」", "success")
