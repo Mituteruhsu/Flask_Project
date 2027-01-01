@@ -11,10 +11,18 @@
 <h1 class="page-title mb-3">新增單據</h1>
 <section class="card">
     <div class="card-body">
-        <label for="photos" class="form-label">選擇照片（一次最多 10 張，一張照片只拍一張單據）</label>
-        <input type="file" id="photos" class="form-control" multiple accept="image/jpeg,image/png,image/webp">
-        <p class="form-text">發票、收據、三聯單都可以。照片只用來讀取內容，不會儲存。</p>
-        <button type="button" id="fillIn" class="btn btn-outline-dark mb-3">＋ 沒有照片，自己填寫</button>
+        {# 手機上直接開相機；電腦沒有相機按鈕，選照片就是主要的按鈕。input 藏起來但鍵盤仍然按得到 #}
+        <div class="pick-buttons">
+            <input type="file" id="camera" class="visually-hidden" accept="image/jpeg,image/png,image/webp" capture="environment">
+            <label for="camera" class="btn btn-dark pick-camera">
+                <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>
+                拍照
+            </label>
+            <input type="file" id="photos" class="visually-hidden" multiple accept="image/jpeg,image/png,image/webp">
+            <label for="photos" class="btn btn-outline-dark pick-album">從相簿選照片（可多張）</label>
+            <button type="button" id="fillIn" class="btn btn-outline-dark">＋ 沒有照片，自己填寫</button>
+        </div>
+        <p class="form-text mb-3">發票、收據、三聯單都可以，一次最多 10 張，一張照片只拍一張單據。照片只用來讀取內容，不會儲存。</p>
         <p id="tooMany" class="field-error" role="alert" hidden></p>
         <p id="progress" class="mb-0 fw-bold" role="status"></p>
         <p id="savedLink" class="mt-2 mb-0" hidden>

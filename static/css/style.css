@@ -75,6 +75,10 @@ a:focus-visible, button:focus-visible, .btn:focus-visible, .navbar-toggler:focus
 .quick-nav svg { flex: none; }
 @media (min-width: 992px) {
     .quick-nav { display: none; }
+    .navbar .nav-cta { margin-right: 6px; }
+    .navbar .nav-cta .nav-link { padding: 0 18px; border-radius: 22px; background: var(--ink); color: #fff; }
+    .navbar .nav-cta .nav-link:hover { background: #1f5558; }
+    .navbar .nav-cta .nav-link[aria-current] { box-shadow: 0 0 0 3px #fff; }
 }
 @media (max-width: 991.98px) {
     .navbar .nav-quick { display: none; }        /* 已經在常用功能列，選單裡不再重複 */
@@ -164,6 +168,7 @@ a:focus-visible, button:focus-visible, .btn:focus-visible, .navbar-toggler:focus
 .summary-text strong { font-size: 1.5em; font-weight: 900; line-height: 1.2; white-space: nowrap; }
 .summary-note { margin-bottom: 2px; color: var(--ink-soft); }
 .summary-note + .btn { margin-top: 16px; }
+.summary-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .summary-warning { margin: 14px 0 0; padding: 10px 16px; border-radius: 12px; background: #fff6c2; }
 
 .switch { display: flex; gap: 6px; max-width: 460px; margin-bottom: 20px; padding: 5px; border: 1px solid var(--line); border-radius: 30px; background: #fff; }
@@ -243,6 +248,20 @@ html { scroll-padding-bottom: 90px; }            /* 用鍵盤跳欄位時，不�
     .save-bar .btn { flex: 1; }
 }
 
+/* ===== 新增單據：拍照、選照片、自己填寫 ===== */
+.pick-buttons { display: flex; flex-wrap: wrap; gap: 10px; }
+.pick-buttons label { gap: 8px; cursor: pointer; }
+.pick-camera { min-height: 52px; font-size: 1.1rem; }
+.pick-buttons input:focus-visible + label { outline: 3px solid var(--ink); outline-offset: 3px; }
+@media (max-width: 575.98px) {
+    .pick-buttons > * { flex: 1 1 100%; }
+}
+/* 電腦沒有相機：不顯示拍照，選照片改成主要按鈕 */
+@media (hover: hover) and (pointer: fine) {
+    .pick-camera { display: none; }
+    .pick-album { --bs-btn-color: #fff; --bs-btn-bg: var(--ink); --bs-btn-border-color: var(--ink); --bs-btn-hover-bg: #1f5558; --bs-btn-hover-color: #fff; }
+}
+
 /* ===== 掃描單據：每張照片一張卡片 ===== */
 .photo-head { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 16px; }
 summary.photo-head { grid-template-columns: 56px minmax(0, 1fr) auto 20px; cursor: pointer; list-style: none; }
@@ -254,6 +273,9 @@ summary.photo-head::-webkit-details-marker { display: none; }
 .photo-pick input { width: 26px; height: 26px; margin: 0; border: 2px solid var(--ink); cursor: pointer; }
 .photo-item summary.photo-head { padding-left: 60px; }
 .photo-item .save-bar { position: static; }          /* 儲存鈕固定在整頁下方，卡片裡的不用再固定 */
+#cards.single .photo-pick { display: none; }        /* 只有一張時不用打勾 */
+#cards.single .photo-item summary.photo-head { padding-left: 16px; }
+#cards.single .photo-item .save-bar { position: sticky; }   /* 只有一張時，卡片裡的儲存鈕固定在下方 */
 .choose-bar { position: sticky; bottom: 0; z-index: 2; display: flex; flex-flow: row wrap; align-items: center; gap: 10px; padding: 12px 16px; box-shadow: 0 -4px 16px rgb(0 0 0 / .12); }
 .choose-bar[hidden] { display: none; }
 .choose-bar p { flex: 1 1 220px; }
@@ -287,9 +309,15 @@ span.photo-thumb { display: grid; place-items: center; background: var(--mint); 
 .viewer-stage.zoomed img { width: 250%; max-width: none; max-height: none; cursor: zoom-out; }
 
 /* ===== 全部單據 ===== */
-.filters .card-body { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 16px; }
-.filter-actions { display: flex; flex-wrap: wrap; grid-column: 1 / -1; align-items: center; gap: 12px; }
-.filter-actions .form-check { margin: 0 auto 0 0; }
+.filters .card-body { display: flex; flex-direction: column; gap: 14px; }
+.filter-main { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 14px 16px; }
+.more-filters > summary { width: fit-content; min-height: 44px; padding: 9px 0; font-weight: 700; cursor: pointer; }
+.filter-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 16px; padding-top: 4px; }
+.filter-grid .form-check { grid-column: 1 / -1; }
+.filter-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+@media (min-width: 768px) {
+    .more-filters[open] > summary { display: none; }       /* 電腦版一直打開，不需要收合的按鈕 */
+}
 .result-text { font-size: 1.1rem; font-weight: 700; }
 .pager { margin-top: 16px; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; }
 
@@ -301,12 +329,11 @@ span.photo-thumb { display: grid; place-items: center; background: var(--mint); 
     .nav-user { justify-content: space-between; padding-block: 8px; }
 }
 @media (max-width: 767.98px) {
-    .filters .card-body { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .filters .card-body > div:first-child { grid-column: 1 / -1; }
+    .filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 575.98px) {
     .month-picker { width: 100%; }
-    .filter-actions .form-check { flex: 1 0 100%; }
+    .filter-main { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .filter-actions .btn { flex: 1; }
     .bar-row { grid-template-columns: 5.2em minmax(0, 1fr) auto; gap: 8px; }
     .bar-total { grid-template-columns: 1fr auto; }

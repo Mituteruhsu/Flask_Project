@@ -381,3 +381,23 @@ def test_editing_and_deleting_return_to_the_filtered_list(mom):
     assert mom.post(f"/user/invoices/{record}/delete", data={"next": "//evil.example/"}).location == "/user/"
     record = add("mom", "2026-06-01", "10")
     assert mom.post(f"/user/invoices/{record}/delete", data={"next": back}).location == back
+
+
+# ==================== 全部單據的篩選與列表名稱 ====================
+def test_whole_month_shows_in_the_month_menu_and_other_conditions_are_counted(mom):
+    from werkzeug.datastructures import MultiDict
+    criteria = InvoiceFilter.from_args(MultiDict({"month": "2026-02", "kind": "receipt"}))
+    assert criteria.whole_month == "2026-02" and criteria.extra_count == 1
+    criteria = InvoiceFilter.from_args(MultiDict({"start": "2026-02-01", "end": "2026-02-27"}))
+    assert criteria.whole_month is None and criteria.extra_count == 2
+    add("mom", "2026-02-10", "100")                                   # 月份選單只列有單據的月份
+    page = mom.get("/user/invoices?month=2026-02").text
+    assert '<option value="2026-02" selected>' in page and "<details class=\"more-filters\">" in page
+    assert "<details class=\"more-filters\" open>" in mom.get("/user/invoices?category=飲食").text
+
+
+def test_list_names_a_receipt_by_its_shop_or_items(mom):
+    add("mom", "2026-06-01", "225", "鮮奶:2:90:吐司:1:45", number="AB12345678")
+    add("mom", "2026-06-02", "80", number="NA", shop_name="巷口麵店", document_kind="receipt")
+    page = text(mom.get("/user/invoices"))
+    assert "鮮奶等2項發票AB12345678" in page and "巷口麵店收據" in page and "收據NA" not in page

@@ -66,14 +66,23 @@ class Entry:
         return self.day is not None and self.amount is not None
 
     @property
-    def second_line(self):
-        """列表的第二行：店名；沒有店名又沒有號碼時寫買了什麼，才分得出是哪一張"""
-        if self.invoice.shop_name or self.invoice.invoice_num != NO_NUMBER:
+    def title(self):
+        """列表上一眼認得出的名稱：店名；沒有店名時寫買了什麼；都沒有就寫分類。None 時改用種類和號碼"""
+        if self.invoice.shop_name:
             return self.invoice.shop_name
         items = read_items(self.invoice)
-        if not items:
-            return whole_category(self.invoice)
-        return items[0].name + (f" 等 {len(items)} 項" if len(items) > 1 else "")
+        if items:
+            return items[0].name + (f" 等 {len(items)} 項" if len(items) > 1 else "")
+        category = whole_category(self.invoice)
+        return None if category == UNCATEGORIZED else category
+
+    @property
+    def number_text(self):
+        """種類與號碼放在名稱下面的小字；沒有號碼就只寫種類"""
+        kind = DOCUMENT_KINDS.get(self.invoice.document_kind)
+        label = kind.label if kind else ""
+        number = self.invoice.invoice_num
+        return f"{label} {number}".strip() if number and number != NO_NUMBER else label
 
 
 def read_invoices(invoices):
@@ -304,6 +313,20 @@ class InvoiceFilter:
                    args.get("member", type=int), args.get("number", "").strip(),
                    bool(args.get("unreadable")), args.get("payer", type=int),
                    args.get("payment", "").strip())
+
+    @property
+    def whole_month(self):
+        """日期剛好是一整個月時回傳 'YYYY-MM'，讓月份選單顯示選了哪個月"""
+        if not (self.start and self.end) or self.start[:7] != self.end[:7] or not self.start.endswith("-01"):
+            return None
+        year, month = int(self.start[:4]), int(self.start[5:7])
+        return self.start[:7] if self.end == f"{self.start[:7]}-{monthrange(year, month)[1]}" else None
+
+    @property
+    def extra_count(self):
+        """「更多條件」裡選了幾個（月份和搜尋字以外的條件）"""
+        dates = 0 if self.whole_month else bool(self.start) + bool(self.end)
+        return dates + sum(map(bool, (self.kind, self.category, self.member, self.unreadable, self.payer, self.payment)))
 
     def to_args(self):
         """換頁連結用的參數，沒有填的不放"""

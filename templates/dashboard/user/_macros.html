@@ -17,12 +17,13 @@
 </ul>
 {% endmacro %}
 
-{# 是哪一張單據：種類、號碼，以及店名或買了什麼。垃圾桶裡的打不開明細，不放連結 #}
+{# 是哪一張單據：先寫店名或買了什麼，種類和號碼放在下面的小字。垃圾桶裡的打不開明細，不放連結 #}
 {% macro document_name(invoice) %}{{ invoice.document_kind|kind_label }} {{ invoice.invoice_num }}{% endmacro %}
 {% macro document_cell(entry, has_link=True) %}
 {% set invoice = entry.invoice %}
-{% if has_link %}<a href="{{ url_for('invoice.invoice_detail', invoice_id=invoice.id, next=request.full_path) }}" aria-label="看{{ document_name(invoice) }} 的明細">{{ document_name(invoice) }}</a>{% else %}{{ document_name(invoice) }}{% endif %}
-{% if entry.second_line %}<small class="d-block text-muted">{{ entry.second_line }}</small>{% endif %}
+{% set name = entry.title or document_name(invoice) %}
+{% if has_link %}<a href="{{ url_for('invoice.invoice_detail', invoice_id=invoice.id, next=request.full_path) }}" aria-label="看{{ name }}（{{ document_name(invoice) }}）的明細">{{ name }}</a>{% else %}{{ name }}{% endif %}
+{% if entry.title %}<small class="d-block text-muted">{{ entry.number_text }}</small>{% endif %}
 {% endmacro %}
 
 {# 刪除按鈕：先確認，再放進垃圾桶，之後回到 next #}

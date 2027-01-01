@@ -36,14 +36,15 @@
                     aria-controls="mainMenu" aria-expanded="false">選單</button>
             <div class="collapse navbar-collapse" id="mainMenu">
                 <ul class="navbar-nav ms-auto align-items-lg-center">
+                    {# 順序和手機的常用功能列相同：新增、全部、每月；新增單據在電腦版是醒目的按鈕 #}
+                    {% if not current_user.family_memberships|selectattr('is_active')|selectattr('family_role.value', 'equalto', 'viewer')|list %}
+                    {{ nav_link('invoice.upload_view', '新增單據', 'nav-quick nav-cta') }}
+                    {% endif %}
                     {% if current_user.family_memberships|selectattr('is_active')|list %}
-                    {{ nav_link('user.user_index', '每月花費', 'nav-quick') }}
                     {{ nav_link('user.user_invoices', '全部單據', 'nav-quick') }}
+                    {{ nav_link('user.user_index', '每月花費', 'nav-quick') }}
                     {% else %}
                     {{ nav_link('join.start', '開始記帳', 'nav-quick') }}
-                    {% endif %}
-                    {% if not current_user.family_memberships|selectattr('is_active')|selectattr('family_role.value', 'equalto', 'viewer')|list %}
-                    {{ nav_link('invoice.upload_view', '新增單據', 'nav-quick') }}
                     {% endif %}
                     {% if current_user.family_memberships|selectattr('is_active')|list %}
                     {{ nav_link('family.family_members', '家庭成員') }}

@@ -79,7 +79,7 @@ function linkLabels(root) {
  * 一開始和每次內容改變時，用 { kind, day, total, complete } 呼叫 onChange；網站沒有接受時呼叫 onRefused。
  * saveText 是儲存鈕的字，網站問問題時會換成「照樣儲存」。外面也能呼叫 form.save()；開始和結束儲存時呼叫 onSaving。
  */
-function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, onRefused }) {
+function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, onRefused, quietUntilSave }) {
     const form = recordTemplate.content.cloneNode(true).firstElementChild;
     const find = (selector) => form.querySelector(selector);
     const field = (name) => find(`[data-field="${name}"]`);
@@ -89,6 +89,7 @@ function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, on
     const itemRows = () => [...form.querySelectorAll(".item-row")];
     const chosenKind = () => kindInputs.find((input) => input.checked);
     let confirmed = false;        // 使用者看過網站問的事（可能重複、日期很久以前、別人也改過）了
+    let tried = !quietUntilSave;  // 自己從頭填的表單，按儲存之前不先顯示紅字
     linkLabels(form);
 
     // 沒填的必填欄位，照畫面上的順序
@@ -161,11 +162,11 @@ function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, on
         find("[data-number-hint]").textContent = isInvoice ? "找不到就留空，會記成 NA" : "沒有就留空，會記成 NA";
 
         const missing = missingFields().map(([name]) => name);
-        for (const error of form.querySelectorAll("[data-error]")) error.hidden = !missing.includes(error.dataset.error);
-        find(".kind-picker").classList.toggle("is-invalid", !kind);
+        for (const error of form.querySelectorAll("[data-error]")) error.hidden = !tried || !missing.includes(error.dataset.error);
+        find(".kind-picker").classList.toggle("is-invalid", tried && !kind);
         onChange?.({
             kind: kind?.nextElementSibling.firstElementChild.textContent, day: field("開立日期").value, total,
-            complete: missing.length === 0,
+            complete: missing.length === 0, tried,
         });
     }
 
@@ -227,6 +228,10 @@ function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, on
 
     // 回傳 "saved"、"refused"（要修改或確認）或 "broken"（網路中斷、登入過期，其他張也存不了）
     async function save(isConfirmed) {
+        if (!tried) {
+            tried = true;
+            refresh();
+        }
         if (focusFirstProblem()) return "refused";
         setSaving(true);
         showMessage("");

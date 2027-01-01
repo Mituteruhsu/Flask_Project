@@ -363,10 +363,11 @@ def test_list_tells_papers_without_a_number_apart(papers):
     for record in [row["發票編號"] for row in download(papers, kind="other")]:
         papers.post(f"/user/invoices/{record}/delete")
     page = text(papers.get("/user/invoices"))
-    for cell in ("發票AB12345678mom", "收據NA7-ELEVEN門市mom", "三聯單NA修理水龍頭等2項mom", "收據NA醫療mom"):
+    # 先寫店名或買了什麼，種類和號碼放在下面；沒有號碼就只寫種類
+    for cell in ("發票AB12345678mom", "7-ELEVEN門市收據mom", "修理水龍頭等2項三聯單mom", "醫療收據mom"):
         assert cell in page
     trash = papers.get("/user/invoices/trash")
-    assert "其他單據NA1234巷口麵店mom" in text(trash)
+    assert "巷口麵店其他單據NA1234mom" in text(trash)
     assert not re.search(r'href="/invoice/\d', trash.text)        # 垃圾桶裡的打不開明細
 
 

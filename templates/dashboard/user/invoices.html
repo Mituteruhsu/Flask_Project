@@ -11,67 +11,75 @@
 
 <form method="GET" action="{{ url_for('user.user_invoices') }}#results" class="card filters" aria-label="篩選單據">
     <div class="card-body">
-        <div>
-            <label class="form-label" for="month">整個月份</label>
-            <select id="month" name="month" class="form-select">
-                <option value="">自己選日期</option>
-                {% for month in months %}<option value="{{ month }}">{{ month|month_name }}</option>{% endfor %}
-            </select>
-        </div>
-        <div>
-            <label class="form-label" for="start">從哪一天</label>
-            <input type="date" id="start" name="start" class="form-control" value="{{ criteria.start or '' }}">
-        </div>
-        <div>
-            <label class="form-label" for="end">到哪一天</label>
-            <input type="date" id="end" name="end" class="form-control" value="{{ criteria.end or '' }}">
-        </div>
-        <div>
-            <label class="form-label" for="kind">單據種類</label>
-            <select id="kind" name="kind" class="form-select">
-                <option value="">全部種類</option>
-                {% for key, kind in kinds.items() %}<option value="{{ key }}"{% if key == criteria.kind %} selected{% endif %}>{{ kind.label }}</option>{% endfor %}
-            </select>
-        </div>
-        <div>
-            <label class="form-label" for="category">分類</label>
-            <select id="category" name="category" class="form-select">
-                <option value="">全部分類</option>
-                {% for category in categories %}<option{% if category == criteria.category %} selected{% endif %}>{{ category }}</option>{% endfor %}
-            </select>
-        </div>
-        <div>
-            <label class="form-label" for="payer">誰付的錢</label>
-            <select id="payer" name="payer" class="form-select">
-                <option value="">全部</option>
-                {% for user_id, nickname in nicknames.items() %}<option value="{{ user_id }}"{% if user_id == criteria.payer %} selected{% endif %}>{{ nickname }}</option>{% endfor %}
-                {% if criteria.payer and criteria.payer not in nicknames %}<option value="{{ criteria.payer }}" selected>{{ former_member }}</option>{% endif %}
-            </select>
-        </div>
-        <div>
-            <label class="form-label" for="payment">付款方式</label>
-            <select id="payment" name="payment" class="form-select">
-                <option value="">全部</option>
-                {% for payment in payments %}<option{% if payment == criteria.payment %} selected{% endif %}>{{ payment }}</option>{% endfor %}
-                {% if criteria.payment and criteria.payment not in payments %}<option selected>{{ criteria.payment }}</option>{% endif %}
-            </select>
-        </div>
-        <div>
-            <label class="form-label" for="member">記錄人</label>
-            <select id="member" name="member" class="form-select">
-                <option value="">全部家人</option>
-                {% for user_id, nickname in nicknames.items() %}<option value="{{ user_id }}"{% if user_id == criteria.member %} selected{% endif %}>{{ nickname }}</option>{% endfor %}
-            </select>
-        </div>
-        <div>
-            <label class="form-label" for="number">號碼、店名或品項</label>
-            <input type="search" id="number" name="number" class="form-control" value="{{ criteria.number }}" placeholder="可以只打一部分" autocomplete="off">
-        </div>
-        <div class="filter-actions">
-            <div class="form-check">
-                <input type="checkbox" id="unreadable" name="unreadable" value="1" class="form-check-input"{% if criteria.unreadable %} checked{% endif %}>
-                <label class="form-check-label" for="unreadable">只看日期或金額讀不到的</label>
+        <div class="filter-main">
+            <div>
+                <label class="form-label" for="number">號碼、店名或品項</label>
+                <input type="search" id="number" name="number" class="form-control" value="{{ criteria.number }}" placeholder="可以只打一部分" autocomplete="off">
             </div>
+            <div>
+                <label class="form-label" for="month">整個月份</label>
+                <select id="month" name="month" class="form-select">
+                    <option value="">自己選日期</option>
+                    {% for month in months %}<option value="{{ month }}"{% if month == criteria.whole_month %} selected{% endif %}>{{ month|month_name }}</option>{% endfor %}
+                </select>
+            </div>
+        </div>
+        {# 手機上平常收起來，清單才會在第一個畫面；電腦版由下面的程式一直打開 #}
+        <details class="more-filters"{% if criteria.extra_count %} open{% endif %}>
+            <summary>更多條件{% if criteria.extra_count %}（已選 {{ criteria.extra_count }} 個）{% endif %}</summary>
+            <div class="filter-grid">
+                <div>
+                    <label class="form-label" for="start">從哪一天</label>
+                    <input type="date" id="start" name="start" class="form-control" value="{{ criteria.start or '' }}">
+                </div>
+                <div>
+                    <label class="form-label" for="end">到哪一天</label>
+                    <input type="date" id="end" name="end" class="form-control" value="{{ criteria.end or '' }}">
+                </div>
+                <div>
+                    <label class="form-label" for="kind">單據種類</label>
+                    <select id="kind" name="kind" class="form-select">
+                        <option value="">全部種類</option>
+                        {% for key, kind in kinds.items() %}<option value="{{ key }}"{% if key == criteria.kind %} selected{% endif %}>{{ kind.label }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div>
+                    <label class="form-label" for="category">分類</label>
+                    <select id="category" name="category" class="form-select">
+                        <option value="">全部分類</option>
+                        {% for category in categories %}<option{% if category == criteria.category %} selected{% endif %}>{{ category }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div>
+                    <label class="form-label" for="payer">誰付的錢</label>
+                    <select id="payer" name="payer" class="form-select">
+                        <option value="">全部</option>
+                        {% for user_id, nickname in nicknames.items() %}<option value="{{ user_id }}"{% if user_id == criteria.payer %} selected{% endif %}>{{ nickname }}</option>{% endfor %}
+                        {% if criteria.payer and criteria.payer not in nicknames %}<option value="{{ criteria.payer }}" selected>{{ former_member }}</option>{% endif %}
+                    </select>
+                </div>
+                <div>
+                    <label class="form-label" for="payment">付款方式</label>
+                    <select id="payment" name="payment" class="form-select">
+                        <option value="">全部</option>
+                        {% for payment in payments %}<option{% if payment == criteria.payment %} selected{% endif %}>{{ payment }}</option>{% endfor %}
+                        {% if criteria.payment and criteria.payment not in payments %}<option selected>{{ criteria.payment }}</option>{% endif %}
+                    </select>
+                </div>
+                <div>
+                    <label class="form-label" for="member">記錄人</label>
+                    <select id="member" name="member" class="form-select">
+                        <option value="">全部家人</option>
+                        {% for user_id, nickname in nicknames.items() %}<option value="{{ user_id }}"{% if user_id == criteria.member %} selected{% endif %}>{{ nickname }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="form-check">
+                    <input type="checkbox" id="unreadable" name="unreadable" value="1" class="form-check-input"{% if criteria.unreadable %} checked{% endif %}>
+                    <label class="form-check-label" for="unreadable">只看日期或金額讀不到的</label>
+                </div>
+            </div>
+        </details>
+        <div class="filter-actions">
             {% if conditions %}<a class="btn btn-outline-dark" href="{{ url_for('user.user_invoices') }}">清除條件</a>{% endif %}
             <button type="submit" class="btn btn-dark">找單據</button>
             {% if membership.family_role.value != 'viewer' %}
@@ -109,4 +117,16 @@
         {% endif %}
     </div>
 </section>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    // 電腦版空間夠，「更多條件」一直打開；自己改日期時，取消月份選單，不然會以月份為準
+    const moreFilters = document.querySelector(".more-filters");
+    if (matchMedia("(min-width: 768px)").matches) moreFilters.open = true;
+    const monthSelect = document.getElementById("month");
+    for (const id of ["start", "end"]) {
+        document.getElementById(id).addEventListener("change", () => { monthSelect.value = ""; });
+    }
+</script>
 {% endblock %}

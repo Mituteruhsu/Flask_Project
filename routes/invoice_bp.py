@@ -14,7 +14,8 @@ from services.image_service import UnreadableImage
 from services.invoice_service import InvoiceService, method_label
 from services.payment import METHODS, NEW_CARD
 from services.record_form import RecordError, ask_about_date, parse_payer, parse_payment, parse_record, scan_originals, scanned_form
-from services.stats_service import InvoiceFilter, filter_invoices, today
+from services import stats_service
+from services.stats_service import InvoiceFilter, filter_invoices
 from utils.decorators import get_active_membership
 
 invoice_bp = Blueprint("invoice", __name__, url_prefix="/invoice")
@@ -135,7 +136,7 @@ def base_view():
 @login_required
 def upload_view():
     return render_template('upload.html', kinds=DOCUMENT_KINDS, item_categories=CATEGORY_LABELS,
-                           today=today().isoformat(), payers=payer_choices(get_active_membership()),
+                           today=stats_service.today().isoformat(), payers=payer_choices(get_active_membership()),
                            methods=METHODS, cards=payment_choices(), new_card=NEW_CARD)
 
 @invoice_bp.route('/<int:invoice_id>', methods=['GET'])
@@ -175,7 +176,7 @@ def export_csv():
     if not found:
         flash("沒有符合條件的單據，所以沒有下載檔案", "warning")
         return redirect(url_for("user.user_invoices", **criteria.to_args()) if membership else url_for("join.start"))
-    period = f"{criteria.start or 'first'}_{criteria.end or today()}" if criteria.start or criteria.end else f"all_{today()}"
+    period = f"{criteria.start or 'first'}_{criteria.end or stats_service.today()}" if criteria.start or criteria.end else f"all_{stats_service.today()}"
     return Response(
         to_csv(full_table([entry.invoice for entry, _ in found],
                           membership.family.nicknames if membership else {})),

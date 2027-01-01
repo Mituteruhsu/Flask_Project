@@ -57,6 +57,12 @@
             {% endif %}
         </p>
         <p class="summary-note">只計算已經存進來的 {{ report.count }} 張單據，沒有存進來的花費不包含在內。</p>
+        <div class="summary-actions">
+            <a class="btn btn-outline-dark btn-sm" href="{{ url_for('user.user_invoices', month=report.month) }}">看這個月的單據</a>
+            {% if membership.family_role.value != 'viewer' %}
+            <a class="btn btn-outline-dark btn-sm" href="{{ url_for('invoice.export_csv', month=report.month) }}">匯出這個月 CSV</a>
+            {% endif %}
+        </div>
         {% else %}
         <p class="summary-text">{{ report.month|month_name }}還沒有可以計算的單據。</p>
         <p class="summary-note">
@@ -205,7 +211,7 @@
     <div class="card-body">
         <div class="page-head mb-2">
             <h2 id="recentTitle" class="mb-0">最近存的單據 <small class="text-muted fw-normal fs-6">不分月份</small></h2>
-            <div class="d-flex gap-2">
+            <div class="d-flex flex-wrap gap-2">
                 <a href="{{ url_for('user.user_invoices') }}" class="btn btn-dark btn-sm">看全部單據</a>
                 <a href="{{ url_for('user.user_invoice_trash') }}" class="btn btn-outline-dark btn-sm">垃圾桶</a>
             </div>

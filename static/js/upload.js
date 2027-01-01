@@ -33,7 +33,10 @@ function showChosen() {
     const ready = readyPhotos(), chosen = chosenPhotos();
     const isBusy = isSaving || ready.some(({ root }) => root.inert);      // 同一張不能同時存兩次
     const total = roundMoney(chosen.reduce((sum, photo) => sum + (photo.total ?? 0), 0));
-    saveBar.hidden = !ready.length;
+    // 只有一張時，直接按卡片裡固定在下方的「儲存這張」，不用打勾
+    const single = ready.length === 1;
+    cards.classList.toggle("single", single);
+    saveBar.hidden = ready.length < 2;
     chosenText.textContent = isSaving ? "儲存中…"
         : chosen.length ? `已勾選 ${chosen.length} 張，共 ${formatMoney(total)}` : "核對好的單據請打勾";
     chooseAll.textContent = ready.length && chosen.length === ready.length ? "全部不選" : "全選";
@@ -74,7 +77,24 @@ function showRow(photo, state, parts, ...actions) {
     showProgress();
 }
 
-function showForm(photo, data) {
+// 付款方式大多和上一張一樣：記在這台裝置上，新的一張先帶入，還是可以改
+const PAYMENT_KEY = "lastPaymentMethod";
+function rememberPayment(method) {
+    try {
+        if (method) localStorage.setItem(PAYMENT_KEY, method);
+    } catch { /* 無痕模式可能不能存，沒關係 */ }
+}
+function useLastPayment(form) {
+    let method = null;
+    try { method = localStorage.getItem(PAYMENT_KEY); } catch { return; }
+    const select = form.querySelector('[data-field="付款方式"]');
+    const option = method && [...select.options].find((item) => item.value === method && !item.matches("[data-new-card]"));
+    if (!option) return;
+    select.value = method;
+    select.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+function showForm(photo, data, { manual = false } = {}) {
     const nothingOpen = !cards.querySelector(".photo-card[open]");
     place(photo, "photoForm");
     photo.card = photo.root.querySelector(".photo-card");
@@ -83,20 +103,22 @@ function showForm(photo, data) {
     photo.pick.addEventListener("change", showChosen);
     photo.state = "ready";
     const form = photo.form = createRecordForm(data, {
-        saveText: "儲存這張", url: SAVE_URL,
+        saveText: "儲存這張", url: SAVE_URL, quietUntilSave: manual,
         onSaving: (isOn) => {
             photo.root.inert = isOn;                              // 儲存中不能修改這張
             showChosen();
         },
-        onSaved: () => {
+        onSaved: (reply) => {
+            rememberPayment(reply["付款方式"] ?? form.querySelector('[data-field="付款方式"]').value);
             savedCount += 1;
             remove(photo);
         },
         onRefused: () => setHead(photo, "還沒儲存", "problem", photo.parts),
-        onChange: ({ kind, day, total, complete }) => {
+        onChange: ({ kind, day, total, complete, tried }) => {
             photo.total = total;
             photo.parts = [kind ?? "還沒選種類", day || "沒有日期", total === null ? "沒有金額" : formatMoney(total)];
-            setHead(photo, ...(complete ? ["請核對", "check"] : ["要補資料", "problem"]), photo.parts);
+            const head = complete ? ["請核對", "check"] : tried ? ["要補資料", "problem"] : ["填寫中", ""];
+            setHead(photo, ...head, photo.parts);
             showChosen();
         },
     });
@@ -105,6 +127,7 @@ function showForm(photo, data) {
         if (event.key === "Enter" && !event.isComposing && event.target.matches("input")) event.preventDefault();
     });
     form.querySelector(".save-bar").append(button("刪除這張", () => drop(photo)));
+    if (!data["付款方式"]) useLastPayment(form);
 
     const preview = photo.root.querySelector(".scan-preview");
     const image = preview.querySelector("img");
@@ -214,7 +237,7 @@ function showFailed(photo, message) {
         readNext();
     });
     const fillIn = button("自己填寫", () => {
-        showForm(photo, {});
+        showForm(photo, {}, { manual: true });
         photo.card.open = true;
         photo.root.querySelector(".record-form input").focus();
     });
@@ -260,20 +283,23 @@ document.getElementById("fillIn").addEventListener("click", () => {
     thumb.setAttribute("aria-hidden", "true");
     const photo = { number: ++lastNumber, thumb };
     photos.push(photo);
-    showForm(photo, { 開立日期: TODAY });
+    showForm(photo, { 開立日期: TODAY }, { manual: true });
     photo.card.open = true;
     photo.root.scrollIntoView({ block: "start" });
     photo.root.querySelector(".record-form input").focus({ preventScroll: true });
 });
 
-photoInput.addEventListener("change", () => {
-    const files = [...photoInput.files];
-    const room = MAX_UNSAVED - photos.length;
-    photoInput.value = "";                                        // 同一張照片可以再選一次
-    files.slice(0, room).forEach(addPhoto);
-    showTooMany(files.length <= room ? "" : `一次最多 ${MAX_UNSAVED} 張，後面 ${files.length - room} 張沒有加入。`);
-    readNext();
-});
+// 從相簿選和直接拍照都走同一條路
+for (const input of [photoInput, document.getElementById("camera")]) {
+    input.addEventListener("change", () => {
+        const files = [...input.files];
+        const room = MAX_UNSAVED - photos.length;
+        input.value = "";                                         // 同一張照片可以再選一次
+        files.slice(0, room).forEach(addPhoto);
+        showTooMany(files.length <= room ? "" : `一次最多 ${MAX_UNSAVED} 張，後面 ${files.length - room} 張沒有加入。`);
+        readNext();
+    });
+}
 
 // iPhone 的 Safari 離開前不會詢問，所以點上方的導覽列或常用功能列時先問一次
 let leaving = false;
