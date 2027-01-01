@@ -44,7 +44,14 @@ DB_PATH = os.path.join(PROJECT_DIR, 'invoices.db')
 # 程式啟動時，立即初始化或檢查資料庫
 # 配置 Flask-SQLAlchemy 連線路徑
 # 設定環境變數 DATABASE_URL 可改用其他資料庫，例如測試時避免動到 invoices.db
-app.config['SQLALCHEMY_DATABASE_URI'] = os.environ.get('DATABASE_URL') or f"sqlite:///{DB_PATH}"
+DATABASE_URL = os.environ.get('DATABASE_URL') or f"sqlite:///{DB_PATH}"
+# 有些服務給的網址開頭是 postgres://，SQLAlchemy 只認 postgresql://
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = "postgresql://" + DATABASE_URL[len("postgres://"):]
+app.config['SQLALCHEMY_DATABASE_URI'] = DATABASE_URL
+if not DATABASE_URL.startswith("sqlite"):
+    # 雲端資料庫（例如 Neon）閒置時會休眠並切斷連線，使用前先確認連線還活著
+    app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {"pool_pre_ping": True, "pool_recycle": 300}
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 
 # 核心：初始化 db 並與 app 綁定，防呆資料庫初始化，自動檢查並建立所有資料表

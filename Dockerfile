@@ -4,7 +4,8 @@ FROM python:3.13-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    # 測試資料庫放在程式資料夾外面；Render 免費方案重開就清空，正好只留測試資料
+    # 預設的測試資料庫放在程式資料夾外面，Render 免費方案重開就清空；
+    # 在 Render 設定環境變數 DATABASE_URL（例如 Neon 的 Postgres 網址）就會改用它，資料重開也留得住
     DATABASE_URL=sqlite:////data/test.db \
     # 免費方案只有 512 MB 記憶體：照片長邊縮到 2000、OCR 偵測用 1600、只開一個運算執行緒
     IMAGE_MAX_SIDE=2000 \
@@ -20,7 +21,8 @@ RUN apt-get update \
 
 WORKDIR /app
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt gunicorn==27.0.1
+# psycopg2-binary 讓程式能連 Postgres（Neon）
+RUN pip install --no-cache-dir -r requirements.txt gunicorn==27.0.1 psycopg2-binary==2.9.13
 
 COPY . .
 RUN mkdir -p /data
