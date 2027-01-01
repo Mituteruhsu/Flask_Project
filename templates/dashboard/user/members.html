@@ -60,5 +60,7 @@
 
 {% if not membership.can_manage_members %}
 <p class="text-muted mt-3">只有家庭的主人可以邀請、修改或移除家人。</p>
+{% else %}
+<p class="text-muted mt-3">不想讓某位家人再看到家裡的帳，建議按「編輯」改成停用：停用的家人存的單據會繼續算在家裡的花費裡。「移除」會讓對方存的單據一起離開，以前月份的總額也會變少。</p>
 {% endif %}
 {% endblock %}

@@ -401,3 +401,11 @@ def test_list_names_a_receipt_by_its_shop_or_items(mom):
     add("mom", "2026-06-02", "80", number="NA", shop_name="巷口麵店", document_kind="receipt")
     page = text(mom.get("/user/invoices"))
     assert "鮮奶等2項發票AB12345678" in page and "巷口麵店收據" in page and "收據NA" not in page
+
+
+def test_read_only_family_is_told_once_and_does_not_see_the_trash(mom):
+    viewer = add_user("grandma", "許家", FamilyRole.VIEWER)
+    add("mom", "2026-06-01", "100")
+    page = viewer.get("/user/invoices").text
+    assert "你是唯讀家人" in page and "只能查看" not in page and "/user/invoices/trash" not in page
+    assert "只能查看" in add_user("kid", "許家", FamilyRole.CHILD).get("/user/invoices").text

@@ -232,17 +232,25 @@ class InvoiceService(BaseService):
     def find_similar(self, user_id: int, membership: FamilyMember, document_kind: str, invoice_num: str,
                      invoice_date: str, total_amount: str):
         """
-        看得到的單據裡，同一天、同金額的一張；可能是同一筆花費（例如刷卡單和它的發票），要由使用者決定。
+        看得到的單據裡，同金額、日期相差一天以內的一張；可能是同一筆花費（例如刷卡單和它的發票），要由使用者決定。
+        刷卡單的日期常是請款日，會比發票晚一天，所以前後一天都算；同一天的優先。
         兩張都是發票而且號碼不同時，一定是兩次花費
         """
         def is_another_invoice(record):
             return (record.document_kind == document_kind == INVOICE
                     and NO_NUMBER not in (record.invoice_num, invoice_num) and record.invoice_num != invoice_num)
 
-        return next((record for record in self.get_visible_invoices(user_id, membership)
-                     if to_iso_date(record.invoice_date) == invoice_date
-                     and to_number(record.total_amount) == to_number(total_amount)
-                     and not is_another_invoice(record)), None)
+        def days_apart(record):
+            other = to_iso_date(record.invoice_date)
+            if not (other and invoice_date):
+                return None
+            return abs((datetime.fromisoformat(other) - datetime.fromisoformat(invoice_date)).days)
+
+        candidates = [(days_apart(record), record) for record in self.get_visible_invoices(user_id, membership)
+                      if to_number(record.total_amount) == to_number(total_amount) and not is_another_invoice(record)]
+        close = sorted(((gap, record) for gap, record in candidates if gap is not None and gap <= 1),
+                       key=lambda pair: pair[0])
+        return close[0][1] if close else None
 
     def count_saved(self, user_id: int) -> int:
         """ 這個人存過幾張單據，不含垃圾桶 """

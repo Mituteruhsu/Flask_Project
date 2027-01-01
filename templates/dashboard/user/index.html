@@ -213,7 +213,9 @@
             <h2 id="recentTitle" class="mb-0">最近存的單據 <small class="text-muted fw-normal fs-6">不分月份</small></h2>
             <div class="d-flex flex-wrap gap-2">
                 <a href="{{ url_for('user.user_invoices') }}" class="btn btn-dark btn-sm">看全部單據</a>
+                {% if membership.family_role.value != 'viewer' %}
                 <a href="{{ url_for('user.user_invoice_trash') }}" class="btn btn-outline-dark btn-sm">垃圾桶</a>
+                {% endif %}
             </div>
         </div>
         {% if recent %}

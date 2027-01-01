@@ -35,7 +35,7 @@ def index():
         renew_login(current_user._get_current_object())
         flash("密碼已更新。其他手機和電腦已經登出，要用新密碼重新登入", "success")
         return redirect(url_for("account.index"))
-    return render_template("account.html", profile=profile, password=password)
+    return render_template("account.html", profile=profile, password=password, membership=get_active_membership())
 
 
 # ---------- 信用卡：付款方式可以選的卡片，全家共用 ----------

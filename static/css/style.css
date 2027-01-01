@@ -83,8 +83,9 @@ a:focus-visible, button:focus-visible, .btn:focus-visible, .navbar-toggler:focus
 @media (max-width: 991.98px) {
     .navbar .nav-quick { display: none; }        /* 已經在常用功能列，選單裡不再重複 */
     html { scroll-padding-top: 72px; }           /* 用鍵盤跳欄位或點錨點時，不會被常用功能列蓋住 */
-    /* 正在填單據時，常用功能列跟著捲走，鍵盤打開時才看得到更多欄位 */
-    body:has(.record-form :is(input, select, textarea):focus) .quick-nav { position: static; }
+    /* 畫面上有單據表單時（新增或編輯），常用功能列不固定，跟著捲走；
+       小手機上只剩下方的儲存列固定，填寫的空間多一些。離開前一樣會先詢問 */
+    body:has(.record-form) .quick-nav { position: static; box-shadow: none; }
 }
 @media (max-width: 359.98px) {
     .quick-nav a { gap: 4px; padding: 0 4px; font-size: .95rem; }

@@ -207,3 +207,28 @@ def test_item_category(name, category):
 def test_receipt_category_follows_most_items():
     assert field("分類", "衛生紙 199\n蘋果 90\n鮮奶 92") == "FOOD"
     assert field("分類", "幸福銀行\n金額 390") == "OTHER"
+
+
+# ==================== 店名與沒有品名時的分類 ====================
+@pytest.mark.parametrize("text, shop", [
+    ("全聯福利中心 中山店\n2026-01-15\n合計 350", "全聯福利中心"),
+    ("聯合信用卡處理中心\n特約商店名稱：巷口麵店\n金額 NT$120", "巷口麵店"),
+    ("MERCHANT NAME\n幸福超市\nAMOUNT 777", "幸福超市"),
+    ("幸福超市\n電子發票證明聯\n合計 92", "幸福超市"),
+    ("2027-11-05 12:00\n合計 80", None),                       # 日期裡的 7-11 不是超商
+    ("幸福銀行\n金額 390", None),
+])
+def test_shop_name_is_read_only_when_clear(text, shop):
+    assert AIParserService.find_shop(text) == shop
+
+
+@pytest.mark.parametrize("text, category", [
+    ("全聯福利中心\n刷卡金額 777", "FOOD"),
+    ("台灣中油 加油站\n金額 1,200", "TRANSPORT"),
+    ("屈臣氏\n合計 399", "HOUSEHOLD_GOODS"),
+    ("大樹藥局\n合計 250", "MEDICAL"),
+    ("幸福銀行\n金額 390", "OTHER"),
+])
+def test_receipt_without_items_is_classified_by_its_shop(text, category):
+    result = AIParserService.parse(text)
+    assert result["分類"] == category

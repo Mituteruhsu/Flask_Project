@@ -181,10 +181,17 @@ def test_two_equal_receipts_on_one_day_are_saved_after_asking(mom):
         assert edit_invoice(mom, url.rsplit("/", 1)[1], 店名="巷口麵店").status_code == 200
 
 
-@pytest.mark.parametrize("changes", [{"total": 351}, {"day": "2026-01-07"}])
+@pytest.mark.parametrize("changes", [{"total": 351}, {"day": "2026-01-08"}])
 def test_different_date_or_amount_is_not_questioned(mom, changes):
     keep(mom)
     assert keep(mom, **changes).status_code == 200
+
+
+def test_a_card_slip_dated_the_next_day_is_questioned(mom):
+    # 刷卡單的日期常是請款日，比發票晚一天，同一筆花費不能直接存成兩筆
+    keep(mom, "invoice", "AB12345678")
+    asked = keep(mom, "other", "", day="2026-01-07")
+    assert asked.status_code == 409 and "日期只差一天、同金額" in asked.get_json()["message"]
 
 
 @pytest.mark.parametrize("before, after, status", [
@@ -469,3 +476,10 @@ def test_paper_can_be_recorded_without_a_photo(mom):
     url = keep(mom, day="2026-12-31", total=60, 整張分類="FOOD").get_json()["detail_url"]
     assert "讀取方式手動輸入" in text(mom.get(url))
     assert "飲食NT$60合計NT$60" in text(mom.get("/user/?month=2026-12"))
+
+
+def test_children_are_told_that_parents_see_the_trash():
+    kid = add_user("kid", "許家", FamilyRole.CHILD)
+    keep(kid)
+    page = kid.get("/user/invoices").text
+    assert json.dumps("家長看得到，也可以復原")[1:-1] in page or "家長看得到，也可以復原" in page

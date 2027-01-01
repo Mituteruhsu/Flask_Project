@@ -9,6 +9,7 @@ from database.models.family.family_member import FamilyMember, FamilyRole
 from database.services.CRUD.services import invoice_service, payment_card_service
 from routes.auth_bp import is_local_path
 from services.document_kinds import DOCUMENT_KINDS
+from services.invoice_fields import to_iso_date
 from services.export_service import CATEGORY_LABELS, full_table, payer_name, read_items, to_csv, whole_category
 from services.image_service import UnreadableImage
 from services.invoice_service import InvoiceService, method_label
@@ -37,7 +38,10 @@ def scan():
     if not img_file or img_file.filename == '':
         return refuse("沒有收到照片，請重新選擇", 400)
     try:
-        return jsonify(scanned_form(InvoiceService.recognize(img_file), visible_cards()))
+        form = scanned_form(InvoiceService.recognize(img_file), visible_cards())
+        if not form.get("店名") and form.get("賣方統編"):
+            form["店名"] = _remembered_shop(form["賣方統編"])      # 電子發票的 QR Code 沒有店名
+        return jsonify(form)
     except UnreadableImage as error:
         return refuse(str(error), 400)
     except Exception:
@@ -83,6 +87,12 @@ def back_url(default):
     target = request.values.get("next", "")
     return target if is_local_path(target) else url_for(default)
 
+def _remembered_shop(seller):
+    """家裡以前存過同一個賣方統編、有填店名的單據，就用那個店名；沒有就留空"""
+    records = invoice_service.get_visible_invoices(current_user.id, get_active_membership())
+    named = [record for record in records if record.seller_invoice_num == seller and record.shop_name]
+    return max(named, key=lambda record: record.id).shop_name if named else None
+
 # 路由 2：使用者核對後按下儲存，發送 POST 請求到這裡
 @invoice_bp.route('/api/save_invoice', methods=['POST'])
 @login_required
@@ -109,7 +119,7 @@ def save_invoice():
         if data.get("已確認") is not True:
             similar = invoice_service.find_similar(
                 current_user.id, membership, kind, number, day, record["total_amount"])
-            questions = [ask_about_date(day), similar and _ask_about(similar, membership)]
+            questions = [ask_about_date(day), similar and _ask_about(similar, membership, day)]
             if any(questions):
                 return refuse("".join(filter(None, questions)), 409, needs_confirm=True,
                               detail_url=similar and detail_url(similar))
@@ -122,10 +132,11 @@ def save_invoice():
     return jsonify({"success": True, "message": "已儲存", "detail_url": detail_url(saved),
                     "付款方式": saved.payment_method})
 
-def _ask_about(similar, membership):
+def _ask_about(similar, membership, day):
     """ 可能重複時的說明：是哪一種單據、誰存的 """
     who = "你" if similar.user_id == current_user.id else membership.family.nicknames[similar.user_id]
-    return (f"{'家裡' if membership else '你'}已經有一張同一天、同金額的單據"
+    when = "同一天" if to_iso_date(similar.invoice_date) == day else "日期只差一天"
+    return (f"{'家裡' if membership else '你'}已經有一張{when}、同金額的單據"
             f"（{DOCUMENT_KINDS[similar.document_kind].label}，{who}存的）。如果是另外一次花費，請按「照樣儲存」。")
 
 @invoice_bp.route('/base', methods=['GET'])

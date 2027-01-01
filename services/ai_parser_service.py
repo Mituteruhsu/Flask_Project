@@ -181,6 +181,9 @@ class AIParserService:
 
         if result["辨識方法"] == "AI-OCR":
             result["付款線索"] = read_payment(result["OCR文字"], document_type == "credit_card")
+            shop = cls.find_shop(result["OCR文字"])
+            if shop:
+                result["店名"] = shop
 
         # ==================================================
         # 第三層：細分類
@@ -380,6 +383,9 @@ class AIParserService:
         ]).lower()
 
         category = cls._classify_category(text)
+        if category == "OTHER":
+            # 刷卡單和很多收據沒有品名，改看是哪一家店
+            category = cls.shop_category(" ".join([str(data.get("店名") or ""), text]))
 
         return {
             "分類": category,
@@ -438,6 +444,104 @@ class AIParserService:
             "手續費", "保險", "利息", "金融", "finance",
         ],
     }
+
+    # ======================================================
+    # 店名：先找常見的連鎖店，再找刷卡單的「商店名稱」，最後看最上面幾行像不像店名
+    # ======================================================
+
+    # (寫在單據上的字, 店名, 分類)。量販店和超商什麼都賣，沒有品名時先算飲食，使用者可以改
+    KNOWN_SHOPS = [
+        (("全聯",), "全聯福利中心", "FOOD"),
+        (("家樂福", "carrefour"), "家樂福", "FOOD"),
+        (("好市多", "costco"), "好市多", "FOOD"),
+        (("統一超商", "7-eleven", "7eleven"), "7-ELEVEN", "FOOD"),     # 不找 7-11：日期 2027-11 也有
+        (("全家便利", "familymart"), "全家便利商店", "FOOD"),             # 不找「全家」：全家人也有
+        (("萊爾富", "hi-life"), "萊爾富", "FOOD"),
+        (("ok超商", "ok mart", "okmart"), "OK超商", "FOOD"),
+        (("美廉社",), "美廉社", "FOOD"),
+        (("大潤發", "rt-mart"), "大潤發", "FOOD"),
+        (("愛買",), "愛買", "FOOD"),
+        (("麥當勞", "mcdonald"), "麥當勞", "FOOD"),
+        (("肯德基", "kfc"), "肯德基", "FOOD"),
+        (("摩斯", "mos burger"), "摩斯漢堡", "FOOD"),
+        (("星巴克", "starbucks"), "星巴克", "FOOD"),
+        (("路易莎", "louisa"), "路易莎咖啡", "FOOD"),
+        (("85度c", "85°c"), "85度C", "FOOD"),
+        (("屈臣氏", "watsons"), "屈臣氏", "HOUSEHOLD_GOODS"),
+        (("康是美", "cosmed"), "康是美", "HOUSEHOLD_GOODS"),
+        (("寶雅", "poya"), "寶雅", "HOUSEHOLD_GOODS"),
+        (("ikea", "宜家"), "IKEA", "HOUSEHOLD_GOODS"),
+        (("特力屋",), "特力屋", "HOUSEHOLD_GOODS"),
+        (("大樹藥局",), "大樹藥局", "MEDICAL"),
+        (("杏一",), "杏一", "MEDICAL"),
+        (("台灣中油", "中油"), "台灣中油", "TRANSPORT"),
+        (("台塑石化",), "台塑石化", "TRANSPORT"),
+        (("台灣高鐵", "台灣高速鐵路"), "台灣高鐵", "TRANSPORT"),
+        (("uniqlo", "優衣庫"), "UNIQLO", "CLOTHING"),
+        (("誠品",), "誠品", "EDUCATION"),
+        (("金石堂",), "金石堂", "EDUCATION"),
+        (("威秀影城", "vieshow"), "威秀影城", "ENTERTAINMENT"),
+    ]
+
+    # 看到這些字就知道是什麼店，但不知道店名
+    SHOP_TYPE_KEYWORDS = [
+        (("超市", "超商", "量販", "餐廳", "小吃", "麵店", "早餐", "咖啡", "飲料店", "便當"), "FOOD"),
+        (("藥局", "藥房", "診所", "醫院"), "MEDICAL"),
+        (("加油站",), "TRANSPORT"),
+        (("服飾",), "CLOTHING"),
+        (("書局", "書店"), "EDUCATION"),
+    ]
+
+    SHOP_LABELS = ("特約商店名稱", "商店名稱", "特店名稱", "merchant name", "店名")
+    SHOP_WORDS = ("店", "門市", "商行", "公司", "餐廳", "超市", "小吃", "藥局", "商店", "食堂", "坊")
+    NOT_SHOP_WORDS = ("發票", "收據", "證明聯", "統一編號", "統編", "電話", "tel", "地址", "日期", "時間",
+                      "交易", "簽名", "卡號", "金額", "合計", "總計", "銀行", "bank", "機號", "序號", "收銀")
+
+    @classmethod
+    def _known_shop(cls, text):
+        lowered = text.lower()
+        return next(((name, category) for words, name, category in cls.KNOWN_SHOPS
+                     if any(word in lowered for word in words)), None)
+
+    @classmethod
+    def _looks_like_shop(cls, line):
+        line = line.strip(" :：\t")
+        lowered = line.lower()
+        digits = sum(ch.isdigit() for ch in line)
+        return (2 <= len(line) <= 24 and digits <= len(line) // 3
+                and not any(word in lowered for word in cls.NOT_SHOP_WORDS))
+
+    @classmethod
+    def find_shop(cls, text):
+        """OCR 文字裡的店名；看不出來就回傳 None，讓使用者自己填，不要亂猜"""
+        if not text:
+            return None
+        known = cls._known_shop(text)
+        if known:
+            return known[0]
+        lines = [line.replace("\t", " ").strip() for line in text.splitlines() if line.strip()]
+        for index, line in enumerate(lines):
+            lowered = line.lower()
+            label = next((label for label in cls.SHOP_LABELS if lowered.startswith(label)), None)
+            if label:
+                rest = line[len(label):].strip(" :：")
+                candidate = rest or (lines[index + 1] if index + 1 < len(lines) else "")
+                if cls._looks_like_shop(candidate):
+                    return candidate.strip(" :：")
+        for line in lines[:4]:                    # 店名通常印在最上面
+            if any(word in line for word in cls.SHOP_WORDS) and cls._looks_like_shop(line):
+                return line.strip(" :：")
+        return None
+
+    @classmethod
+    def shop_category(cls, text):
+        """沒有品名時，從店名或店的種類判斷分類；看不出來是 OTHER"""
+        known = cls._known_shop(text)
+        if known:
+            return known[1]
+        lowered = text.lower()
+        return next((category for words, category in cls.SHOP_TYPE_KEYWORDS
+                     if any(word in lowered for word in words)), "OTHER")
 
     @classmethod
     def _classify_name(cls, name):
