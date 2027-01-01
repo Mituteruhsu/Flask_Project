@@ -110,12 +110,40 @@ function showForm(photo, data) {
     const image = preview.querySelector("img");
     preview.open = matchMedia("(min-width: 992px)").matches;      // 手機先收起來，寬螢幕放在表單旁邊
     image.addEventListener("error", () => preview.remove());      // 打不開的圖片不要留下破圖
-    if (photo.url) image.src = preview.querySelector("a").href = photo.url;
-    else preview.remove();
+    if (photo.url) {
+        const link = preview.querySelector("a");
+        image.src = link.href = photo.url;
+        link.addEventListener("click", (event) => {
+            event.preventDefault();
+            openViewer(photo.url);
+        });
+    } else preview.remove();
     photo.root.querySelector(".photo-body").append(form);
     photo.card.open = nothingOpen;
     showProgress();
 }
+
+// ==================== 放大看照片 ====================
+const viewer = document.getElementById("photoViewer");
+const viewerStage = viewer.querySelector(".viewer-stage");
+const viewerImage = viewerStage.querySelector("img");
+
+function openViewer(url) {
+    viewerImage.src = url;
+    viewerStage.classList.remove("zoomed");
+    viewer.showModal();
+}
+
+// 點一下放大到點的位置，再點一下縮回整張
+viewerImage.addEventListener("click", (event) => {
+    const x = event.offsetX / viewerImage.clientWidth;
+    const y = event.offsetY / viewerImage.clientHeight;
+    if (!viewerStage.classList.toggle("zoomed")) return;
+    viewerStage.scrollLeft = x * viewerImage.clientWidth - viewerStage.clientWidth / 2;
+    viewerStage.scrollTop = y * viewerImage.clientHeight - viewerStage.clientHeight / 2;
+});
+viewer.querySelector("[data-close]").addEventListener("click", () => viewer.close());
+viewer.addEventListener("close", () => viewerImage.removeAttribute("src"));
 
 // ==================== 儲存、刪除 ====================
 function openCard(photo) {

@@ -57,6 +57,15 @@
     </section>
 </template>
 {% include "_record_form.html" %}
+
+{# 放大看照片：手機上新分頁打不開剛選的照片，所以在同一頁用全螢幕顯示 #}
+<dialog id="photoViewer" class="photo-viewer" aria-label="放大看照片">
+    <div class="viewer-bar">
+        <span class="viewer-hint">點照片放大或縮回，也可以用兩指縮放</span>
+        <button type="button" class="btn btn-light" data-close>關閉</button>
+    </div>
+    <div class="viewer-stage"><img alt="你選的照片"></div>
+</dialog>
 {% endblock %}
 
 {% block extra_js %}

@@ -252,7 +252,15 @@ span.photo-thumb { display: grid; place-items: center; background: var(--mint); 
 .scan-preview { margin-top: 16px; }
 .scan-preview summary { min-height: 44px; padding: 9px 0; font-weight: 700; }
 .scan-preview a { display: block; width: fit-content; max-width: 100%; }
-.scan-preview img { display: block; max-width: 100%; max-height: 420px; border: 1px solid var(--line); border-radius: 12px; }
+.scan-preview img { display: block; max-width: 100%; max-height: 420px; border: 1px solid var(--line); border-radius: 12px; cursor: zoom-in; }
+.photo-viewer { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: #111; color: #fff; }
+.photo-viewer::backdrop { background: rgba(0, 0, 0, .85); }
+.viewer-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 60px; padding: 0 14px; }
+.viewer-hint { font-size: .95rem; }
+.viewer-stage { display: grid; place-items: center; height: calc(100dvh - 60px); overflow: auto; touch-action: pan-x pan-y pinch-zoom; }
+.viewer-stage img { max-width: 100%; max-height: 100%; cursor: zoom-in; }
+.viewer-stage.zoomed { place-items: start; }
+.viewer-stage.zoomed img { width: 250%; max-width: none; max-height: none; cursor: zoom-out; }
 
 /* ===== 全部單據 ===== */
 .filters .card-body { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 16px; }

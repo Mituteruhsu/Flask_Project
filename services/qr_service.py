@@ -1,9 +1,15 @@
 # services/qr_service.py
 import base64
 import binascii
+import itertools
 import re
-from PIL import Image
+import time
+from PIL import Image, ImageOps
 from pyzbar.pyzbar import ZBarSymbol, decode
+try:
+    import zxingcpp         # 第二套解碼器：zbar 讀不到時再試，對模糊、歪斜的照片比較有辦法
+except ImportError:
+    zxingcpp = None
 from models.data_models.qr_model import QRCodeInfo
 from services.invoice_fields import to_number
 
@@ -36,6 +42,9 @@ class QRService:
             retried = QRService._read_codes(bigger)
             del bigger
             lefts, rights = lefts or retried[0], rights or retried[1]
+        if (not lefts or not rights) and zxingcpp is not None:
+            retried = QRService._read_harder(img, need_left=not lefts)
+            lefts, rights = lefts or retried[0], rights or retried[1]
         print(f"QR Code：左方 {len(lefts)} 個，右方 {len(rights)} 個")
         if not lefts:
             return None
@@ -60,6 +69,72 @@ class QRService:
                 texts.append(text)
         return ([text for text in texts if QRService.HEADER.match(text)],
                 [text for text in texts if text.startswith(QRService.RIGHT_MARK)])
+
+    # ==========================
+    # zxing：zbar 讀不到時再試
+    # ==========================
+    # 找左方 QR Code 的時間上限（秒）；大部分照片幾次就找到，找不到時不要讓使用者等太久
+    SEARCH_SECONDS = 8
+
+    @staticmethod
+    def _read_harder(img, need_left):
+        """
+        用 zxing 再讀一次。熱感紙上的 QR Code 常印得糊、照片也常有點斜，
+        讀到右方卻讀不到左方時，照著右方的位置與大小，到它左邊把那一塊拉正再讀
+        """
+        gray = img.convert("L")
+        found = zxingcpp.read_barcodes(ImageOps.autocontrast(gray, cutoff=2), formats=zxingcpp.BarcodeFormat.QRCode)
+        texts = [QRService._zxing_text(code) for code in found]
+        lefts = [text for text in texts if QRService.HEADER.match(text)]
+        rights = [text for text in texts if text.startswith(QRService.RIGHT_MARK)]
+        if need_left and not lefts:
+            for code, text in zip(found, texts):
+                if text.startswith(QRService.RIGHT_MARK):
+                    left = QRService._left_of(gray, code.position)
+                    if left:
+                        lefts.append(left)
+                        break
+        return lefts, rights
+
+    @staticmethod
+    def _zxing_text(code):
+        """ 跟 zbar 一樣交回文字；不是 UTF-8 時先用 latin-1 保留原始位元組，之後 _fix_text 會再還原 """
+        try:
+            return code.bytes.decode("utf-8").rstrip()
+        except UnicodeDecodeError:
+            return code.bytes.decode("latin-1").rstrip()
+
+    @staticmethod
+    def _left_of(gray, position):
+        """
+        左右兩個 QR Code 一樣大、並排印在同一列。把右方的四個角往左平移（中間空隙的比例不固定，逐一嘗試），
+        再把左右兩邊的角稍微挪動，補回照片斜拍造成的變形，每次都拉成正方形後解碼
+        """
+        point = lambda p: (float(p.x), float(p.y))
+        tl, tr, br, bl = (point(p) for p in (position.top_left, position.top_right,
+                                              position.bottom_right, position.bottom_left))
+        side = ((tr[0] - tl[0]) ** 2 + (tr[1] - tl[1]) ** 2) ** 0.5
+        nudge = side * 0.015
+        deadline = time.monotonic() + QRService.SEARCH_SECONDS
+        for gap in (0.3, 0.25, 0.35, 0.2, 0.4, 0.15, 0.45):
+            top = ((tr[0] - tl[0]) * (1 + gap), (tr[1] - tl[1]) * (1 + gap))
+            bottom = ((br[0] - bl[0]) * (1 + gap), (br[1] - bl[1]) * (1 + gap))
+            corners = [(tl[0] - top[0], tl[1] - top[1]), (tr[0] - top[0], tr[1] - top[1]),
+                       (br[0] - bottom[0], br[1] - bottom[1]), (bl[0] - bottom[0], bl[1] - bottom[1])]
+            for shifts in itertools.product((0, -nudge, nudge), repeat=4):
+                if time.monotonic() > deadline:
+                    return None
+                moved = [(x + dx, y) for (x, y), dx in zip(corners, shifts)]
+                cx, cy = sum(x for x, _ in moved) / 4, sum(y for _, y in moved) / 4
+                # 四周留一點空白；Image.QUAD 的順序是左上、左下、右下、右上
+                quad = [(cx + (x - cx) * 1.1, cy + (y - cy) * 1.1) for x, y in (moved[0], moved[3], moved[2], moved[1])]
+                square = gray.transform((410, 410), Image.QUAD, tuple(v for xy in quad for v in xy), Image.BICUBIC)
+                for code in zxingcpp.read_barcodes(ImageOps.autocontrast(square, cutoff=2),
+                                                   formats=zxingcpp.BarcodeFormat.QRCode):
+                    text = QRService._zxing_text(code)
+                    if QRService.HEADER.match(text):
+                        return text
+        return None
 
     # ==========================
     # 文字編碼

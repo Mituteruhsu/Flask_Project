@@ -38,7 +38,7 @@ class InvoiceService:
         # process_image = ImageService.preprocess_image(image_file)
         process_image = cls._preprocess(image_file)
 
-        # 1. 嘗試 QR Code 辨識
+        # 1. 嘗試 QR Code 辨識（用解析度較高的照片）
         qr_data = QRService.decode_qrcode(process_image)
         if qr_data:
             result = AIParserService.parse(qr_data)
@@ -48,6 +48,8 @@ class InvoiceService:
         # 2. 若失敗，啟動 AI-OCR 辨識
         if not qr_data:
             print("❌ QR Code 辨識失敗，啟動 AI-OCR 辨識")
+            # 文字辨識不需要那麼大的照片，縮小後再讀，省記憶體
+            process_image = ImageService.shrink(process_image, ImageService.MAX_SIDE)
             ocr_data = OCRService.ocr_process(process_image)
             if not ocr_data:
                 return {
@@ -75,7 +77,8 @@ class InvoiceService:
             ) as temp:
                 file_storage.save(temp)
                 temp_path = temp.name
-            return ImageService.preprocess_image(temp_path)
+            # QR Code 用 QR_MAX_SIDE 的解析度；沒設定時（例如本機）維持 IMAGE_MAX_SIDE 的行為
+            return ImageService.preprocess_image(temp_path, ImageService.QR_MAX_SIDE or None)
         finally:
             if temp_path and os.path.exists(temp_path):
                 os.remove(temp_path)
