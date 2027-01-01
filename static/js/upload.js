@@ -13,10 +13,12 @@ const saveBar = document.getElementById("saveBar");
 const chosenText = document.getElementById("chosen");
 const chooseAll = document.getElementById("chooseAll");
 const saveChosen = document.getElementById("saveChosen");
+const deleteChosen = document.getElementById("deleteChosen");
 const photos = [];                // 還沒儲存的；state：waiting → reading → ready 或 failed
 let lastNumber = 0;
 let savedCount = 0;
 let isSaving = false;
+let isDeleting = false;           // 一次刪除好幾張時，刪完才移動焦點
 
 const readyPhotos = () => photos.filter(({ state }) => state === "ready");
 const chosenPhotos = () => readyPhotos().filter(({ pick }) => pick.checked);
@@ -42,6 +44,7 @@ function showChosen() {
     chooseAll.textContent = ready.length && chosen.length === ready.length ? "全部不選" : "全選";
     chooseAll.disabled = isBusy;
     saveChosen.disabled = isBusy || !chosen.length;
+    deleteChosen.disabled = isBusy || !chosen.length;
 }
 
 function button(text, onClick) {
@@ -180,7 +183,7 @@ function remove(photo) {
     photos.splice(photos.indexOf(photo), 1);
     if (photo.url) URL.revokeObjectURL(photo.url);
     showProgress();
-    if (!isSaving) focusNext();
+    if (!isSaving && !isDeleting) focusNext();
 }
 
 // 一張處理完後，讓鍵盤和螢幕閱讀器停在下一個能用的地方
@@ -219,6 +222,15 @@ async function saveAllChosen() {
 }
 
 saveChosen.addEventListener("click", saveAllChosen);
+deleteChosen.addEventListener("click", () => {
+    const chosen = chosenPhotos();
+    if (!chosen.length || !confirm(`要刪除打勾的 ${chosen.length} 張嗎？這些還沒有儲存，刪除後要重新選照片或填寫。`)) return;
+    isDeleting = true;
+    for (const photo of chosen) remove(photo);
+    isDeleting = false;
+    showProgress();
+    focusNext();
+});
 chooseAll.addEventListener("click", () => {
     const ready = readyPhotos();
     const checked = !ready.every(({ pick }) => pick.checked);

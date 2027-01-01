@@ -283,7 +283,7 @@ summary.photo-head::-webkit-details-marker { display: none; }
 @media (max-width: 575px) {
     html { scroll-padding-bottom: 120px; }        /* 下面的儲存列在手機上是兩行 */
     .choose-bar p { flex-basis: 100%; }
-    .choose-bar .btn { flex: 1; }
+    .choose-bar .btn { flex: 1; padding-inline: 10px; }     /* 全選、刪除、儲存三顆排得下一行 */
 }
 .photo-sub { display: block; color: var(--ink-soft); font-size: .95rem; overflow-wrap: anywhere; }
 .photo-sub span { display: inline-block; }         /* 日期和金額不會從中間斷行 */

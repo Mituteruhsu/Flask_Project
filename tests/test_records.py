@@ -483,3 +483,9 @@ def test_children_are_told_that_parents_see_the_trash():
     keep(kid)
     page = kid.get("/user/invoices").text
     assert json.dumps("家長看得到，也可以復原")[1:-1] in page or "家長看得到，也可以復原" in page
+
+
+
+def test_chosen_drafts_can_be_deleted_before_saving(mom):
+    page = mom.get("/invoice/upload").text
+    assert 'id="deleteChosen"' in page and "刪除打勾的" in page
