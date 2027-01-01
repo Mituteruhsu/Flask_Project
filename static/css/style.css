@@ -59,7 +59,7 @@ a:focus-visible, button:focus-visible, .btn:focus-visible, .navbar-toggler:focus
 }
 .navbar-brand { display: flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 900; }
 .navbar .nav-link { display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 12px; font-weight: 700; }
-.navbar .nav-link:hover { background: #ffffff80; }
+@media (hover: hover) { .navbar .nav-link:hover { background: #ffffff80; } }
 .navbar .nav-link[aria-current] { background: #fff; }
 .navbar-toggler { min-height: 44px; border: 2px solid var(--ink); border-radius: 22px; color: var(--ink); font-size: 1rem; font-weight: 700; }
 .nav-user { display: flex; align-items: center; gap: 12px; padding-left: 12px; }
@@ -70,7 +70,7 @@ a:focus-visible, button:focus-visible, .btn:focus-visible, .navbar-toggler:focus
 .quick-nav ul { display: flex; gap: 6px; margin-block: 0; padding-block: 6px; list-style: none; }
 .quick-nav li { flex: 1 1 0; min-width: 0; }
 .quick-nav a { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 8px; border-radius: 22px; color: var(--ink); font-weight: 700; text-decoration: none; white-space: nowrap; }
-.quick-nav a:hover { background: var(--mint-pale); }
+@media (hover: hover) { .quick-nav a:hover { background: var(--mint-pale); } }   /* 手機點完不會一直留著底色 */
 .quick-nav a[aria-current] { background: var(--ink); color: #fff; }
 .quick-nav svg { flex: none; }
 @media (min-width: 992px) {
@@ -79,6 +79,8 @@ a:focus-visible, button:focus-visible, .btn:focus-visible, .navbar-toggler:focus
 @media (max-width: 991.98px) {
     .navbar .nav-quick { display: none; }        /* 已經在常用功能列，選單裡不再重複 */
     html { scroll-padding-top: 72px; }           /* 用鍵盤跳欄位或點錨點時，不會被常用功能列蓋住 */
+    /* 正在填單據時，常用功能列跟著捲走，鍵盤打開時才看得到更多欄位 */
+    body:has(.record-form :is(input, select, textarea):focus) .quick-nav { position: static; }
 }
 @media (max-width: 359.98px) {
     .quick-nav a { gap: 4px; padding: 0 4px; font-size: .95rem; }
@@ -166,7 +168,7 @@ a:focus-visible, button:focus-visible, .btn:focus-visible, .navbar-toggler:focus
 
 .switch { display: flex; gap: 6px; max-width: 460px; margin-bottom: 20px; padding: 5px; border: 1px solid var(--line); border-radius: 30px; background: #fff; }
 .switch a { display: flex; flex: 1; align-items: center; justify-content: center; min-height: 46px; border-radius: 23px; font-weight: 700; text-decoration: none; }
-.switch a:hover { background: var(--mint-pale); }
+@media (hover: hover) { .switch a:hover { background: var(--mint-pale); } }
 .switch a[aria-current] { background: var(--ink); color: #fff; }
 
 .report-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; align-items: start; }
@@ -176,8 +178,10 @@ a:focus-visible, button:focus-visible, .btn:focus-visible, .navbar-toggler:focus
 .bars { margin: 0; padding: 0; list-style: none; }
 .bar-row { display: grid; grid-template-columns: 6.2em minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 44px; color: var(--ink); text-decoration: none; }
 a.bar-row { margin-inline: -8px; padding-inline: 8px; border-radius: 12px; }
-a.bar-row:hover { background: var(--mint-pale); }
-a.bar-row:hover .bar-name { text-decoration: underline; }
+@media (hover: hover) {
+    a.bar-row:hover { background: var(--mint-pale); }
+    a.bar-row:hover .bar-name { text-decoration: underline; }
+}
 .bar-name { font-weight: 700; overflow-wrap: anywhere; }
 .bar-note { display: block; color: var(--ink-soft); font-size: .88rem; font-weight: 400; }
 .bar-row:has(.bar-note) { padding-block: 5px; }
@@ -188,7 +192,7 @@ a.bar-row:hover .bar-name { text-decoration: underline; }
 .trend { display: flex; margin: 0; padding: 0; list-style: none; }
 .trend li { flex: 1 1 0; min-width: 0; }
 .trend a { display: block; border-radius: 12px; color: var(--ink); text-align: center; text-decoration: none; }
-.trend a:hover { background: var(--mint-pale); }
+@media (hover: hover) { .trend a:hover { background: var(--mint-pale); } }
 .trend-plot { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 190px; padding-top: 26px; border-bottom: 1px solid #9db8b5; }
 .trend-plot i { flex: none; width: 24px; border-radius: 4px 4px 0 0; background: #a9c4c1; }
 .trend-amount { margin-bottom: 4px; font-size: .82rem; line-height: 1.3; }
@@ -254,6 +258,7 @@ summary.photo-head::-webkit-details-marker { display: none; }
 .choose-bar[hidden] { display: none; }
 .choose-bar p { flex: 1 1 220px; }
 @media (max-width: 575px) {
+    html { scroll-padding-bottom: 120px; }        /* 下面的儲存列在手機上是兩行 */
     .choose-bar p { flex-basis: 100%; }
     .choose-bar .btn { flex: 1; }
 }

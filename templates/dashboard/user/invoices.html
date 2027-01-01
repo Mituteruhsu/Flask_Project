@@ -9,7 +9,7 @@
     <a href="{{ url_for('user.user_invoice_trash') }}" class="btn btn-outline-dark btn-sm">垃圾桶</a>
 </div>
 
-<form method="GET" action="{{ url_for('user.user_invoices') }}" class="card filters" aria-label="篩選單據">
+<form method="GET" action="{{ url_for('user.user_invoices') }}#results" class="card filters" aria-label="篩選單據">
     <div class="card-body">
         <div>
             <label class="form-label" for="month">整個月份</label>
@@ -82,7 +82,7 @@
     </div>
 </form>
 
-<section class="card" aria-label="單據列表">
+<section class="card" id="results" aria-label="單據列表">
     <div class="card-body">
         <p class="result-text" role="status">
             {% if criteria.start or criteria.end %}{{ criteria.start or "最早" }} 到 {{ criteria.end or "現在" }}，{% endif -%}

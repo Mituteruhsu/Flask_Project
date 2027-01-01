@@ -275,8 +275,17 @@ photoInput.addEventListener("change", () => {
     readNext();
 });
 
+// iPhone 的 Safari 離開前不會詢問，所以點上方的導覽列或常用功能列時先問一次
+let leaving = false;
+document.addEventListener("click", (event) => {
+    const link = event.target.closest(".navbar a[href], .quick-nav a[href]");
+    if (!link || !photos.length) return;
+    if (confirm(`還有 ${photos.length} 張沒有儲存，離開這一頁就會不見。確定要離開嗎？`)) leaving = true;
+    else event.preventDefault();
+});
+
 window.addEventListener("beforeunload", (event) => {
-    if (!photos.length) return;
+    if (!photos.length || leaving) return;
     event.preventDefault();
     event.returnValue = true;                                     // 舊版瀏覽器要設定這個才會詢問
 });

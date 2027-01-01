@@ -4,7 +4,7 @@
 {% endmacro %}
 {# 手機版固定在上方的常用功能。endpoints 是「算在這一項裡」的頁面，例如編輯單據也算在全部單據 #}
 {% macro quick_link(endpoints, text, icon) %}
-<li><a href="{{ url_for(endpoints[0]) }}"{% if request.endpoint in endpoints %} aria-current="page"{% endif %}><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" d="{{ icon }}"/></svg><span>{{ text }}</span></a></li>
+<li><a href="{{ url_for(endpoints[0]) }}"{% if request.endpoint == endpoints[0] %} aria-current="page"{% elif request.endpoint in endpoints %} aria-current="true"{% endif %}><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" d="{{ icon }}"/></svg><span>{{ text }}</span></a></li>
 {% endmacro %}
 <!DOCTYPE html>
 <html lang="zh-TW">
