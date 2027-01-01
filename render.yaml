@@ -1,0 +1,16 @@
+# Render Blueprint：免費方案的手機測試站
+services:
+  - type: web
+    name: receipt-ai-test
+    runtime: docker
+    plan: free
+    branch: Claude_S
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /
+    envVars:
+      # 登入與 CSRF 用的金鑰，由 Render 產生
+      - key: SECRET_KEY
+        generateValue: true
+      # 預設管理員 admin 的密碼，由 Render 產生；到 Render 服務的 Environment 頁面查看
+      - key: ADMIN_PASSWORD
+        generateValue: true

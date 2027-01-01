@@ -1,3 +1,4 @@
+import os
 from werkzeug.security import generate_password_hash
 from core.database import db
 from database.models.user import User
@@ -21,8 +22,10 @@ class DatabaseSeeder:
             admin_role = Role.query.filter_by(name='admin').first()
             admin_exists = User.query.filter(User.roles.contains(admin_role)).first()
             if not admin_exists:
+                # 放到網路上時用環境變數 ADMIN_PASSWORD 設定密碼，避免任何人用預設密碼登入
+                password = os.environ.get("ADMIN_PASSWORD", "").strip() or "admin123"
                 # 安全地產生密碼雜湊
-                hashed_password = generate_password_hash("admin123")
+                hashed_password = generate_password_hash(password)
                 default_admin = User(
                     username="admin",
                     email="admin@example.com",
@@ -31,7 +34,10 @@ class DatabaseSeeder:
                 default_admin.roles.append(admin_role) # 建立關聯
                 db.session.add(default_admin)
                 db.session.commit()
-                print("🎉 預設管理員建立成功！(帳號: admin / 密碼: admin123)")
+                if os.environ.get("ADMIN_PASSWORD", "").strip():
+                    print("🎉 預設管理員建立成功！(帳號: admin，密碼見環境變數 ADMIN_PASSWORD)")
+                else:
+                    print("🎉 預設管理員建立成功！(帳號: admin / 密碼: admin123)")
             else:
                 print("✅ 已存在管理員帳號，無需建立預設管理員")
         except Exception as e:

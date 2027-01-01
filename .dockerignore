@@ -1,0 +1,22 @@
+# 不放進 Render 映像檔的東西：真正的資料、照片、金鑰與開發用檔案
+.git
+.secret_key*
+invoices.db
+*.db
+uploads/
+*.jpg
+*.jpeg
+*.png
+__pycache__/
+**/__pycache__/
+.claude/
+.codex/
+.gemini/
+.codegraph/
+.vscode/
+.mcp.json
+*.txt
+!requirements.txt
+# 網站只用 PP-OCRv6 small，其他模型不放，映像檔小一點
+models_OCR_onnx/ch_*
+models_OCR_onnx/*SLANet*
