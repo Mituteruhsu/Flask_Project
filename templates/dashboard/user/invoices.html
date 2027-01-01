@@ -6,12 +6,15 @@
 {% set conditions = criteria.to_args() %}
 <div class="page-head">
     <h1 class="page-title">全部單據</h1>
-    {% if membership.family_role.value != 'viewer' %}
+    {% if membership.family_role.value not in ('viewer', 'personal') %}
     <a href="{{ url_for('user.user_invoice_trash') }}" class="btn btn-outline-dark btn-sm">垃圾桶</a>
     {% endif %}
 </div>
 {% if membership.family_role.value == 'viewer' %}
 <p class="text-muted">你是唯讀家人，可以看全家的單據和花費，但不能新增或修改。</p>
+{% endif %}
+{% if membership.family_role.value == 'personal' %}
+<p class="text-muted">這裡只有你自己存過的單據。<a href="{{ url_for('join.start') }}">建立或加入家庭</a>後，就能和家人一起記帳、修改單據。</p>
 {% endif %}
 
 <form method="GET" action="{{ url_for('user.user_invoices') }}#results" class="card filters" aria-label="篩選單據">

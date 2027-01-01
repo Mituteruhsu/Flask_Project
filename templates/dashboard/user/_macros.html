@@ -44,7 +44,7 @@
 {% set viewer = membership.family_role.value == 'viewer' %}
 {% set editable = namespace(any=false) %}
 {% for entry, _ in rows %}{% if membership.can_edit_record(entry.invoice) %}{% set editable.any = true %}{% endif %}{% endfor %}
-{% set read_only = viewer and not editable.any %}
+{% set read_only = (viewer or membership.family_role.value == 'personal') and not editable.any %}
 <table class="table table-hover align-middle table-stack invoice-table mb-0">
     <thead>
         <tr>

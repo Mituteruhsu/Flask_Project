@@ -25,6 +25,7 @@ User
                 └── Permission
 """
 from functools import wraps
+from types import SimpleNamespace
 from flask import abort, g, redirect, request, url_for
 from flask_login import current_user
 from database.models.family.family_member import FamilyMember, FamilyRole
@@ -159,6 +160,40 @@ def family_member_required(view_func):
                 return redirect(url_for("join.start"))  # 尚未加入家庭，帶去建立或加入
             abort(403)
         g.membership = membership
+        return view_func(*args, **kwargs)
+    return wrapped
+
+class OwnRecords:
+    """
+    沒有加入家庭時的「我自己」，放在 g.membership 代替 FamilyMember：
+    只看得到自己存過的單據（包含離開或被移除前在家庭裡存的），不能在這裡修改或刪除
+    """
+    class _Role:
+        value = "personal"
+
+    family_role = _Role()
+    family_id = None
+    is_owner = False
+
+    def __init__(self, user):
+        self.user = user
+        self.user_id = user.id
+        self.family = SimpleNamespace(id=None, name="我的單據", nicknames={user.id: user.username})
+
+    def can_edit_record(self, record) -> bool:
+        return False
+
+
+def own_records_allowed(view_func):
+    """
+    家庭成員看全家的；還沒有家庭（或已經離開、被移除）的人看自己存過的單據，
+    讓「全部單據」「每月花費」對每個登入的人都能用
+    """
+    @wraps(view_func)
+    def wrapped(*args, **kwargs):
+        if not current_user.is_authenticated:
+            abort(401)
+        g.membership = get_active_membership() or OwnRecords(current_user)
         return view_func(*args, **kwargs)
     return wrapped
 

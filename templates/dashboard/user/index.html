@@ -6,6 +6,7 @@
 
 {% block content %}
 {% set comparison = report.comparison %}
+{% set personal = membership.family_role.value == 'personal' %}
 <div class="page-head">
     <div>
         <h1 class="page-title">{{ family.name }}</h1>
@@ -13,6 +14,7 @@
             我的身份：
             {% if membership.family_role.value == 'parent' %}家長
             {% elif membership.family_role.value == 'child' %}小孩
+            {% elif personal %}還沒有加入家庭
             {% else %}唯讀家人{% endif %}
         </span>
     </div>
@@ -33,12 +35,16 @@
     </form>
 </div>
 
+{% if personal %}
+<p class="text-muted">這裡只有你自己存過的單據。<a href="{{ url_for('join.start') }}">建立或加入家庭</a>後，就能和家人一起記帳、修改單據。</p>
+{% endif %}
+
 <!-- 先用文字回答：花了多少、比之前多還是少、哪一類變化最多 -->
 <section class="card summary" aria-label="花費摘要">
     <div class="card-body">
         {% if report.count %}
         <p class="summary-text">
-            {{ "這個月到目前為止" if report.is_current else report.month|month_name }}，家裡花了 <strong>{{ report.total|money }}</strong>。
+            {{ "這個月到目前為止" if report.is_current else report.month|month_name }}，{{ '你' if personal else '家裡' }}花了 <strong>{{ report.total|money }}</strong>。
             {%- if comparison %}
             {%- set period = "上個月同期" if comparison.until else "前一個月" %}
             {%- if comparison.difference %}比{{ period }}{{ more_or_less(comparison.difference) }}{% else %}和{{ period }}一樣多{% endif %}
@@ -67,7 +73,7 @@
         <p class="summary-text">{{ report.month|month_name }}還沒有可以計算的單據。</p>
         <p class="summary-note">
             {% if report.latest_month %}最近一次有紀錄的是 <a href="{{ url_for('user.user_index', month=report.latest_month, view=view) }}">{{ report.latest_month|month_name }}</a>。
-            {% else %}存進第一張單據後，這裡會告訴你家裡花了多少、花在哪裡。{% endif %}
+            {% else %}存進第一張單據後，這裡會告訴你{{ '' if personal else '家裡' }}花了多少、花在哪裡。{% endif %}
         </p>
         {% if membership.family_role.value != 'viewer' %}
         <a class="btn btn-dark" href="{{ url_for('invoice.upload_view') }}">新增單據</a>
@@ -213,7 +219,7 @@
             <h2 id="recentTitle" class="mb-0">最近存的單據 <small class="text-muted fw-normal fs-6">不分月份</small></h2>
             <div class="d-flex flex-wrap gap-2">
                 <a href="{{ url_for('user.user_invoices') }}" class="btn btn-dark btn-sm">看全部單據</a>
-                {% if membership.family_role.value != 'viewer' %}
+                {% if membership.family_role.value not in ('viewer', 'personal') %}
                 <a href="{{ url_for('user.user_invoice_trash') }}" class="btn btn-outline-dark btn-sm">垃圾桶</a>
                 {% endif %}
             </div>

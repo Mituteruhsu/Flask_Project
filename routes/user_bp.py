@@ -14,7 +14,7 @@ from services.export_service import CATEGORY_LABELS, FORMER_MEMBER, payer_name
 from services.invoice_fields import to_iso_date
 from services.payment import METHODS, NEW_CARD
 from services.record_form import RecordError, ask_about_date, parse_payer, parse_payment, parse_record, saved_form, version
-from utils.decorators import family_member_required
+from utils.decorators import OwnRecords, family_member_required, own_records_allowed
 
 user_bp = Blueprint("user", __name__, url_prefix="/user")
 
@@ -56,18 +56,26 @@ def chosen_view():
         view = session.get("spending_view")
     return view if view in VIEWS else next(iter(VIEWS))
 
+def family_or_own_invoices(membership):
+    """ 家庭成員看全家的，沒有家庭的人看自己存過的 """
+    if isinstance(membership, OwnRecords):
+        return invoice_service.get_own_invoices(membership.user_id)
+    return invoice_service.get_family_invoices(family_id=membership.family_id)
+
 # ==========================================================
 #  使用者 Dashboard（家庭層：自己的家庭 / 單據紀錄）
 # ==========================================================
 # ---------- User：Index（首頁） ----------
 @user_bp.route("/")
 @login_required
-@family_member_required
+@own_records_allowed
 def user_index():
     """ 記帳主頁：某個月的花費，以及最近記下的幾張單據 """
     membership: FamilyMember = g.membership
     family = membership.family
-    invoices = invoice_service.get_family_invoices(family_id=family.id)
+    invoices = family_or_own_invoices(membership)
+    if not invoices and isinstance(membership, OwnRecords):
+        return redirect(url_for("join.start"))         # 還沒有家庭也沒存過單據，先建立或加入家庭
     return render_template(
         "dashboard/user/index.html",
         family=family,
@@ -83,12 +91,14 @@ def user_index():
 # ---------- User：Invoice List（全部單據）----------
 @user_bp.route("/invoices")
 @login_required
-@family_member_required
+@own_records_allowed
 def user_invoices():
     """ 全家的單據，可篩選與換頁 """
     membership: FamilyMember = g.membership
     family = membership.family
-    invoices = invoice_service.get_family_invoices(family_id=family.id)
+    invoices = family_or_own_invoices(membership)
+    if not invoices and isinstance(membership, OwnRecords):
+        return redirect(url_for("join.start"))         # 還沒有家庭也沒存過單據，先建立或加入家庭
     criteria = stats_service.InvoiceFilter.from_args(request.args)
     return render_template(
         "dashboard/user/invoices.html",

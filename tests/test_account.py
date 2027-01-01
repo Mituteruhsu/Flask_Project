@@ -202,7 +202,10 @@ def test_removed_member_records_stay_with_the_family_and_the_member_sees_only_th
     assert sorted(row["發票號碼"] for row in export(kid, "invoices")) == ["CD12345678", "NA"]
     assert kid.get(f"/invoice/{ids['CD12345678']}").status_code == 200
     assert kid.get(f"/invoice/{ids['AB12345678']}").status_code == 404
-    assert kid.get("/user/invoices").location == "/start"
+    listing = page(kid.get("/user/invoices"))                           # 全部單據只列自己存過的，不能改
+    assert "CD12345678" in listing and "AB12345678" not in listing and "只有你自己存過的單據" in listing
+    assert "編輯" not in listing and "垃圾桶" not in listing
+    assert "NT$ 300" in page(kid.get("/user/?month=2026-06"))
     assert kid.get(f"/user/invoices/{old}/edit").status_code == 302
 
     # 加入別的家庭後，以前的單據不會跟過去，也不能在那裡修改
@@ -225,3 +228,32 @@ def test_deleting_a_family_gives_its_records_back_to_the_people_who_saved_them()
     mom.post("/family/leave")                                          # 只剩自己，整個家庭刪除
     assert count(Family) == 0
     assert len(export(kid, "invoices")) == 1
+
+
+# ==================== 選單：全部單據和每月花費不會不見 ====================
+def menu(client):
+    """ (電腦版選單, 手機常用功能列) 的文字 """
+    html = page(client.get("/help/"))
+    navbar = html.split('id="mainMenu"', 1)[1].split("</ul>", 1)[0]
+    quick = html.split('class="quick-nav"', 1)[1].split("</nav>", 1)[0]
+    return navbar, quick
+
+
+@pytest.mark.parametrize("role", [FamilyRole.PARENT, FamilyRole.CHILD, FamilyRole.VIEWER, None])
+def test_every_signed_in_person_sees_all_records_and_monthly_spending(role):
+    person = add_user("someone", "許家" if role else None, role)
+    for links in menu(person):
+        assert "全部單據" in links and "每月花費" in links
+        assert ("新增單據" in links) == (role != FamilyRole.VIEWER)
+    assert ("建立或加入家庭" in menu(person)[0]) == (role is None)
+    if role:
+        assert person.get("/user/").status_code == 200 and person.get("/user/invoices").status_code == 200
+    else:                                                  # 沒有家庭也還沒存過單據：先帶去建立或加入家庭
+        assert person.get("/user/invoices").location == "/start"
+
+
+def test_someone_without_a_family_sees_the_records_they_saved():
+    loner = add_user("loner")
+    save(loner)
+    assert "AB12345678" in page(loner.get("/user/invoices"))
+    assert "還沒有加入家庭" in page(loner.get("/user/"))

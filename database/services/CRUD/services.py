@@ -220,7 +220,15 @@ class InvoiceService(BaseService):
         """ 使用者看得到的發票：有家庭時是全家的，沒有家庭時是自己的 """
         if membership:
             return self.get_family_invoices(membership.family_id)
-        return self.filter_by(user_id=user_id, is_deleted=False)
+        return self.get_own_invoices(user_id)
+
+    def get_own_invoices(self, user_id: int):
+        """ 自己存過的單據（不在任何家庭時看的），新存的在前；在以前家庭存的也包含在內 """
+        return db.session.scalars(
+            db.select(InvoiceRecord)
+            .filter(InvoiceRecord.user_id == user_id, InvoiceRecord.is_deleted.is_(False))
+            .order_by(InvoiceRecord.created_at.desc())
+        ).all()
 
     def find_duplicate(self, user_id: int, document_kind: str, invoice_num: str, invoice_date: str,
                        exclude_id: int = None):
