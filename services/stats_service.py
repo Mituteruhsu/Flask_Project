@@ -8,6 +8,7 @@
 - 品項加總比總金額多（整張打折）：差額是負數，放進「折扣與差額」。
   單價是負數的品項（折價券）也放在這裡。兩者分開，才不會互相抵銷而看不出來。
 - 差額不到 1 元是四捨五入造成的，併入該張金額最大的分類。
+- 沒有品項的退款（總金額是負數）在原本的分類扣掉，不放進「折扣與差額」。
 
 日期或金額讀不到的單據不會算進任何金額，但一定會回報張數。
 """
@@ -18,6 +19,7 @@ from datetime import datetime, timedelta, timezone
 
 from services.document_kinds import DOCUMENT_KINDS
 from services.export_service import CATEGORY_LABELS, UNCATEGORIZED, read_items, whole_category
+from services.export_service import tags_of
 from services.invoice_fields import NO_NUMBER, search_key, to_iso_date, to_number
 from services.payment import UNKNOWN
 
@@ -111,8 +113,12 @@ def split_by_category(entry):
     """{分類: 金額}，加總等於單據總金額；規則見檔案開頭。金額讀不到時回傳空的。"""
     if entry.amount is None:
         return {}
+    items = read_items(entry.invoice)
+    if not items:
+        # 沒有品項：整張算在選的分類，退款（負數）也是在原本的分類扣掉，和匯出的 CSV 一致
+        return {whole_category(entry.invoice): _tidy(entry.amount)} if _tidy(entry.amount) else {}
     split = defaultdict(float)
-    for item in read_items(entry.invoice):
+    for item in items:
         if item.subtotal:
             split[item.label if item.subtotal > 0 else DISCOUNT] += item.subtotal
     difference = round(entry.amount - sum(split.values()), 2)
@@ -353,7 +359,7 @@ def _text_matches(wanted, invoice):
         return True
     if wanted == NO_NUMBER:
         return number == NO_NUMBER
-    names = [invoice.shop_name, *(item.name for item in read_items(invoice))]
+    names = [invoice.shop_name, invoice.for_whom, *tags_of(invoice), *(item.name for item in read_items(invoice))]
     return (number != NO_NUMBER and wanted in number) or any(wanted in search_key(name) for name in names)
 
 

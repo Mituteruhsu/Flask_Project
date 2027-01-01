@@ -104,8 +104,8 @@ def test_document_without_a_number_is_stored_as_na(mom, typed, stored):
 @pytest.mark.parametrize("changes, message", [
     ({"day": ""}, "請填寫日期和總金額"), ({"total": None}, "請填寫日期和總金額"),
     ({"day": "2026-13-40"}, "日期看不懂"), ({"day": "9999-01-01"}, "日期還沒到，請再檢查一次"),
-    ({"total": "很多"}, "總金額必須是數字"), ({"total": -1}, "總金額要在 0 到 9,999,999 之間"),
-    ({"total": 10_000_000}, "總金額要在 0 到 9,999,999 之間"), ({"number": "1" * 51}, "號碼最多 50 個字"),
+    ({"total": "很多"}, "總金額必須是數字"), ({"total": -1, "items": [MILK]}, "有品項的單據總金額不能是負數"),
+    ({"total": 10_000_000}, "總金額最多 9,999,999"), ({"total": -10_000_000}, "總金額最多 9,999,999"), ({"number": "1" * 51}, "號碼最多 50 個字"),
     ({"店名": "店" * 101}, "店名最多 100 個字"), ({"賣方統編": "1" * 21}, "賣方統編最多 20 個字"), ({"整張分類": "飲食"}, "分類不正確"),
     ({"items": [{**MILK, "name": " "}]}, "第 1 項沒有品名"), ({"items": [MILK, {**MILK, "name": "長" * 201}]}, "第 2 項的品名最多 200 個字"),
     ({"items": [{**MILK, "price": "貴"}]}, "第 1 項的單價必須是數字"), ({"items": [{**MILK, "quantity": 1e9}]}, "第 1 項的數量太大"),
@@ -404,7 +404,7 @@ OLD_HEADERS = ["發票編號", "發票號碼", "日期", "月份", "發票總金
 
 def test_new_columns_are_added_after_the_old_ones(papers):
     rows = download(papers)
-    assert list(rows[0]) == [*OLD_HEADERS, "單據種類", "店名", "付款人", "付款方式"]
+    assert list(rows[0]) == [*OLD_HEADERS, "單據種類", "店名", "付款人", "付款方式", "給誰用", "標籤"]
     assert {(row["單據種類"], row["店名"]) for row in rows} == {
         ("發票", ""), ("收據", "7-ELEVEN 門市"), ("三聯單", ""), ("其他單據", "巷口麵店")}
 

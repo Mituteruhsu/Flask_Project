@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% block title %}從試算表匯入{% endblock %}
+
+{% macro money(amount) %}{{ amount|money }}{% endmacro %}
+{% macro owner() %}「{{ current_user.username }}」{% if membership %}，算在「{{ membership.family.name }}」{% endif %}{% endmacro %}
+{% macro choice(row, value, label, chosen) %}<label class="d-block py-1"><input type="radio" class="form-check-input me-2" name="row-{{ row.row }}" value="{{ value }}" {% if chosen == value %}checked{% endif %}>{{ label }}</label>{% endmacro %}
+
+{% block content %}
+<div class="page-head"><h1 class="page-title">從試算表匯入</h1></div>
+
+{% if step == "upload" %}
+<form method="POST" action="{{ url_for('sheet_import.preview_or_save') }}" enctype="multipart/form-data" class="card card-body form-card">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="step" value="preview">
+    <p>把 Google 試算表「家庭記帳」分頁的支出一次搬進來。上傳後只會試算，給你看筆數和每月合計，按「確認匯入」才會寫入。建議用電腦操作。</p>
+    <ol class="mb-3">
+        <li>在電腦上用瀏覽器打開 Google 試算表，切到「家庭記帳」分頁。</li>
+        <li>選「檔案 → 下載 → 逗號分隔值 (.csv)」，或下載 Microsoft Excel (.xlsx)。</li>
+        <li>在這裡選剛下載的檔案。</li>
+    </ol>
+    <p>匯入的單據會記在你的帳號{{ owner() }}，付款人也都記成你。</p>
+    <div class="mb-3">
+        <label class="form-label" for="file">CSV 或 Excel 檔</label>
+        <input id="file" name="file" type="file" accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="form-control" required>
+    </div>
+    <button type="submit" class="btn btn-dark">試算</button>
+</form>
+
+{% elif step == "preview" %}
+<form method="POST" action="{{ url_for('sheet_import.preview_or_save') }}" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <textarea name="content" hidden>{{ content }}</textarea>
+
+    <section class="card card-body form-card">
+        <h2 class="h4 mb-2">可以匯入 {{ ready|length }} 筆，合計 {{ money(months.values()|sum) }}</h2>
+        <p class="mb-2">試算表共 {{ rows|length }} 筆，還沒有寫入。會記在你的帳號{{ owner() }}。</p>
+        <ul class="mb-0">
+            {% if plan.skipped %}<li>選了不匯入：{{ plan.skipped|length }} 筆</li>{% endif %}
+            {% if plan.problems %}<li>不能匯入：{{ plan.problems|length }} 筆（原因在下面）</li>{% endif %}
+            {% if already %}<li>網站上已經有了，會略過：{{ already|length }} 筆</li>{% endif %}
+            {% if new_cards %}<li>會先加入這些信用卡：{{ new_cards|join("、") }}</li>{% endif %}
+        </ul>
+    </section>
+
+    {% if plan.asked %}
+    <section class="card card-body form-card">
+        <h2 class="h4 mb-2">要你決定的 {{ plan.asked|length }} 筆</h2>
+        <p class="mb-2">我先選好了建議的做法，要改的話選好後按「重新試算」。</p>
+        <ul class="list-unstyled mb-0">
+            {% for row, kind, reason, chosen in plan.asked %}
+            <li class="py-2 border-top">
+                <div>第 {{ row.row }} 列：{{ row.day }}　{{ row.shop }}　{{ row.amount }}</div>
+                <small class="d-block text-muted mb-1">{{ reason }}</small>
+                {% if kind == "refund" %}
+                {{ choice(row, "import", "照樣匯入，在原本的分類扣掉", chosen) }}
+                {{ choice(row, "skip", "不匯入", chosen) }}
+                {% else %}
+                {{ choice(row, "entry_year", "年份改成填寫那年（" ~ row.timestamp[:4] ~ "）", chosen) }}
+                {{ choice(row, "import", "照原本的日期匯入", chosen) }}
+                {{ choice(row, "skip", "不匯入（例如重複記的）", chosen) }}
+                {% endif %}
+            </li>
+            {% endfor %}
+        </ul>
+    </section>
+    {% endif %}
+
+    {% if plan.repeated %}
+    <section class="card card-body form-card">
+        <h2 class="h4 mb-2">內容完全相同的列</h2>
+        <p class="mb-2">日期、金額、交易內容都一樣。如果是重複記的，可以只匯第一筆。</p>
+        <ul class="list-unstyled mb-0">
+            {% for group in plan.repeated %}
+            {% set first = rows|selectattr("row", "equalto", group[0])|first %}
+            <li class="py-2 border-top">
+                <div>第 {{ group|join("、") }} 列：{{ first.day }}　{{ first.shop }}　{{ first.amount }}</div>
+                {% for number in group[1:] %}
+                {% set row = rows|selectattr("row", "equalto", number)|first %}
+                {% set chosen = plan.decisions.get(number, "import") %}
+                <div class="small text-muted mt-1">第 {{ number }} 列</div>
+                {{ choice(row, "import", "也匯入（是另外一次花費）", chosen) }}
+                {{ choice(row, "skip", "不匯入（重複記的）", chosen) }}
+                {% endfor %}
+            </li>
+            {% endfor %}
+        </ul>
+    </section>
+    {% endif %}
+
+    {% if plan.problems %}
+    <section class="card card-body form-card">
+        <h2 class="h4 mb-2">不能匯入的列</h2>
+        <ul class="mb-0">{% for row, reason in plan.problems %}<li>第 {{ row.row }} 列（{{ row.shop }}）：{{ reason }}</li>{% endfor %}</ul>
+    </section>
+    {% endif %}
+
+    <section class="card card-body form-card">
+        <h2 class="h4 mb-2">每月合計</h2>
+        <p class="mb-2 small text-muted">「試算表」照試算表寫的日期加總；年份改過或不匯入的列會讓兩邊差一點。</p>
+        <table class="table table-sm mb-0">
+            <thead><tr><th>月份</th><th class="text-end">匯入</th><th class="text-end">試算表</th></tr></thead>
+            <tbody>
+            {% for month in (sheet_months.keys()|list + months.keys()|list)|unique|sort %}
+            <tr><td>{{ month }}</td><td class="text-end">{{ money(months.get(month, 0)) }}</td><td class="text-end">{{ money(sheet_months.get(month, 0)) }}</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </section>
+
+    <section class="card card-body form-card">
+        <h2 class="h4 mb-2">分類合計</h2>
+        <ul class="mb-0">{% for label, amount in categories %}<li>{{ label }}：{{ money(amount) }}</li>{% endfor %}</ul>
+    </section>
+
+    <div class="save-bar d-flex gap-2 flex-wrap">
+        <button type="submit" name="step" value="preview" class="btn btn-outline-dark">重新試算</button>
+        <button type="submit" name="step" value="confirm" class="btn btn-dark" {% if not ready %}disabled{% endif %}>確認匯入 {{ ready|length }} 筆</button>
+        <a href="{{ url_for('sheet_import.upload') }}" class="btn btn-link">取消</a>
+    </div>
+</form>
+
+{% elif step == "done" %}
+<section class="card card-body form-card">
+    <h2 class="h4 mb-2">已匯入 {{ count }} 筆，合計 {{ money(months.values()|sum) }}</h2>
+    {% if already %}<p class="mb-2">{{ already|length }} 筆網站上已經有了，沒有再匯一次。</p>{% endif %}
+    {% if skipped %}<p class="mb-2">{{ skipped }} 筆沒有匯入。</p>{% endif %}
+    <ul class="mb-3">{% for month, amount in months.items() %}<li><a href="{{ url_for('user.user_index', month=month) }}">{{ month }}</a>：{{ money(amount) }}</li>{% endfor %}</ul>
+    <a href="{{ url_for('user.user_index', month=(months.keys()|list|last) if months else None) }}" class="btn btn-dark">看每月花費</a>
+</section>
+{% endif %}
+{% endblock %}

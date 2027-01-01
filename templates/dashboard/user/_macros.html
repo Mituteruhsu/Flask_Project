@@ -63,9 +63,10 @@
             <td data-label="單據" class="invoice-num">{{ document_cell(entry) }}</td>
             <td data-label="付款人">{{ payer_name(invoice, nicknames) }}
                 {%- if invoice.payer_id != invoice.user_id %}<small class="d-block text-muted">{{ nicknames.get(invoice.user_id, invoice.owner.username) }}記的</small>{% endif %}
-                {%- if invoice.payment_method %}<small class="d-block text-muted">{{ invoice.payment_method }}</small>{% endif %}</td>
+                {%- if invoice.payment_method %}<small class="d-block text-muted">{{ invoice.payment_method }}</small>{% endif %}
+                {%- if invoice.for_whom %}<small class="d-block text-muted">給{{ invoice.for_whom }}</small>{% endif %}</td>
             <td data-label="總金額" class="amount">
-                {% if entry.amount is not none %}{{ entry.amount|money }}{% else %}<span class="unreadable">讀不到{% if invoice.total_amount %}（{{ invoice.total_amount }}）{% endif %}</span>{% endif %}
+                {% if entry.amount is not none %}{{ entry.amount|money }}{% if entry.amount < 0 %}<small class="d-block text-muted">退款</small>{% endif %}{% else %}<span class="unreadable">讀不到{% if invoice.total_amount %}（{{ invoice.total_amount }}）{% endif %}</span>{% endif %}
                 {% if category %}<small class="d-block text-muted">其中{{ category }} {{ amount|money }}</small>{% endif %}
             </td>
             {% if not read_only %}

@@ -117,8 +117,8 @@ def parse_record(data):
     if not isinstance(kind, str) or kind not in DOCUMENT_KINDS:
         raise RecordError("請選擇單據種類")
     day = _parse_date(data.get("開立日期"))
-    total = _parse_total(data.get("推算總金額"))
     items = _parse_items(data.get("品項"))
+    total = _parse_total(data.get("推算總金額"), refund_allowed=not items)
     category = _parse_category(data.get("整張分類"))
     return {
         "document_kind": kind,
@@ -216,14 +216,17 @@ def ask_about_date(day):
     return f"日期是 {int(year)} 年 {int(month)} 月 {int(date)} 日，超過一年了，請看一下年份有沒有打錯。沒有錯的話，請按「照樣儲存」。"
 
 
-def _parse_total(value):
+def _parse_total(value, refund_allowed=False):
+    """總金額；沒有品項的單據可以是負數（退款），有品項時負數要記成折扣品項"""
     if not _text(value):
         raise RecordError("請填寫日期和總金額")
     total = to_number(value)
     if total is None:
         raise RecordError("總金額必須是數字，例如 379")
-    if not 0 <= total <= MAX_AMOUNT:
-        raise RecordError(f"總金額要在 0 到 {MAX_AMOUNT:,} 之間")
+    if abs(total) > MAX_AMOUNT:
+        raise RecordError(f"總金額最多 {MAX_AMOUNT:,}")
+    if total < 0 and not refund_allowed:
+        raise RecordError("有品項的單據總金額不能是負數；退款請刪掉品項，只留總金額和分類")
     return total
 
 

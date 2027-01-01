@@ -33,6 +33,8 @@
             <dt class="col-5 col-md-3">付款方式</dt>
             <dd class="col-7 col-md-9 text-break">{{ invoice.payment_method or "沒有記" }}</dd>
             {{ fact("付款人", payer_name(invoice, nicknames)) }}
+            {% if invoice.for_whom %}{{ fact("給誰用", invoice.for_whom) }}{% endif %}
+            {% if tags_of(invoice) %}{{ fact("標籤", tags_of(invoice)|join("、")) }}{% endif %}
             {{ fact("記錄人", nicknames.get(invoice.user_id, invoice.owner.username)) }}
             {{ fact("記錄時間", invoice.created_at|taiwan_time) }}
         </dl>

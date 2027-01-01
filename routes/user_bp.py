@@ -10,7 +10,7 @@ from database.services.CRUD.services import invoice_service
 from routes.invoice_bp import back_url, add_card, detail_url, payer_choices, payment_choices, refuse
 from services import stats_service
 from services.document_kinds import DOCUMENT_KINDS
-from services.export_service import CATEGORY_LABELS, FORMER_MEMBER, payer_name
+from services.export_service import CATEGORY_LABELS, FORMER_MEMBER, payer_name, tags_of
 from services.invoice_fields import to_iso_date
 from services.payment import METHODS, NEW_CARD
 from services.record_form import RecordError, ask_about_date, parse_payer, parse_payment, parse_record, saved_form, version
@@ -46,6 +46,7 @@ def taiwan_time(moment):
     return moment.astimezone(stats_service.TAIWAN).strftime("%Y-%m-%d %H:%M")
 
 user_bp.add_app_template_global(payer_name)
+user_bp.add_app_template_global(tags_of)
 
 def chosen_view():
     """ 網址指定的分析優先，並記住供下次使用；沒有指定時用上次的選擇 """
