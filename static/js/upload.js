@@ -21,13 +21,17 @@ let isSaving = false;
 let isDeleting = false;           // 一次刪除好幾張時，刪完才移動焦點
 
 const readyPhotos = () => photos.filter(({ state }) => state === "ready");
+// 按了「自己填寫」但什麼都沒填的卡片，不算沒儲存的東西
+const unsavedPhotos = () => photos.filter(({ manual, touched }) => !manual || touched);
 const chosenPhotos = () => readyPhotos().filter(({ pick }) => pick.checked);
 
 function showProgress() {
     const done = savedCount ? `已儲存 ${savedCount} 張。` : "";
-    const left = photos.length ? `還有 ${photos.length} 張沒有儲存，離開這一頁就會不見。` : "";
+    const unsaved = unsavedPhotos().length;
+    const left = unsaved ? `還有 ${unsaved} 張沒有儲存，離開這一頁就會不見。` : "";
     progressText.textContent = done + left;
     document.getElementById("savedLink").hidden = !savedCount;
+    if (photos.length < MAX_UNSAVED && tooMany.textContent.startsWith("一次最多")) showTooMany("");   // 有空位了
     showChosen();
 }
 
@@ -45,10 +49,12 @@ function showChosen() {
     chooseAll.disabled = isBusy;
     saveChosen.disabled = isBusy || !chosen.length;
     deleteChosen.disabled = isBusy || !chosen.length;
+    saveChosen.textContent = chosen.length ? `儲存 ${chosen.length} 張` : "儲存打勾的";
+    deleteChosen.textContent = chosen.length ? `刪除 ${chosen.length} 張` : "刪除打勾的";
 }
 
-function button(text, onClick) {
-    const node = element("button", text, "btn btn-outline-dark");
+function button(text, onClick, style = "btn-outline-dark") {
+    const node = element("button", text, `btn ${style}`);
     node.type = "button";
     node.addEventListener("click", onClick);
     return node;
@@ -58,13 +64,17 @@ function button(text, onClick) {
 function place(photo, templateId) {
     const root = document.getElementById(templateId).content.cloneNode(true).firstElementChild;
     root.querySelector(".photo-thumb").replaceWith(photo.thumb);
-    root.querySelector(".photo-title").textContent = `第 ${photo.number} 張`;
+    root.querySelector(".photo-title").textContent = title(photo);
     if (photo.root) photo.root.replaceWith(root);
     else cards.append(root);
     photo.root = root;
 }
 
+// 卡片標題：第幾張，加上店名或第一個品名，收起來時才分得出是哪一張
+const title = (photo) => `第 ${photo.number} 張${photo.name ? `・${photo.name}` : ""}`;
+
 function setHead(photo, label, tone, parts) {
+    photo.root.querySelector(".photo-title").textContent = title(photo);
     const state = photo.root.querySelector(".state");
     state.textContent = label;
     state.dataset.state = tone;
@@ -105,6 +115,7 @@ function showForm(photo, data, { manual = false } = {}) {
     photo.pick.setAttribute("aria-label", `要儲存第 ${photo.number} 張`);
     photo.pick.addEventListener("change", showChosen);
     photo.state = "ready";
+    photo.manual = manual;
     const form = photo.form = createRecordForm(data, {
         saveText: "儲存這張", url: SAVE_URL, quietUntilSave: manual,
         onSaving: (isOn) => {
@@ -114,13 +125,21 @@ function showForm(photo, data, { manual = false } = {}) {
         onSaved: (reply) => {
             rememberPayment(reply["付款方式"] ?? form.querySelector('[data-field="付款方式"]').value);
             savedCount += 1;
-            remove(photo);
+            remove(photo, { openNext: true });
         },
-        onRefused: () => setHead(photo, "還沒儲存", "problem", photo.parts),
-        onChange: ({ kind, day, total, complete, tried }) => {
+        // 沒存成功的取消打勾，一次儲存時才不會一直重送；原因寫在卡片裡，標題旁也標出來
+        onRefused: ({ needsConfirm = false, broken = false } = {}) => {
+            photo.refusal = needsConfirm ? "confirm" : broken ? "broken" : "refused";
+            if (!broken) photo.pick.checked = false;
+            setHead(photo, needsConfirm ? "要確認" : "沒存成功", needsConfirm ? "check" : "problem", photo.parts);
+            showChosen();
+        },
+        onChange: ({ kind, day, total, complete, tried, mismatch, name }) => {
             photo.total = total;
+            photo.name = name;
             photo.parts = [kind ?? "還沒選種類", day || "沒有日期", total === null ? "沒有金額" : formatMoney(total)];
-            const head = complete ? ["請核對", "check"] : tried ? ["要補資料", "problem"] : ["填寫中", ""];
+            const done = mismatch ? ["品項和總額不同", "check"] : manual ? ["填好了", "check"] : ["請核對", "check"];
+            const head = complete ? done : tried ? ["要補資料", "problem"] : ["填寫中", ""];
             setHead(photo, ...head, photo.parts);
             showChosen();
         },
@@ -129,8 +148,10 @@ function showForm(photo, data, { manual = false } = {}) {
     form.addEventListener("keydown", (event) => {
         if (event.key === "Enter" && !event.isComposing && event.target.matches("input")) event.preventDefault();
     });
-    form.querySelector(".save-bar").append(button("刪除這張", () => drop(photo)));
-    if (!data["付款方式"]) useLastPayment(form);
+    form.querySelector(".save-bar").append(button("刪除這張", () => drop(photo), "btn-outline-danger"));
+    // 上一張的付款方式只帶入自己填的；照片讀出來的單據不知道怎麼付的，帶入反而容易存錯
+    if (manual && !data["付款方式"]) useLastPayment(form);
+    form.addEventListener("input", () => { photo.touched = true; });   // 帶入付款方式不算使用者動過
 
     const preview = photo.root.querySelector(".scan-preview");
     const image = preview.querySelector("img");
@@ -178,12 +199,24 @@ function openCard(photo) {
     photo.card.querySelector("summary").focus({ preventScroll: true });
 }
 
-function remove(photo) {
+// 刪除後其他卡片維持原樣，只把焦點放在下一張的標題；存好一張後才打開下一張繼續核對
+function remove(photo, { openNext = false } = {}) {
     photo.root.remove();
     photos.splice(photos.indexOf(photo), 1);
     if (photo.url) URL.revokeObjectURL(photo.url);
     showProgress();
-    if (!isSaving && !isDeleting) focusNext();
+    if (isSaving || isDeleting) return;
+    if (openNext) focusNext();
+    else focusHeading();
+}
+
+function focusHeading() {
+    const [next] = photos;
+    (next?.root.querySelector("summary") ?? photoInput).focus({ preventScroll: true });
+}
+
+function closeOthers(photo) {
+    for (const other of photos) if (other !== photo && other.card) other.card.open = false;
 }
 
 // 一張處理完後，讓鍵盤和螢幕閱讀器停在下一個能用的地方
@@ -200,18 +233,29 @@ function drop(photo) {
 // 打勾的一張一張存：存好的消失，沒存成功的留著並說明原因
 async function saveAllChosen() {
     const chosen = chosenPhotos();
-    const problems = [];
+    const problems = [], untried = [];
     isSaving = cards.inert = true;                                // 儲存中不能修改
     showChosen();
-    for (const photo of chosen) {
+    for (const [index, photo] of chosen.entries()) {
+        photo.refusal = null;
         const result = await photo.form.save();
         if (result !== "saved") problems.push(photo);
-        if (result === "broken") break;                           // 其他張也會失敗，先不試
+        if (result === "broken") {                                // 其他張也會失敗，先不試
+            untried.push(...chosen.slice(index + 1));
+            break;
+        }
     }
     isSaving = cards.inert = false;
     showProgress();
     if (problems.length) {
-        progressText.textContent += `第 ${problems.map(({ number }) => number).join("、")} 張沒有存成功，請看卡片裡的說明。`;
+        const numbers = (list) => list.map(({ number }) => number).join("、");
+        const asking = problems.filter(({ refusal }) => refusal === "confirm");
+        const failed = problems.filter(({ refusal }) => refusal !== "confirm");
+        progressText.textContent += [
+            asking.length ? `第 ${numbers(asking)} 張可能重複，請打開卡片看說明，確定要存再按卡片裡的「照樣儲存」。` : "",
+            failed.length ? `第 ${numbers(failed)} 張沒有存成功，原因寫在卡片裡。` : "",
+            untried.length ? `第 ${numbers(untried)} 張還沒送出，網路恢復後再按一次儲存。` : "",
+        ].join("");
         openCard(problems[0]);
         // 原因在卡片裡面，捲到看得見的地方
         problems[0].root.querySelector(".save-message:not([hidden]), .field-error:not([hidden])")
@@ -229,10 +273,8 @@ deleteChosen.addEventListener("click", () => {
     for (const photo of chosen) remove(photo);
     isDeleting = false;
     showProgress();
-    // 剩下的卡片維持原本收起或打開的樣子，只把焦點放在下一張的標題上，不自動打開
-    const [next] = photos.filter(({ root }) => root?.isConnected);
-    const heading = next?.root.querySelector("summary");
-    (heading ?? photoInput).focus({ preventScroll: true });
+    progressText.textContent = `已刪除 ${chosen.length} 張。` + progressText.textContent;
+    focusHeading();                                               // 剩下的卡片維持原本收起或打開的樣子
 });
 chooseAll.addEventListener("click", () => {
     const ready = readyPhotos();
@@ -243,7 +285,7 @@ chooseAll.addEventListener("click", () => {
 
 // ==================== 讀取：一次只送一張 ====================
 function wait(photo) {
-    showRow(photo, "waiting", ["前面的照片讀完就輪到這張"]);
+    showRow(photo, "waiting", ["前面的照片讀完就輪到這張"], button("不讀這張", () => remove(photo), "btn-outline-danger"));
 }
 
 function showFailed(photo, message) {
@@ -252,11 +294,12 @@ function showFailed(photo, message) {
         readNext();
     });
     const fillIn = button("自己填寫", () => {
-        showForm(photo, {}, { manual: true });
+        showForm(photo, { 開立日期: TODAY }, { manual: true });
+        closeOthers(photo);
         photo.card.open = true;
         photo.root.querySelector(".record-form input").focus();
     });
-    showRow(photo, "failed", [message], retry, fillIn, button("刪除這張", () => drop(photo)));
+    showRow(photo, "failed", [message], retry, fillIn, button("刪除這張", () => drop(photo), "btn-outline-danger"));
 }
 
 async function readNext() {
@@ -299,6 +342,7 @@ document.getElementById("fillIn").addEventListener("click", () => {
     const photo = { number: ++lastNumber, thumb };
     photos.push(photo);
     showForm(photo, { 開立日期: TODAY }, { manual: true });
+    closeOthers(photo);                                           // 一次只開正在填的這張，頁面才不會太長
     photo.card.open = true;
     photo.root.scrollIntoView({ block: "start" });
     photo.root.querySelector(".record-form input").focus({ preventScroll: true });
@@ -322,13 +366,14 @@ const leavesNothing = (link) => link.target === "_blank" || link.hasAttribute("d
 let leaving = false;
 document.addEventListener("click", (event) => {
     const link = event.target.closest("a[href]");
-    if (!link || !photos.length || leavesNothing(link)) return;
-    if (confirm(`還有 ${photos.length} 張沒有儲存，離開這一頁就會不見。確定要離開嗎？`)) leaving = true;
+    const unsaved = unsavedPhotos().length;
+    if (!link || !unsaved || leavesNothing(link)) return;
+    if (confirm(`還有 ${unsaved} 張沒有儲存，離開這一頁就會不見。確定要離開嗎？`)) leaving = true;
     else event.preventDefault();
 });
 
 window.addEventListener("beforeunload", (event) => {
-    if (!photos.length || leaving) return;
+    if (!unsavedPhotos().length || leaving) return;
     event.preventDefault();
     event.returnValue = true;                                     // 舊版瀏覽器要設定這個才會詢問
 });

@@ -76,7 +76,9 @@ function linkLabels(root) {
 /**
  * 建立一張單據的表單。
  * data：掃描結果，或編輯頁的 form_data；送出的 JSON 也用同樣的名稱，看不懂的欄位原樣送回。
- * 一開始和每次內容改變時，用 { kind, day, total, complete } 呼叫 onChange；網站沒有接受時呼叫 onRefused。
+ * 一開始和每次內容改變時，用 { kind, day, total, complete, tried, mismatch, name } 呼叫 onChange；
+ * mismatch 是品項加起來和總金額不同，name 是店名或第一個品名。
+ * 網站沒有接受時用 { needsConfirm, broken } 呼叫 onRefused。
  * saveText 是儲存鈕的字，網站問問題時會換成「照樣儲存」。外面也能呼叫 form.save()；開始和結束儲存時呼叫 onSaving。
  */
 function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, onRefused, quietUntilSave }) {
@@ -164,9 +166,12 @@ function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, on
         const missing = missingFields().map(([name]) => name);
         for (const error of form.querySelectorAll("[data-error]")) error.hidden = !tried || !missing.includes(error.dataset.error);
         find(".kind-picker").classList.toggle("is-invalid", tried && !kind);
+        const firstItem = itemRows().map(readItem).find((item) => item.name.trim())?.name.trim();
         onChange?.({
             kind: kind?.nextElementSibling.firstElementChild.textContent, day: field("開立日期").value, total,
             complete: missing.length === 0, tried,
+            mismatch: hasItems && total !== null && known.length === subtotals.length && roundMoney(sum) !== roundMoney(total),
+            name: field("店名")?.value.trim() || firstItem || "",
         });
     }
 
@@ -251,11 +256,11 @@ function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, on
                 showSaveButton("照樣儲存");
             }
             showMessage(reply.message, reply.detail_url);
-            onRefused?.();
+            onRefused?.({ needsConfirm: Boolean(reply.needs_confirm) });
             return "refused";
         } catch (error) {
             showMessage(error.message);
-            onRefused?.();
+            onRefused?.({ broken: true });
             return "broken";
         } finally {
             setSaving(false);

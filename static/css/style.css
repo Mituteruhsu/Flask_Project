@@ -258,8 +258,11 @@ html { scroll-padding-bottom: 90px; }            /* 用鍵盤跳欄位時，不�
     .pick-buttons > * { flex: 1 1 100%; }
 }
 /* 電腦沒有相機：不顯示拍照，選照片改成主要按鈕 */
+.on-desktop { display: none; }
 @media (hover: hover) and (pointer: fine) {
-    .pick-camera { display: none; }
+    .pick-camera, #camera { display: none; }                 /* input 也拿掉，按 Tab 才不會停在看不見的相機 */
+    .on-touch { display: none; }
+    .on-desktop { display: inline; }
     .pick-album { --bs-btn-color: #fff; --bs-btn-bg: var(--ink); --bs-btn-border-color: var(--ink); --bs-btn-hover-bg: #1f5558; --bs-btn-hover-color: #fff; }
 }
 
@@ -283,7 +286,17 @@ summary.photo-head::-webkit-details-marker { display: none; }
 @media (max-width: 575px) {
     html { scroll-padding-bottom: 120px; }        /* 下面的儲存列在手機上是兩行 */
     .choose-bar p { flex-basis: 100%; }
-    .choose-bar .btn { flex: 1; padding-inline: 10px; }     /* 全選、刪除、儲存三顆排得下一行 */
+    .choose-bar .btn { flex: 1; padding-inline: 6px; white-space: nowrap; }     /* 全選、刪除、儲存三顆排在一行，字不折行 */
+    /* 卡片標題列：縮圖小一點、狀態放到標題下面，副標題才不會擠成好幾行 */
+    .photo-head, summary.photo-head { grid-template-columns: 44px minmax(0, 1fr) 16px; gap: 4px 10px; padding: 10px 12px; }
+    .photo-head { grid-template-columns: 44px minmax(0, 1fr); }
+    .photo-head > .photo-thumb { grid-row: span 2; }
+    .photo-thumb { width: 44px; height: 44px; }
+    .photo-head .state { grid-column: 2; grid-row: 2; justify-self: start; padding: 2px 10px; font-size: .85rem; }
+    summary.photo-head::after { grid-column: 3; grid-row: 1 / span 2; }
+    .photo-item summary.photo-head { padding-left: 52px; }
+    .photo-pick { width: 52px; height: 72px; }
+    .save-bar .btn-outline-danger { flex: 0 0 auto; }          /* 刪除不要和儲存一樣大 */
 }
 .photo-sub { display: block; color: var(--ink-soft); font-size: .95rem; overflow-wrap: anywhere; }
 .photo-sub span { display: inline-block; }         /* 日期和金額不會從中間斷行 */
@@ -295,6 +308,7 @@ summary.photo-head::-webkit-details-marker { display: none; }
 .photo-body { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 0 28px; padding: 4px 26px 0; border-top: 1px solid var(--line); }
 .photo-body .scan-preview { align-self: start; position: sticky; top: 12px; }
 .photo-body:not(:has(.scan-preview)) { grid-template-columns: minmax(0, 1fr); }          /* 沒有照片可以看 */
+.photo-body:not(:has(.scan-preview)) > .record-form { max-width: 760px; }               /* 電腦上自己填的表單不要拉太寬 */
 span.photo-thumb { display: grid; place-items: center; background: var(--mint); font-size: 1.6rem; }
 .scan-preview { margin-top: 16px; }
 .scan-preview summary { min-height: 44px; padding: 9px 0; font-weight: 700; }

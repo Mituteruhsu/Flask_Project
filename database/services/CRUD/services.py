@@ -254,7 +254,8 @@ class InvoiceService(BaseService):
                      invoice_date: str, total_amount: str):
         """
         看得到的單據裡，同金額、日期相差一天以內的一張；可能是同一筆花費（例如刷卡單和它的發票），要由使用者決定。
-        刷卡單的日期常是請款日，會比發票晚一天，所以前後一天都算；同一天的優先。
+        刷卡單的日期常是請款日，會比發票晚一天，所以不同種類的單據前後一天都算；
+        同一種單據（例如兩張收據）只看同一天，不然每天買一樣的早餐也會被問。同一天的優先。
         兩張都是發票而且號碼不同時，一定是兩次花費
         """
         def is_another_invoice(record):
@@ -269,7 +270,8 @@ class InvoiceService(BaseService):
 
         candidates = [(days_apart(record), record) for record in self.get_visible_invoices(user_id, membership)
                       if to_number(record.total_amount) == to_number(total_amount) and not is_another_invoice(record)]
-        close = sorted(((gap, record) for gap, record in candidates if gap is not None and gap <= 1),
+        close = sorted(((gap, record) for gap, record in candidates
+                        if gap == 0 or (gap == 1 and record.document_kind != document_kind)),
                        key=lambda pair: pair[0])
         return close[0][1] if close else None
 

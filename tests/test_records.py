@@ -187,6 +187,12 @@ def test_different_date_or_amount_is_not_questioned(mom, changes):
     assert keep(mom, **changes).status_code == 200
 
 
+def test_the_same_kind_on_the_next_day_is_not_questioned(mom):
+    # 每天買一樣的早餐：兩張收據差一天、同金額，是兩次花費
+    keep(mom)
+    assert keep(mom, day="2026-01-07").status_code == 200
+
+
 def test_a_card_slip_dated_the_next_day_is_questioned(mom):
     # 刷卡單的日期常是請款日，比發票晚一天，同一筆花費不能直接存成兩筆
     keep(mom, "invoice", "AB12345678")

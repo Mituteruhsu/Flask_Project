@@ -255,3 +255,15 @@ def test_detail_access(scan):
 def test_user_without_a_family_can_open_their_own_invoice(scan):
     amy = add_user("amy")
     assert amy.get(save(amy, scan(amy, left_qr("鮮 奶:2:90")))).status_code == 200
+
+
+# ==================== 一讀到就說家裡已經存過 ====================
+def test_scan_says_at_once_that_the_family_already_saved_this_invoice(scan):
+    mom = add_user("mom", "許家", FamilyRole.PARENT)
+    dad = add_user("dad", "許家", FamilyRole.PARENT)
+    code = left_qr("鮮奶:2:90:吐司:1:199")
+    first = scan(mom, code)
+    assert "已經存過" not in reminders(first)
+    save(mom, first)
+    assert "家人已經存過這張發票" in reminders(scan(dad, code))
+    assert "這張發票已經存過了" in reminders(scan(mom, code))

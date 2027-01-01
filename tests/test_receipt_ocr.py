@@ -217,6 +217,10 @@ def test_receipt_category_follows_most_items():
     ("幸福超市\n電子發票證明聯\n合計 92", "幸福超市"),
     ("2027-11-05 12:00\n合計 80", None),                       # 日期裡的 7-11 不是超商
     ("幸福銀行\n金額 390", None),
+    ("聯合信用卡處理中心\n商店 小島咖啡館\n金額 55", "小島咖啡館"),      # 「商店」兩個字不算店名
+    ("台中油飯專賣店\n合計 120", "台中油飯專賣店"),                   # 不是台灣中油
+    ("巷口麵店\n刷富邦好市多聯名卡\n金額 300", "巷口麵店"),           # 卡片上的店名不是在哪裡買的
+    ("小島咖啡店\n1\n2\n3\n全聯禮券 可折抵", "小島咖啡店"),
 ])
 def test_shop_name_is_read_only_when_clear(text, shop):
     assert AIParserService.find_shop(text) == shop
@@ -228,6 +232,8 @@ def test_shop_name_is_read_only_when_clear(text, shop):
     ("屈臣氏\n合計 399", "HOUSEHOLD_GOODS"),
     ("大樹藥局\n合計 250", "MEDICAL"),
     ("幸福銀行\n金額 390", "OTHER"),
+    ("台中油飯專賣店\n合計 120", "FOOD"),                  # 油飯是吃的，不是加油
+    ("刷卡單\n富邦好市多聯名卡\n金額 300", "OTHER"),
 ])
 def test_receipt_without_items_is_classified_by_its_shop(text, category):
     result = AIParserService.parse(text)

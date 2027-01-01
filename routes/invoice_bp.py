@@ -41,6 +41,9 @@ def scan():
         form = scanned_form(InvoiceService.recognize(img_file), visible_cards())
         if not form.get("店名") and form.get("賣方統編"):
             form["店名"] = _remembered_shop(form["賣方統編"])      # 電子發票的 QR Code 沒有店名
+        saved = _already_saved(form)
+        if saved:                                                 # 一讀到就說，不用等按儲存
+            form["提醒"] = [saved, *form.get("提醒", [])]
         return jsonify(form)
     except UnreadableImage as error:
         return refuse(str(error), 400)
@@ -86,6 +89,17 @@ def back_url(default):
     """ 處理完後回到原本的頁面（例如篩選過的單據列表），只接受站內路徑 """
     target = request.values.get("next", "")
     return target if is_local_path(target) else url_for(default)
+
+def _already_saved(form):
+    """ 讀到的發票家裡已經存過時，回傳提醒的話；儲存時一樣會擋下 """
+    number, day = form.get("發票號碼"), form.get("開立日期")
+    if form.get("單據種類") != "invoice" or not number or not day:
+        return None
+    duplicate = invoice_service.find_duplicate(current_user.id, "invoice", number, day)
+    if not duplicate:
+        return None
+    return "這張發票已經存過了，不用再存一次，可以按「刪除這張」。" if duplicate.user_id == current_user.id \
+        else "家人已經存過這張發票，不用再存一次，可以按「刪除這張」。"
 
 def _remembered_shop(seller):
     """家裡以前存過同一個賣方統編、有填店名的單據，就用那個店名；沒有就留空"""

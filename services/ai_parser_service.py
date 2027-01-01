@@ -384,8 +384,10 @@ class AIParserService:
 
         category = cls._classify_category(text)
         if category == "OTHER":
-            # 刷卡單和很多收據沒有品名，改看是哪一家店
-            category = cls.shop_category(" ".join([str(data.get("店名") or ""), text]))
+            # 刷卡單和很多收據沒有品名，改看是哪一家店：只看店名和最上面幾行，
+            # 不看整張（「富邦好市多聯名卡」「全聯禮券」不代表是在那家店買的）
+            top = "\n".join(str(data.get("OCR文字", "")).splitlines()[:4])
+            category = cls.shop_category(" ".join([str(data.get("店名") or ""), top]))
 
         return {
             "分類": category,
@@ -474,7 +476,7 @@ class AIParserService:
         (("特力屋",), "特力屋", "HOUSEHOLD_GOODS"),
         (("大樹藥局",), "大樹藥局", "MEDICAL"),
         (("杏一",), "杏一", "MEDICAL"),
-        (("台灣中油", "中油"), "台灣中油", "TRANSPORT"),
+        (("台灣中油", "中油公司", "中油加油站"), "台灣中油", "TRANSPORT"),     # 不找「中油」：台中油飯也有
         (("台塑石化",), "台塑石化", "TRANSPORT"),
         (("台灣高鐵", "台灣高速鐵路"), "台灣高鐵", "TRANSPORT"),
         (("uniqlo", "優衣庫"), "UNIQLO", "CLOTHING"),
@@ -492,14 +494,19 @@ class AIParserService:
         (("書局", "書店"), "EDUCATION"),
     ]
 
-    SHOP_LABELS = ("特約商店名稱", "商店名稱", "特店名稱", "merchant name", "店名")
+    SHOP_LABELS = ("特約商店名稱", "商店名稱", "特店名稱", "merchant name", "店名", "商店", "店家")
     SHOP_WORDS = ("店", "門市", "商行", "公司", "餐廳", "超市", "小吃", "藥局", "商店", "食堂", "坊")
     NOT_SHOP_WORDS = ("發票", "收據", "證明聯", "統一編號", "統編", "電話", "tel", "地址", "日期", "時間",
                       "交易", "簽名", "卡號", "金額", "合計", "總計", "銀行", "bank", "機號", "序號", "收銀")
 
+    # 有這些字的行是卡片、禮券、廣告，不是在哪裡買的
+    NOT_WHERE_WORDS = ("聯名卡", "信用卡", "禮券", "禮卡", "商品卡", "會員卡", "優惠", "贈品")
+
     @classmethod
     def _known_shop(cls, text):
-        lowered = text.lower()
+        lines = [line for line in text.lower().splitlines()
+                 if not any(word in line for word in cls.NOT_WHERE_WORDS)]
+        lowered = "\n".join(lines)
         return next(((name, category) for words, name, category in cls.KNOWN_SHOPS
                      if any(word in lowered for word in words)), None)
 
@@ -516,10 +523,12 @@ class AIParserService:
         """OCR 文字裡的店名；看不出來就回傳 None，讓使用者自己填，不要亂猜"""
         if not text:
             return None
-        known = cls._known_shop(text)
+        lines = [line.replace("\t", " ").strip() for line in text.splitlines() if line.strip()]
+        # 常見連鎖店只看最上面幾行和「商店名稱」那一行，避免卡片、禮券、廣告上的店名
+        labelled = [line for line in lines if line.lower().startswith(cls.SHOP_LABELS)]
+        known = cls._known_shop("\n".join(lines[:4] + labelled))
         if known:
             return known[0]
-        lines = [line.replace("\t", " ").strip() for line in text.splitlines() if line.strip()]
         for index, line in enumerate(lines):
             lowered = line.lower()
             label = next((label for label in cls.SHOP_LABELS if lowered.startswith(label)), None)
