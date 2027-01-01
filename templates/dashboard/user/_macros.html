@@ -23,7 +23,7 @@
 {% set invoice = entry.invoice %}
 {% set name = entry.title or document_name(invoice) %}
 {% if has_link %}<a href="{{ url_for('invoice.invoice_detail', invoice_id=invoice.id, next=request.full_path) }}" aria-label="看{{ name }}（{{ document_name(invoice) }}）的明細">{{ name }}</a>{% else %}{{ name }}{% endif %}
-{% if entry.title %}<small class="d-block text-muted">{{ entry.number_text }}</small>{% endif %}
+{% if entry.title or invoice.sub_category %}<small class="d-block text-muted">{{ entry.number_text }}{% if invoice.sub_category %}・{{ invoice.sub_category }}{% endif %}</small>{% endif %}
 {% endmacro %}
 
 {# 刪除按鈕：先確認，再放進垃圾桶，之後回到 next #}

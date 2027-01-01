@@ -21,7 +21,9 @@
             {% if invoice.shop_name %}{{ fact("店名", invoice.shop_name) }}{% endif %}
             {{ fact("日期", invoice.invoice_date) }}
             {{ fact("總金額", amount(detail["總金額"])) }}
+            {% if detail["總金額"] is not none and detail["總金額"] < 0 %}{{ fact("說明", "退款，已從" ~ whole_category ~ "扣掉") }}{% endif %}
             {% if not items %}{{ fact("分類", whole_category) }}{% endif %}
+            {% if invoice.sub_category %}{{ fact("分類小項", invoice.sub_category) }}{% endif %}
             {% if invoice.method == "QR Code" %}
             {{ fact("銷售額（未稅）", "發票沒有分開列出" if detail["銷售額"] is none else amount(detail["銷售額"])) }}
             {% if detail["稅額"] is not none %}{{ fact("稅額", amount(detail["稅額"])) }}{% endif %}

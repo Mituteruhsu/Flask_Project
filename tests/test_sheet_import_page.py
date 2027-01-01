@@ -70,7 +70,7 @@ def test_preview_writes_nothing_and_confirm_writes_everything(mom):
     assert saved["虛構診所"].category == "MEDICAL" and saved["虛構診所"].payment_method == "刷卡-7607"
     assert json.loads(saved["全家取件"].tags) == ["網購取件-全家"]       # 交易內容寫全家，以內容為準
     assert saved["虛構游泳課-退款"].total_amount == "-6480"
-    assert json.loads(saved["03月虛構社區-管理費"].items_json)[0]["name"] == "管理費"
+    assert saved["03月虛構社區-管理費"].sub_category == "管理費" and saved["03月虛構社區-管理費"].items_json == "[]"
     assert saved["虛構超市"].document_kind == "invoice" and saved["虛構超市"].invoice_num == "AB12345678"
     with app.app_context():
         assert sorted(card.label for card in PaymentCard.query) == ["刷卡-2447富邦", "刷卡-7607"]
@@ -174,3 +174,49 @@ def test_new_columns_can_be_added_again_safely():
         DatabaseSync.sync_datatable()
         columns = {column.name for column in InvoiceRecord.__table__.columns}
     assert {"for_whom", "tags", "source_ref"} <= columns
+
+
+def test_for_whom_and_sub_category_can_be_seen_and_edited(mom):
+    confirm(mom, preview(mom).text)
+    clinic = records()["虛構診所"]
+    page = mom.get(f"/user/invoices/{clinic.id}/edit").text
+    assert 'data-field="給誰用"' in page and 'data-field="細項"' in page and 'data-for-whom="父母"' in page
+    assert '<datalist id="subChoices-HOUSING"><option value="管理費">' in page          # 以前記過的小項當建議
+    response = edit_invoice(mom, clinic.id, 給誰用="父母", 細項="掛號費")
+    assert response.status_code == 200, response.get_data(as_text=True)
+    assert (records()["虛構診所"].for_whom, records()["虛構診所"].sub_category) == ("父母", "掛號費")
+    edit_invoice(mom, clinic.id, 給誰用="全家")
+    assert records()["虛構診所"].for_whom is None
+    detail = text(mom.get(f"/invoice/{clinic.id}"))
+    assert "分類小項掛號費" in detail
+
+
+def test_new_records_can_say_who_they_are_for(mom):
+    from test_records import keep
+    assert keep(mom, 給誰用="小孩", 細項="疫苗", 整張分類="MEDICAL").status_code == 200
+    with app.app_context():
+        record = db.session.query(InvoiceRecord).one()
+        assert (record.for_whom, record.sub_category, record.category) == ("小孩", "疫苗", "MEDICAL")
+
+
+def test_first_version_imports_are_moved_to_sub_category():
+    from database.data_migrations import imported_sub_items_to_sub_category
+    from test_stats import add
+    add_user("mom", "許家", FamilyRole.PARENT)
+    with app.app_context():
+        record_id = add("mom", "2026-01-01", "30", method="試算表匯入", items_json=json.dumps(
+            [{"name": "停車費", "quantity": 1, "price": 30, "category": "TRANSPORT"}], ensure_ascii=False))
+        kept = add("mom", "2026-01-01", "90", method="試算表匯入", items_json=json.dumps(
+            [{"name": "鮮奶", "quantity": 2, "price": 45, "category": "FOOD"}], ensure_ascii=False))
+        imported_sub_items_to_sub_category()
+        db.session.commit()
+        moved, other = db.session.get(InvoiceRecord, record_id), db.session.get(InvoiceRecord, kept)
+        assert (moved.sub_category, moved.category, moved.items_json) == ("停車費", "TRANSPORT", "[]")
+        assert other.sub_category is None and json.loads(other.items_json)[0]["name"] == "鮮奶"
+
+
+def test_sub_category_is_kept_when_items_are_added(mom):
+    from test_records import MILK, keep
+    assert keep(mom, 細項="早餐", items=[MILK], 推算總金額=95, total=95).status_code == 200
+    with app.app_context():
+        assert db.session.query(InvoiceRecord).one().sub_category == "早餐"

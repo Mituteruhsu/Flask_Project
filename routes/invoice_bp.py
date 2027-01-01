@@ -10,7 +10,7 @@ from database.services.CRUD.services import invoice_service, payment_card_servic
 from routes.auth_bp import is_local_path
 from services.document_kinds import DOCUMENT_KINDS
 from services.invoice_fields import to_iso_date
-from services.export_service import CATEGORY_LABELS, full_table, payer_name, read_items, to_csv, whole_category
+from services.export_service import CATEGORY_LABELS, form_suggestions, full_table, payer_name, read_items, to_csv, whole_category
 from services.image_service import UnreadableImage
 from services.invoice_service import InvoiceService, method_label
 from services.payment import METHODS, NEW_CARD
@@ -20,6 +20,14 @@ from services.stats_service import InvoiceFilter, filter_invoices
 from utils.decorators import get_active_membership
 
 invoice_bp = Blueprint("invoice", __name__, url_prefix="/invoice")
+
+
+@invoice_bp.app_template_global()
+def record_form_suggestions():
+    """ 單據表單的建議：家裡以前記過的「給誰用」和分類小項 """
+    if not current_user.is_authenticated:
+        return {"給誰用": [], "細項": {}}
+    return form_suggestions(invoice_service.get_visible_invoices(current_user.id, get_active_membership()))
 
 # 使用項目目錄下的 uploads 資料夾（解決 Windows /tmp 路徑問題）
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))

@@ -365,3 +365,8 @@ span.photo-thumb { display: grid; place-items: center; background: var(--mint); 
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* 給誰用的快速選擇：手機上一排小按鈕，選到的填滿 */
+.quick-picks { display: flex; flex-wrap: wrap; gap: .5rem; }
+.quick-picks .btn { min-height: 44px; min-width: 3.5rem; }
+.quick-picks .btn.active { background: var(--ink); border-color: var(--ink); color: #fff; }

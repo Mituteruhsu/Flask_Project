@@ -12,7 +12,7 @@
 對照規則（見 Claude Doc「Flask_Project 整合 2026 家庭記帳計畫」）：
 - 分類：試算表的大類對到網站的 10 類，見 CATEGORIES。小項是菜錢、餐廳、飲料的一律算飲食。
 - 分類小項拆成三種：父母、小孩 → 給誰用 (for_whom)；網購取件-xx → 標籤 (tags)；
-  其他是真正的細項 → 一個品項，品名就是細項（例如「停車費」），搜尋和常買品項看得到。
+  其他是真正的細項 → 分類小項 (sub_category)，例如「停車費」，編輯頁可以改。
 - 付費方式：「刷卡-末四碼名稱」對到信用卡；其他見 PAYMENTS。
 - 發票號碼：NA 是沒有號碼的收據；2 英文 8 數字的是發票，去掉連字號。
 - 金額：試算表的會計格式，「$ (579.00)」是負數（退款），「$ -」是 0。
@@ -40,6 +40,7 @@ MAX_SHOP = 100                  # invoice_records.shop_name 的長度
 MAX_ITEM_NAME = 200
 MAX_CARD_NAME = 20
 MAX_FOR_WHOM = 40
+MAX_SUB = 40                    # invoice_records.sub_category 的長度
 SHEET_NAME = "家庭記帳"
 
 # 試算表的分類 → 網站分類的 key（export_service.CATEGORY_LABELS）
@@ -290,16 +291,15 @@ def to_record(row, today, decision=None, usual=None):
 
     number = to_document_num(row.number)
     kind = "invoice" if _INVOICE_NUMBER.fullmatch(number) else "receipt"
-    # 細項當成品項；退款和 0 元沒有品項，整張算在分類裡
-    items = [{"name": detail, "quantity": 1, "price": amount, "category": category}] if detail and amount > 0 else []
     record = {
         "document_kind": kind,
         "invoice_num": number,
         "invoice_date": day,
         "total_amount": str(amount),
         "shop_name": shop,
-        "items_json": json.dumps(items, ensure_ascii=False),
-        "category": None if items else category,
+        "items_json": "[]",
+        "category": category,
+        "sub_category": detail[:MAX_SUB] if detail else None,
         "payment_method": payment,
         "for_whom": for_whom,
         "tags": json.dumps([tag], ensure_ascii=False) if tag else None,

@@ -1,0 +1,55 @@
+"""
+資料搬移：資料表結構改好以後（database/sync.py），把舊資料搬到新欄位。
+每一支都有名稱，跑完會記在 data_migrations 資料表，之後啟動不會再跑；失敗時整支還原，下次啟動再試。
+"""
+import json
+
+from sqlalchemy.exc import SQLAlchemyError
+
+from core.database import db
+from database.models.data_migration import DataMigration
+from database.models.invoice import InvoiceRecord
+from services.invoice_fields import to_number
+
+IMPORT_METHOD = "試算表匯入"      # 和 services/sheet_import.IMPORT_METHOD 相同
+
+
+def imported_sub_items_to_sub_category():
+    """
+    2027-01 第一版匯入把試算表的「分類小項」存成一個品項（數量 1、單價等於總金額）。
+    改成存在 sub_category，分類放回整張，品項清空，編輯頁才看得到、改得到。
+    """
+    for invoice in db.session.scalars(db.select(InvoiceRecord).where(
+            InvoiceRecord.method == IMPORT_METHOD, InvoiceRecord.sub_category.is_(None))):
+        try:
+            items = json.loads(invoice.items_json or "[]")
+        except ValueError:
+            continue
+        if len(items) != 1:
+            continue
+        [item] = items
+        if item.get("quantity") != 1 or to_number(item.get("price")) != to_number(invoice.total_amount):
+            continue
+        invoice.sub_category = str(item.get("name") or "")[:40] or None
+        invoice.category = item.get("category") or invoice.category
+        invoice.items_json = "[]"
+
+
+MIGRATIONS = [
+    ("2027-01-imported-sub-items", imported_sub_items_to_sub_category),
+]
+
+
+def run_data_migrations():
+    done = set(db.session.scalars(db.select(DataMigration.name)))
+    for name, migrate in MIGRATIONS:
+        if name in done:
+            continue
+        try:
+            migrate()
+            db.session.add(DataMigration(name=name))
+            db.session.commit()
+            print(f"✅ 資料搬移完成：{name}")
+        except SQLAlchemyError as error:
+            db.session.rollback()
+            print(f"⚠️ 資料搬移沒有完成，下次啟動再試：{name}（{error}）")

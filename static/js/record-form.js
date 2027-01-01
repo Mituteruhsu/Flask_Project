@@ -152,6 +152,16 @@ function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, on
         const total = readNumber(field("推算總金額"));
         const hasItems = subtotals.length > 0;
         find("[data-whole]").hidden = hasItems;
+        // 分類小項的建議跟著分類換；沒有選分類時不給建議
+        // 有品項時，分類小項的建議用第一個品項的分類
+        const category = hasItems ? (itemRows().map(readItem)[0]?.category ?? "") : field("整張分類").value;
+        if (document.getElementById(`subChoices-${category}`)) field("細項").setAttribute("list", `subChoices-${category}`);
+        else field("細項").removeAttribute("list");
+        for (const button of form.querySelectorAll("[data-for-whom]")) {
+            const chosen = (field("給誰用").value.trim() || "全家") === button.dataset.forWhom;
+            button.classList.toggle("active", chosen);
+            button.setAttribute("aria-pressed", chosen);
+        }
         find(".items-sum").hidden = !hasItems;
         find("[data-sum]").textContent = formatMoney(sum);
         find(".items-note").hidden = !hasItems || total === null;
@@ -273,6 +283,12 @@ function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, on
         save(confirmed);
     });
     form.addEventListener("input", changed);
+    for (const button of form.querySelectorAll("[data-for-whom]")) {
+        button.addEventListener("click", () => {
+            field("給誰用").value = button.dataset.forWhom === "全家" ? "" : button.dataset.forWhom;
+            changed();
+        });
+    }
     find("[data-add]").addEventListener("click", () => {
         const row = addItem({ quantity: 1 }, true);
         changed();

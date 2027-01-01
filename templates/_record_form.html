@@ -2,7 +2,9 @@
   單據表單：掃描頁與編輯頁共用，由 static/js/record-form.js 複製使用。
   需要 kinds（單據種類）、item_categories（分類）、payers（可以選的付款人）、
   methods 和 cards（可以選的付款方式與信用卡）、new_card（「新增信用卡」的值），由路由傳入。
+  suggestions 是給誰用、分類小項的建議（export_service.form_suggestions），沒有傳入時用 record_form_suggestions()。
 #}
+{% set suggestions = suggestions or record_form_suggestions() %}
 <template id="recordForm" data-csrf-token="{{ csrf_token() }}">
     <form class="record-form" novalidate>
         <ul class="alert alert-warning ps-4 mt-3" data-reminders hidden></ul>
@@ -27,6 +29,7 @@
                 <label class="form-label">總金額</label>
                 <input type="number" step="any" class="form-control" data-field="推算總金額">
                 <p class="field-error mb-0" data-error="推算總金額" hidden>請填金額</p>
+                <p class="form-text mb-0">退款請填負數，例如 -579</p>
                 <p class="form-text mb-0" data-original="推算總金額" hidden></p>
             </div>
             <div class="col-6">
@@ -38,6 +41,14 @@
                 <label class="form-label">店名</label>
                 <input class="form-control" maxlength="100" autocomplete="off" data-field="店名">
                 <p class="form-text mb-0">之後找單據比較好認</p>
+            </div>
+            <div class="col-12 col-md-6">
+                <label class="form-label">給誰用</label>
+                <input class="form-control" maxlength="40" autocomplete="off" placeholder="全家（不用填）" list="forWhomChoices" data-field="給誰用">
+                <p class="form-text mb-0">空白就是全家；也可以自己打，例如「阿嬤」。</p>
+                <div class="quick-picks mt-2" role="group" aria-label="常用的給誰用">
+                    {% for name in ((["全家", "父母", "小孩"] + suggestions["給誰用"])|unique|list)[:8] %}<button type="button" class="btn btn-outline-dark btn-sm" data-for-whom="{{ name }}">{{ name }}</button>{% endfor %}
+                </div>
             </div>
             {% if payers|length > 1 %}
             <div class="col-12 col-md-6">
@@ -84,6 +95,10 @@
             </select>
             <p class="form-text">想分開記的話，可以加品項。</p>
         </div>
+        <div class="mt-3">
+            <label class="form-label">分類小項</label>
+            <input class="form-control" maxlength="40" autocomplete="off" placeholder="例如 停車費、菜錢（可以不填）" data-field="細項">
+        </div>
         <div class="item-list"></div>
         <p class="items-sum" hidden><span>品項合計</span><span data-sum></span></p>
         <p class="items-note" role="status" hidden></p>
@@ -104,6 +119,9 @@
         </div>
     </form>
 </template>
+
+<datalist id="forWhomChoices">{% for name in suggestions["給誰用"] %}<option value="{{ name }}">{% endfor %}</datalist>
+{% for key, names in suggestions["細項"].items() %}<datalist id="subChoices-{{ key }}">{% for name in names %}<option value="{{ name }}">{% endfor %}</datalist>{% endfor %}
 
 <template id="itemRow">
     <details class="item-row">

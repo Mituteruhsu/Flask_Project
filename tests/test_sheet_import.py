@@ -37,8 +37,8 @@ def test_a_plain_row_becomes_a_receipt_with_the_sub_item():
     assert record["document_kind"] == "receipt" and record["invoice_num"] == "NA"
     assert record["invoice_date"] == "2026-03-03" and record["total_amount"] == "1000"
     assert record["shop_name"] == "03月虛構社區-管理費" and record["payment_method"] == "現金"
-    assert json.loads(record["items_json"]) == [{"name": "管理費", "quantity": 1, "price": 1000, "category": "HOUSING"}]
-    assert record["category"] is None and record["method"] == si.IMPORT_METHOD
+    assert record["items_json"] == "[]" and record["sub_category"] == "管理費"
+    assert record["category"] == "HOUSING" and record["method"] == si.IMPORT_METHOD
     assert record["created_at"].year == 2026 and row.row == 2
 
 

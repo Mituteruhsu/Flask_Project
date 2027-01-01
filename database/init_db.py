@@ -1,6 +1,7 @@
 from core.database import db
 from database.sync import DatabaseSync
 from database.seed import DatabaseSeeder
+from database.data_migrations import run_data_migrations
 
 # ==================== 
 # 資料庫比對與初始化服務
@@ -12,6 +13,7 @@ class DBService:
         db.init_app(app)
         with app.app_context():
             DatabaseSync.sync_datatable()
+            run_data_migrations()
             # 順序很重要：Capability / Permission 是基礎資料，
             # Role 依賴 Permission、Plan 依賴 Capability，所以要先建立被依賴的那一方
             DatabaseSeeder.seed_capabilities()

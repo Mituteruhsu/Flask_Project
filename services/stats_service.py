@@ -359,7 +359,7 @@ def _text_matches(wanted, invoice):
         return True
     if wanted == NO_NUMBER:
         return number == NO_NUMBER
-    names = [invoice.shop_name, invoice.for_whom, *tags_of(invoice), *(item.name for item in read_items(invoice))]
+    names = [invoice.shop_name, invoice.for_whom, invoice.sub_category, *tags_of(invoice), *(item.name for item in read_items(invoice))]
     return (number != NO_NUMBER and wanted in number) or any(wanted in search_key(name) for name in names)
 
 

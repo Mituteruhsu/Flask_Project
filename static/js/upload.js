@@ -297,7 +297,7 @@ function showFailed(photo, message) {
         showForm(photo, { 開立日期: TODAY }, { manual: true });
         closeOthers(photo);
         photo.card.open = true;
-        photo.root.querySelector(".record-form input").focus();
+        photo.root.querySelector('[data-field="推算總金額"]').focus();
     });
     showRow(photo, "failed", [message], retry, fillIn, button("刪除這張", () => drop(photo), "btn-outline-danger"));
 }
@@ -345,7 +345,7 @@ document.getElementById("fillIn").addEventListener("click", () => {
     closeOthers(photo);                                           // 一次只開正在填的這張，頁面才不會太長
     photo.card.open = true;
     photo.root.scrollIntoView({ block: "start" });
-    photo.root.querySelector(".record-form input").focus({ preventScroll: true });
+    photo.root.querySelector('[data-field="推算總金額"]').focus({ preventScroll: true });
 });
 
 // 從相簿選和直接拍照都走同一條路

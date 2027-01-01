@@ -42,6 +42,8 @@ class InvoiceRecord(db.Model, TimestampMixin, SoftDeleteMixin):
     # 屬於哪個家庭的紀錄。NULL 是以前的資料或沒有家庭時存的，跟著存的人（存的人在哪個家庭就算哪個家庭）；
     # 有值時留在那個家庭，存的人被移除或離開後也一樣。見 InvoiceService.visible_in_family
     family_id: Mapped[int] = mapped_column(Integer, ForeignKey('families.id'), nullable=True, index=True)
+    # 分類小項（細項）：例如「停車費」「菜錢」，沒有品項時才用；NULL 是沒有記
+    sub_category: Mapped[str] = mapped_column(String(40), nullable=True)
     # 給誰用：例如「父母」「小孩」，父母多半沒有帳號，所以是文字；NULL 是全家或沒有記
     for_whom: Mapped[str] = mapped_column(String(40), nullable=True)
     # 標籤，JSON 文字陣列，例如 ["網購取件-全家"]；NULL 是沒有標籤

@@ -140,14 +140,30 @@ def full_table(invoices, nicknames):
                 nicknames.get(invoice.user_id, invoice.owner.username), invoice.method,
                 DOCUMENT_KINDS[invoice.document_kind].label, invoice.shop_name,
                 payer_name(invoice, nicknames), invoice.payment_method,
-                invoice.for_whom, "、".join(tags_of(invoice)) or None,
+                invoice.for_whom, "、".join(tags_of(invoice)) or None, invoice.sub_category,
             ])
     return ExportTable(
         ["發票編號", "發票號碼", "日期", "月份", "發票總金額", "品項總筆數", "已取得品項數",
          "品項", "數量", "單價", "小計", "分類", "賣方統編", "買方統編", "記錄人", "辨識方法",
-         "單據種類", "店名", "付款人", "付款方式", "給誰用", "標籤"],
+         "單據種類", "店名", "付款人", "付款方式", "給誰用", "標籤", "分類小項"],
         rows,
     )
+
+
+def form_suggestions(invoices):
+    """
+    表單的建議選項：{"給誰用": [...], "細項": {分類 key: [...]}}，用家裡以前記過的，次數多的在前。
+    invoices 是看得到的單據
+    """
+    from collections import Counter
+    whom, subs = Counter(), defaultdict(Counter)
+    for invoice in invoices:
+        if invoice.for_whom:
+            whom[invoice.for_whom] += 1
+        if invoice.sub_category and invoice.category:
+            subs[invoice.category][invoice.sub_category] += 1
+    return {"給誰用": [name for name, _ in whom.most_common(20)],
+            "細項": {key: [name for name, _ in counts.most_common(30)] for key, counts in subs.items()}}
 
 
 def tags_of(invoice):

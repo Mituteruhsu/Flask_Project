@@ -89,6 +89,8 @@ def saved_form(invoice):
         "買方統編": invoice.buyer_invoice_num,
         "品項": [asdict(item) for item in items],
         "整張分類": invoice.category,
+        "細項": invoice.sub_category,
+        "給誰用": invoice.for_whom,
         "更多資料": _facts(invoice.method, invoice.random_code, detail),
         "看不懂的原文": {name: text for name, text in unreadable.items() if text},
         "以前寫的品項": None if items else invoice.items_detail,
@@ -130,7 +132,18 @@ def parse_record(data):
         "buyer_invoice_num": _limited(_text(data.get("買方統編")), "買方統編", "buyer_invoice_num") or None,
         "items_json": json.dumps([asdict(item) for item in items], ensure_ascii=False),
         "category": None if items else category,
+        "sub_category": _limited(_text(data.get("細項")), "分類小項", "sub_category") or None,
+        "for_whom": _parse_for_whom(data.get("給誰用")),
     }
+
+
+WHOLE_FAMILY = "全家"
+
+
+def _parse_for_whom(value):
+    """給誰用；沒有填或填「全家」都記成 NULL"""
+    text = _limited(_text(value), "給誰用", "for_whom")
+    return None if text in ("", WHOLE_FAMILY) else text
 
 
 def parse_payer(data, allowed, default):
