@@ -28,9 +28,9 @@
             {% set bill = row.bill %}
             <tr>
                 <td class="stack-title">{{ record_link(bill.record, bill.can_edit, bill.label) }}{% if bill.usage is none %} <span class="flag">缺度數</span> {{ fill_link(bill.record, bill.can_edit) }}{% endif %}</td>
-                <td data-label="度數" class="amount">{{ usage_text(bill) }}</td>
-                <td data-label="金額" class="amount">{{ bill.amount|money if bill.amount is not none else "—" }}</td>
-                <td data-label="每度" class="amount">{{ bill.unit_price|num(2) }}{% if bill.unit_price is not none %} 元{% endif %}</td>
+                <td data-label="度數" class="amount text-nowrap">{{ usage_text(bill) }}</td>
+                <td data-label="金額" class="amount text-nowrap">{{ bill.amount|money if bill.amount is not none else "—" }}</td>
+                <td data-label="每度" class="amount text-nowrap">{{ bill.unit_price|num(2) }}{% if bill.unit_price is not none %} 元{% endif %}</td>
                 <td data-label="去年同期" class="amount">{% if row.last_usage is not none %}{{ row.last_usage|num }} 度{% if row.last_amount is not none %}、{{ row.last_amount|money }}{% endif %}<small class="d-block text-muted">{% if row.last_bill %}{{ row.last_bill.label }}{% else %}帳單上印的{% endif %}</small>{% else %}沒有去年的資料{% endif %}</td>
                 <td data-label="和去年比" class="amount">{% if row.change is not none %}{{ change_sentence(series.kind, row) }}{% else %}—{% endif %}</td>
             </tr>
