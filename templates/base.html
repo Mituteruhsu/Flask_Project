@@ -86,7 +86,15 @@
                 {% if messages %}
                     {% for category, message in messages %}
                         <div class="alert alert-{{ category }} alert-dismissible fade show" role="alert">
-                            {{ message }}
+                            {% if message is mapping %}{{ message.text }}
+                            {% if message.restore_id %}
+                            <form method="POST" action="{{ url_for('user.user_restore_invoice', invoice_id=message.restore_id) }}" class="d-inline ms-2">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="next" value="{{ message.next }}">
+                                <button type="submit" class="btn btn-success btn-sm" aria-label="復原剛刪除的{{ message.label }}">復原</button>
+                            </form>
+                            {% endif %}
+                            {% else %}{{ message }}{% endif %}
                             <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="關閉"></button>
                         </div>
                     {% endfor %}

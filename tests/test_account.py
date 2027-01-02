@@ -266,7 +266,7 @@ def test_every_signed_in_person_sees_all_records_and_monthly_spending(role):
 def test_someone_without_a_family_sees_and_edits_the_records_they_saved():
     loner = add_user("loner")
     save(loner)
-    listing = page(loner.get("/user/invoices"))
+    listing = page(loner.get("/user/invoices?manage=1"))
     assert "AB12345678" in listing and "/edit" in listing          # 自己一個人的家庭：可以修改自己的
     assert member("loner")[0] == "loner的家"
     assert "還沒有加入家庭" not in page(loner.get("/user/"))

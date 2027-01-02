@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "dashboard/user/_macros.html" import delete_button %}
+{% from "dashboard/user/_macros.html" import delete_button, row_label %}
 {% block title %}單據明細{% endblock %}
 
 {% macro amount(value) %}{{ "沒有讀到" if value is none else "{:,}".format(value) }}{% endmacro %}
@@ -83,8 +83,8 @@
         {% endif %}
 
         {% if can_edit %}
-        <a class="btn btn-dark btn-sm" href="{{ url_for('user.user_edit_invoice', invoice_id=invoice.id, next=request.full_path) }}">編輯</a>
-        {{ delete_button(invoice, back_url) }}
+        <a class="btn btn-dark btn-sm" href="{{ url_for('user.user_edit_invoice', invoice_id=invoice.id, next=request.full_path) }}" aria-label="編輯{{ row_label(entry) }}">編輯</a>
+        {{ delete_button(invoice, back_url, is_parent, row_label(entry)) }}
         {% endif %}
         {% if not current_user.family_memberships|selectattr('is_active')|selectattr('family_role.value', 'equalto', 'viewer')|list %}
         <a class="btn btn-outline-dark btn-sm" href="{{ url_for('invoice.upload_view') }}">新增單據</a>

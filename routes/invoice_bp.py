@@ -261,6 +261,8 @@ def invoice_detail(invoice_id):
         whole_category=whole_category(invoice), method=method_label(invoice.method),
         nicknames=membership.family.nicknames if membership else {},
         can_edit=membership is not None and membership.can_edit_record(invoice),
+        is_parent=membership is not None and membership.family_role == FamilyRole.PARENT,   # 刪除時問的話不同
+        entry=stats_service.read_invoices([invoice])[0],
         back_url=back_url("user.user_invoices" if membership else "join.start"))
 
 def _can_view(invoice):

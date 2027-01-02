@@ -266,7 +266,7 @@ def test_invoice_edit_uses_the_same_format_as_saving():
     mom = add_user("mom", "許家", FamilyRole.PARENT)
     save(mom)
     record = invoice_id(mom)
-    assert f"/user/invoices/{record}/edit" in mom.get("/user/").text
+    assert f"/user/invoices/{record}/edit" in mom.get("/user/invoices?manage=1").text     # 按「整理」才放編輯
     assert form_content(mom.get(f"/user/invoices/{record}/edit"))["發票號碼"] == "AB12345678"
     reply = edit_invoice(mom, record, 發票號碼="cd-87654321", 開立日期="115/2/3", 推算總金額="NT$ 1,250").get_json()
     assert "單據已更新" in mom.get(reply["redirect"]).text
@@ -306,7 +306,7 @@ def test_who_can_change_an_invoice(family, role, status):
     save(kid)
     record = invoice_id(kid)
     assert actor.get(f"/user/invoices/{record}/edit").status_code == status
-    assert (f"/user/invoices/{record}/edit" in actor.get("/user/").text) is (status == 200)
+    assert (f"/user/invoices/{record}/edit" in actor.get("/user/invoices?manage=1").text) is (status == 200)
     assert edit_invoice(actor, record, 推算總金額=1).status_code == status
     assert export(kid, "invoices")[0]["發票總金額"] == ("1" if status == 200 else "379")
     assert edit_invoice(kid, record, 推算總金額=2).status_code == 200

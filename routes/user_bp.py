@@ -117,9 +117,19 @@ def user_invoices():
     if not invoices and isinstance(membership, OwnRecords):
         return redirect(url_for("join.start"))         # 還沒有家庭也沒存過單據，先建立或加入家庭
     criteria = stats_service.InvoiceFilter.from_args(request.args)
+    # 「整理」才在列表上放編輯／刪除；唯讀家人不放這顆（要改加入前自己存的，從明細頁改）
+    manage = request.args.get("manage") == "1"
+    can_manage = membership.family_role.value != "viewer" and any(
+        membership.can_edit_record(invoice) for invoice in invoices)
+    toggle_args = {key: value for key, value in request.args.items() if key != "manage"}
+    if not manage:
+        toggle_args["manage"] = 1
     return render_template(
         "dashboard/user/invoices.html",
         membership=membership,
+        manage=manage,
+        can_manage=can_manage,
+        manage_toggle_url=url_for("user.user_invoices", **toggle_args),
         nicknames=family.nicknames,
         former_member=FORMER_MEMBER,
         criteria=criteria,
@@ -202,8 +212,12 @@ def user_delete_invoice(invoice_id):
         
     # 💡 呼叫服務層執行軟刪除
     invoice_service.soft_delete(invoice_id)
-    flash("單據已移到垃圾桶", "success")
-    return redirect(back_url("user.user_index"))
+    back = back_url("user.user_index")
+    entry = stats_service.read_invoices([invoice])[0]
+    # 提示旁邊放「復原」：按錯了不用去垃圾桶找（base.html 畫出按鈕，送到 user_restore_invoice 再回到這一頁）
+    flash({"text": "單據已移到垃圾桶", "restore_id": invoice.id, "next": back,
+           "label": entry.title or entry.number_text}, "success")
+    return redirect(back)
 
 # ---------- User：Invoice Trash（垃圾桶）----------
 @user_bp.route("/invoices/trash")
@@ -238,7 +252,7 @@ def user_restore_invoice(invoice_id):
     if invoice_service.find_duplicate(invoice.user_id, invoice.document_kind, invoice.invoice_num,
                                       invoice.invoice_date, exclude_id=invoice.id):
         flash("家裡已經有同一張發票，不能再復原，否則會重複計算", "warning")
-        return redirect(url_for("user.user_invoice_trash"))
+        return redirect(back_url("user.user_invoice_trash"))
     invoice_service.restore_from_trash(invoice_id)
     flash("單據已復原", "success")
-    return redirect(url_for("user.user_invoice_trash"))
+    return redirect(back_url("user.user_invoice_trash"))      # 刪除提示的「復原」帶 next 回到原本的列表

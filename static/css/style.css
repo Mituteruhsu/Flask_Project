@@ -130,6 +130,19 @@ a:focus-visible, button:focus-visible, .btn:focus-visible, .navbar-toggler:focus
 .amount { font-variant-numeric: tabular-nums; text-align: right; }
 .unreadable { font-weight: 700; color: #a82a1c; overflow-wrap: anywhere; }
 
+/* 單據列表：整列都是打開明細的連結。連結只有店名那一格，用 ::after 撐滿整列，所以一列只有一個可以按的東西 */
+.invoice-table tbody tr { position: relative; height: 48px; }
+.invoice-table .row-link { color: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.invoice-table .row-link::after { content: ""; position: absolute; inset: 0; border-radius: 8px; }
+.invoice-table .row-link:focus-visible { outline: none; }
+.invoice-table .row-link:focus-visible::after { outline: 3px solid var(--ink); outline-offset: -3px; }
+.invoice-table tbody tr:hover, .invoice-table tbody tr:focus-within { cursor: pointer; }
+/* 「整理」時的按鈕要蓋在整列連結上面，兩顆之間留寬一點，比較不會按錯 */
+.invoice-table .table-actions { position: relative; z-index: 1; }
+.invoice-table .table-actions form { margin-left: 12px; }
+.head-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.manage-note { margin-bottom: .5rem; padding: 8px 12px; border-radius: 12px; background: var(--mint-pale); font-weight: 700; }
+
 /* 手機上每一列改成上下排列，不需要左右捲動 */
 @media (max-width: 767.98px) {
     .table-stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

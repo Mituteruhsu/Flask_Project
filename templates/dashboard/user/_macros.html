@@ -20,40 +20,43 @@
 
 {# 是哪一張單據：先寫店名或買了什麼，種類和號碼放在下面的小字。垃圾桶裡的打不開明細，不放連結 #}
 {% macro document_name(invoice) %}{{ invoice.document_kind|kind_label }} {{ invoice.invoice_num }}{% endmacro %}
+{# 讀螢幕和按鈕用的名稱：店名（沒有就種類和號碼）、日期、金額，例如「巷口麵店 2026-07-03 NT$ 80」；不會只剩「收據 NA」 #}
+{% macro row_label(entry) %}{{ entry.title or entry.number_text }} {{ entry.day or "日期讀不到" }} {{ entry.amount|money if entry.amount is not none else "金額讀不到" }}{% endmacro %}
+{# 列表上整列都是打開明細的連結（CSS 把連結撐滿整列），所以一列只有這一個連結；next 讓明細頁的「返回」回到同一頁和條件 #}
 {% macro document_cell(entry, has_link=True) %}
 {% set invoice = entry.invoice %}
 {% set name = entry.title or document_name(invoice) %}
-{% if has_link %}<a href="{{ url_for('invoice.invoice_detail', invoice_id=invoice.id, next=request.full_path) }}" aria-label="看{{ name }}（{{ document_name(invoice) }}）的明細">{{ name }}</a>{% else %}{{ name }}{% endif %}
+{% if has_link %}<a href="{{ url_for('invoice.invoice_detail', invoice_id=invoice.id, next=request.full_path) }}" class="row-link" aria-label="{{ row_label(entry) }}，看明細">{{ name }}</a>{% else %}{{ name }}{% endif %}
 {% if entry.title or invoice.sub_category %}<small class="d-block text-muted">{{ entry.number_text }}{% if invoice.sub_category %}・{{ invoice.sub_category }}{% endif %}</small>{% endif %}
 {% endmacro %}
 
-{# 刪除按鈕：先確認，再放進垃圾桶，之後回到 next #}
-{% macro delete_button(invoice, next, is_parent=True) %}
+{# 刪除按鈕：先確認（static/js/confirm.js 讀 data-confirm），再放進垃圾桶，之後回到 next。label 是按鈕要念出的單據名稱 #}
+{% macro delete_button(invoice, next, is_parent=True, label=None) %}
 {% set question = "確定要刪除這張單據嗎？可以從垃圾桶復原。" if is_parent
     else "確定要刪除這張單據嗎？它會放進家裡的垃圾桶，家長看得到，也可以復原。" %}
 <form method="POST" action="{{ url_for('user.user_delete_invoice', invoice_id=invoice.id) }}"
-      onsubmit='return confirm({{ question|tojson }});' class="d-inline">
+      data-confirm="{{ question }}" class="d-inline">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="next" value="{{ next }}">
-    <button type="submit" class="btn btn-outline-danger btn-sm" aria-label="刪除{{ document_name(invoice) }}">刪除</button>
+    <button type="submit" class="btn btn-outline-danger btn-sm" aria-label="刪除{{ label or document_name(invoice) }}">刪除</button>
 </form>
 {% endmacro %}
 
-{# 單據表格。rows = [(Entry, 所選分類的金額)]，category 有值時多顯示該分類的金額 #}
-{% macro invoice_table(rows, membership, nicknames, category=None) %}
-{# 唯讀家人只能改加入前自己存的；都不能改時不放「操作」欄，頁面上說一次就好，不必每列寫「只能查看」 #}
+{# 單據表格。rows = [(Entry, 所選分類的金額)]，category 有值時多顯示該分類的金額。
+   平常不放「編輯」「刪除」，整列點進明細；manage（全部單據按「整理」）才在能改的列下面放這兩顆 #}
+{% macro invoice_table(rows, membership, nicknames, category=None, manage=False) %}
 {% set viewer = membership.family_role.value == 'viewer' %}
 {% set editable = namespace(any=false) %}
 {% for entry, _ in rows %}{% if membership.can_edit_record(entry.invoice) %}{% set editable.any = true %}{% endif %}{% endfor %}
-{% set read_only = (viewer or membership.family_role.value == 'personal') and not editable.any %}
-<table class="table table-hover align-middle table-stack invoice-table mb-0">
+{% set show_actions = manage and editable.any %}
+<table class="table table-hover align-middle table-stack invoice-table mb-0{% if show_actions %} managing{% endif %}">
     <thead>
         <tr>
             <th scope="col">日期</th>
             <th scope="col">單據</th>
             <th scope="col">付款人</th>
             <th scope="col" class="text-end">總金額</th>
-            {% if not read_only %}<th scope="col" class="text-end">操作</th>{% endif %}
+            {% if show_actions %}<th scope="col" class="text-end">操作</th>{% endif %}
         </tr>
     </thead>
     <tbody>
@@ -71,11 +74,11 @@
                 {% if entry.amount is not none %}{{ entry.amount|money }}{% if entry.amount < 0 %}<small class="d-block text-muted">退款</small>{% endif %}{% else %}<span class="unreadable">讀不到{% if invoice.total_amount %}（{{ invoice.total_amount }}）{% endif %}</span>{% endif %}
                 {% if category %}<small class="d-block text-muted">其中{{ category }} {{ amount|money }}</small>{% endif %}
             </td>
-            {% if not read_only %}
+            {% if show_actions %}
             <td class="table-actions">
                 {% if membership.can_edit_record(invoice) %}
-                <a href="{{ url_for('user.user_edit_invoice', invoice_id=invoice.id, next=request.full_path) }}" class="btn btn-outline-primary btn-sm" aria-label="編輯{{ document_name(invoice) }}">編輯</a>
-                {{ delete_button(invoice, request.full_path, membership.family_role.value == 'parent') }}
+                <a href="{{ url_for('user.user_edit_invoice', invoice_id=invoice.id, next=request.full_path) }}" class="btn btn-outline-primary btn-sm" aria-label="編輯{{ row_label(entry) }}">編輯</a>
+                {{ delete_button(invoice, request.full_path, membership.family_role.value == 'parent', row_label(entry)) }}
                 {% elif not viewer %}
                 <span class="text-muted small">只能查看</span>
                 {% endif %}

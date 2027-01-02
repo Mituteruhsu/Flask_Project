@@ -487,7 +487,7 @@ def test_paper_can_be_recorded_without_a_photo(mom):
 def test_children_are_told_that_parents_see_the_trash():
     kid = add_user("kid", "許家", FamilyRole.CHILD)
     keep(kid)
-    page = kid.get("/user/invoices").text
+    page = kid.get("/user/invoices?manage=1").text
     assert json.dumps("家長看得到，也可以復原")[1:-1] in page or "家長看得到，也可以復原" in page
 
 

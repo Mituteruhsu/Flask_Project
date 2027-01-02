@@ -362,7 +362,7 @@ def test_every_invoice_can_be_reached_by_paging(mom):
 def test_list_offers_only_permitted_changes(mom, role, own, others):
     actor = add_user("actor", "許家", role)
     ids = {"actor": add("actor", "2026-06-01", "1"), "mom": add("mom", "2026-06-01", "2")}
-    page = actor.get("/user/invoices").text
+    page = actor.get("/user/invoices?manage=1").text          # 列表平常不放按鈕，按「整理」才有
     for name, allowed in (("actor", own), ("mom", others)):
         assert (f"/user/invoices/{ids[name]}/edit" in page) is allowed
         assert (f"/user/invoices/{ids[name]}/delete" in page) is allowed
@@ -411,4 +411,7 @@ def test_read_only_family_is_told_once_and_does_not_see_the_trash(mom):
     add("mom", "2026-06-01", "100")
     page = viewer.get("/user/invoices").text
     assert "你是唯讀家人" in page and "只能查看" not in page and "/user/invoices/trash" not in page
-    assert "只能查看" in add_user("kid", "許家", FamilyRole.CHILD).get("/user/invoices").text
+    kid = add_user("kid", "許家", FamilyRole.CHILD)
+    add("kid", "2026-06-02", "50")
+    assert "只能查看" not in kid.get("/user/invoices").text                   # 平常整列點進明細，不寫「只能查看」
+    assert "只能查看" in kid.get("/user/invoices?manage=1").text              # 整理中，別人存的那列說明為什麼沒有按鈕
