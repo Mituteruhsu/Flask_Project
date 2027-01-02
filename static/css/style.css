@@ -131,7 +131,9 @@ a:focus-visible, button:focus-visible, .btn:focus-visible, .navbar-toggler:focus
 .unreadable { font-weight: 700; color: #a82a1c; overflow-wrap: anywhere; }
 
 /* 單據列表：整列都是打開明細的連結。連結只有店名那一格，用 ::after 撐滿整列，所以一列只有一個可以按的東西 */
-.invoice-table tbody tr { position: relative; height: 48px; }
+/* 注意：不要固定 tr 的高度。手機上每列改成 grid，高度一固定，第二行的店名、付款人就被切掉、疊到下一列（2027-01-02 iPhone 實測） */
+.invoice-table tbody tr { position: relative; }
+@media (min-width: 768px) { .invoice-table tbody td { height: 48px; } }   /* 電腦版：表格的格子高度是最小值，不會切字 */
 .invoice-table .row-link { color: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .invoice-table .row-link::after { content: ""; position: absolute; inset: 0; border-radius: 8px; }
 .invoice-table .row-link:focus-visible { outline: none; }
