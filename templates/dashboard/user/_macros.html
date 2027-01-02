@@ -1,6 +1,7 @@
 {# templates/dashboard/user/_macros.html：首頁、單據列表、垃圾桶與明細頁共用 #}
 
-{# 長條清單：每列都有文字金額，長條只是輔助。rows = [{name, note, amount, url, category}]，note 是名稱下面的小字 #}
+{# 長條清單：每列都有文字金額，長條只是輔助。rows = [{name, note, amount, url, category}]，note 是名稱下面的小字。
+   total 是 none 時不放「合計」列（例如只列前 10 名） #}
 {% macro bar_list(rows, total) %}
 {% set longest = rows|map(attribute='amount')|max %}
 <ul class="bars">
@@ -13,7 +14,7 @@
         </{{ 'a' if row.url else 'div' }}>
     </li>
     {% endfor %}
-    <li class="bar-row bar-total"><span class="bar-name">合計</span><span class="bar-amount">{{ total|money }}</span></li>
+    {% if total is not none %}<li class="bar-row bar-total"><span class="bar-name">合計</span><span class="bar-amount">{{ total|money }}</span></li>{% endif %}
 </ul>
 {% endmacro %}
 

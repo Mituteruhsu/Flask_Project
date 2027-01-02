@@ -1,0 +1,211 @@
+{% extends "base.html" %}
+{% from "dashboard/user/_macros.html" import bar_list %}
+{% from "dashboard/user/_period_switch.html" import period_switch %}
+{% block title %}{{ report.year }} 年花費 - {{ family.name }}{% endblock %}
+
+{% macro more_or_less(amount) %}{{ '多' if amount > 0 else '少' }} {{ amount|abs|money }}{% endmacro %}
+{% macro month_range(last) %}{{ '1 月' if last == 1 else '1–' ~ last ~ ' 月' }}{% endmacro %}
+
+{% block content %}
+{% set comparison = report.comparison %}
+{% set personal = membership.family_role.value == 'personal' %}
+{% set dates = {"start": report.start, "end": report.end} %}
+<div class="page-head">
+    <div>
+        <h1 class="page-title">{{ family.name }}</h1>
+        <span class="text-muted small">
+            我的身份：
+            {% if membership.family_role.value == 'parent' %}家長
+            {% elif membership.family_role.value == 'child' %}小孩
+            {% elif personal %}已被停用
+            {% else %}唯讀家人{% endif %}
+        </span>
+    </div>
+
+    <form class="month-picker" method="GET" action="{{ url_for('user.user_index') }}">
+        {% macro step(year, text, path) %}
+        {% if year %}<a class="btn btn-outline-dark btn-icon" href="{{ url_for('user.user_index', year=year) }}" aria-label="{{ text }}（{{ year }} 年）"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="{{ path }}"/></svg></a>{% endif %}
+        {% endmacro %}
+        {{ step(report.previous_year, "前一年", "m15 5-7 7 7 7") }}
+        <select name="year" class="form-select" aria-label="選擇年份">
+            {% for year in report.years %}
+            <option value="{{ year }}"{% if year == report.year %} selected{% endif %}>{{ year }} 年</option>
+            {% endfor %}
+        </select>
+        <button type="submit" class="btn btn-dark">查看</button>
+        {{ step(report.next_year, "後一年", "m9 5 7 7-7 7") }}
+    </form>
+</div>
+
+{{ period_switch("year", report.year, report.month_to_show) }}
+
+{% if personal %}
+<p class="text-muted">你在家庭裡被停用了，這裡只有你自己存過的單據，只能查看。請家庭的主人把你改回啟用中。</p>
+{% endif %}
+
+<section class="card summary" aria-label="全年花費摘要">
+    <div class="card-body">
+        {% if report.count %}
+        <p class="summary-text">
+            {{ "今年到目前為止" if report.is_current else report.year ~ " 年" }}，{{ '你' if personal else '家裡' }}花了 <strong>{{ report.total|money }}</strong>（{{ report.count }} 張）。
+            {%- if comparison %}
+            {%- if comparison.difference %}比去年同期{{ more_or_less(comparison.difference) }}{% else %}和去年同期一樣多{% endif %}
+            {%- if comparison.top_category %}，變化最多的是{{ comparison.top_category }}，{{ more_or_less(comparison.top_difference) }}{% endif %}。
+            {%- endif %}
+        </p>
+        <p class="summary-note">
+            {% if report.is_complete %}
+            平均每月 {{ report.average|money }}。
+            {% elif report.is_current %}
+            今年還沒過完，{{ month_range(report.months_so_far) }}平均每月 {{ report.average|money }}。
+            {% else %}
+            只有 {{ month_range(report.last_month) }}的紀錄，{{ report.last_month + 1 }}{% if report.last_month < 11 %}–12{% endif %} 月還沒有資料。{{ month_range(report.last_month) }}平均每月 {{ report.average|money }}。
+            {% endif %}
+        </p>
+        <p class="summary-note">
+            {% if comparison %}
+            去年同期（{{ comparison.year }} 年 1 月 1 日到 {% if comparison.until.endswith('-31') %}{{ comparison.last_month }} 月底{% else %}{{ comparison.until[:2]|int }} 月 {{ comparison.until[3:]|int }} 日{% endif %}）花了 {{ comparison.total|money }}。
+            {% else %}
+            去年的紀錄不夠，還不能比較。
+            {% endif %}
+        </p>
+        {% if report.refund_count %}
+        <p class="summary-note">含 {{ report.refund_count }} 筆退款，共 {{ report.refund_total|money }}，已經在原本的分類扣掉。</p>
+        {% endif %}
+        <p class="summary-note">只計算已經存進來的 {{ report.count }} 張單據，沒有存進來的花費不包含在內。</p>
+        <div class="summary-actions">
+            <a class="btn btn-outline-dark btn-sm" href="{{ url_for('user.user_invoices', **dates) }}">看這一年的單據</a>
+            {% if membership.family_role.value != 'viewer' %}
+            <a class="btn btn-outline-dark btn-sm" href="{{ url_for('invoice.export_csv', **dates) }}">匯出這一年 CSV</a>
+            {% endif %}
+        </div>
+        {% else %}
+        <p class="summary-text">{{ report.year }} 年還沒有可以計算的單據。</p>
+        <p class="summary-note">
+            {% if report.latest_year %}最近一次有紀錄的是 <a href="{{ url_for('user.user_index', year=report.latest_year) }}">{{ report.latest_year }} 年</a>。
+            {% else %}存進第一張單據後，這裡會告訴你{{ '' if personal else '家裡' }}一年花了多少、花在哪裡。{% endif %}
+        </p>
+        {% endif %}
+        {% if report.unpriced_count or report.undated_count %}
+        <p class="summary-warning">
+            {% if report.unpriced_count %}這一年有 {{ report.unpriced_count }} 張單據的金額讀不到，{% endif %}
+            {%- if report.undated_count %}有 {{ report.undated_count }} 張單據的日期讀不到、不知道是哪一年，{% endif %}
+            {{- "" }}都沒有算進來。<a href="{{ url_for('user.user_invoices', unreadable=1) }}">看是哪幾張</a>
+        </p>
+        {% endif %}
+    </div>
+</section>
+
+{% if report.count %}
+<div class="report-grid year-grid">
+    <section class="card" aria-labelledby="monthsTitle">
+        <div class="card-body">
+            <h2 id="monthsTitle">每個月花了多少</h2>
+            {% set rows = [] %}
+            {% for month, amount, count, state in report.months %}
+            {% set note = count ~ " 張" if state == "data" else ("還沒到" if state == "future" else "沒有紀錄") %}
+            {{- rows.append({"name": month[5:]|int ~ " 月", "note": note, "amount": amount,
+                             "url": url_for('user.user_index', month=month) if state != "future" else None}) or "" -}}
+            {% endfor %}
+            {{ bar_list(rows, report.total) }}
+            <p class="chart-note">點月份可以看那個月的花費。</p>
+        </div>
+    </section>
+
+    <section class="card" aria-labelledby="categoryTitle">
+        <div class="card-body">
+            <h2 id="categoryTitle">各分類全年花了多少</h2>
+            {% set rows = [] %}
+            {% for label, amount in report.categories %}
+            {{- rows.append({"name": label, "amount": amount, "category": label, "url": url_for('user.user_invoices', category=label, **dates)}) or "" -}}
+            {% endfor %}
+            {{ bar_list(rows, report.total) }}
+            {% set labels = rows|map(attribute="name")|list %}
+            {% if "未分類" in labels %}<p class="chart-note">「未分類」是還沒選分類的單據，或品項加起來比總金額少的部分。</p>{% endif %}
+            {% if "折扣與差額" in labels %}<p class="chart-note">「折扣與差額」是折價，或品項加起來比總金額多的部分，要從上面扣掉。</p>{% endif %}
+        </div>
+    </section>
+
+    <section class="card" aria-labelledby="forWhomTitle">
+        <div class="card-body">
+            <h2 id="forWhomTitle">給誰用</h2>
+            {% set rows = [] %}
+            {% for name, amount, count in report.for_whom %}
+            {{- rows.append({"name": name, "note": count ~ " 張", "amount": amount}) or "" -}}
+            {% endfor %}
+            {{ bar_list(rows, report.total) }}
+            <p class="chart-note">沒有填「給誰用」的單據算在全家。</p>
+        </div>
+    </section>
+
+    <section class="card" aria-labelledby="subCategoryTitle">
+        <div class="card-body">
+            <h2 id="subCategoryTitle">分類小項{% if report.sub_categories|length > 1 %}前 {{ report.sub_categories|length }} 名{% endif %}</h2>
+            {% if report.sub_categories %}
+            {% set rows = [] %}
+            {% for name, amount, count in report.sub_categories %}
+            {{- rows.append({"name": name, "note": count ~ " 張", "amount": amount}) or "" -}}
+            {% endfor %}
+            {{ bar_list(rows, none) }}
+            {% if report.no_sub_category_count %}<p class="chart-note">另外有 {{ report.no_sub_category_count }} 張單據沒有填分類小項，沒有列進來。</p>{% endif %}
+            {% else %}
+            <p class="empty">這一年的單據都沒有填分類小項。</p>
+            {% endif %}
+        </div>
+    </section>
+
+    {% if report['items'] %}
+    <section class="card" aria-labelledby="itemsTitle">
+        <div class="card-body">
+            <h2 id="itemsTitle">{{ report.year }} 年常買的東西</h2>
+            <p class="text-muted">依購買次數排列，出現在幾張單據就算買幾次。</p>
+            <table class="table align-middle table-stack items-table mb-0">
+                <thead>
+                    <tr>
+                        <th scope="col">品名</th>
+                        <th scope="col" class="text-end">買了幾次</th>
+                        <th scope="col" class="text-end">總共花了</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in report['items'] %}
+                    <tr>
+                        <td class="stack-title">{{ item.name }}</td>
+                        <td data-label="買了幾次" class="amount">{{ item.times }} 次</td>
+                        <td data-label="總共花了" class="amount">{{ item.amount|money }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+    {% endif %}
+</div>
+
+<details class="card year-more">
+    <summary class="card-body">更多：誰付的、用什麼付、單據種類</summary>
+    <div class="card-body pt-0">
+        <h2 class="h5">誰付了多少</h2>
+        {% set rows = [] %}
+        {% for user_id, amount in report.payers %}
+        {{- rows.append({"name": nicknames.get(user_id, former_member), "amount": amount, "url": url_for('user.user_invoices', payer=user_id, **dates)}) or "" -}}
+        {% endfor %}
+        {{ bar_list(rows, report.total) }}
+
+        <h2 class="h5 mt-4">用什麼付的</h2>
+        {% set rows = [] %}
+        {% for payment, amount in report.payments %}
+        {{- rows.append({"name": payment, "amount": amount, "url": url_for('user.user_invoices', payment=payment, **dates)}) or "" -}}
+        {% endfor %}
+        {{ bar_list(rows, report.total) }}
+
+        <h2 class="h5 mt-4">各種單據花了多少</h2>
+        {% set rows = [] %}
+        {% for kind, amount, count in report.kinds %}
+        {{- rows.append({"name": kind|kind_label, "note": count ~ " 張", "amount": amount, "url": url_for('user.user_invoices', kind=kind, **dates)}) or "" -}}
+        {% endfor %}
+        {{ bar_list(rows, report.total) }}
+    </div>
+</details>
+{% endif %}
+{% endblock %}

@@ -10,13 +10,14 @@
         <form method="POST" class="card card-body mt-lg-4">
             <h1 class="page-title mb-2">加入「{{ family.name }}」</h1>
             {% if has_family %}
-            <p class="mb-3">你登入的帳號「{{ current_user.username }}」已經屬於一個家庭，不能再加入別的家庭。</p>
-            <p class="mb-3">想加入這個家庭的話，請先到<a href="{{ url_for('family.family_settings') }}">家庭設定</a>離開原本的家庭，再打開這條連結。</p>
+            <p class="mb-3">你登入的帳號「{{ current_user.username }}」已經和家人在同一個家庭，不能再加入別的家庭。</p>
+            <p class="mb-3">想加入這個家庭的話，請先到<a href="{{ url_for('family.family_settings') }}">家庭設定</a>離開原本的家庭，再打開這條連結。只有你自己一個人的家庭不用離開，可以直接加入。</p>
             <p class="mb-3">如果這條連結是要給家人的，請把連結傳給對方，不要在這裡使用。</p>
             <a class="btn btn-dark" href="{{ url_for('dashboard.index') }}">回到我的家庭</a>
             {% else %}
             <p>邀請你的稱謂是「<strong>{{ relation[0] }}</strong>」。加入後，
                 {{- {'parent': '你可以記帳，也可以修改全家的單據。', 'child': '你可以記帳，並修改自己的單據。', 'viewer': '你可以看全家的帳，但不能新增或下載單據。你以前存的單據還是可以修改和刪除。'}[relation[1].value] }}</p>
+            {% if bringing %}<p class="alert alert-info">你自己的帳本有 {{ bringing }} 張單據，加入後會算進「{{ family.name }}」，家人也看得到。</p>{% endif %}
             <p class="text-muted">家人會看到你存過的單據，你也會看到家人的。同一張發票家人也存過的話，你的那張會移到垃圾桶，不會重複計算。稱謂不對的話，請主人修改。</p>
             {{ form.hidden_tag() }}
             {% if current_user.is_authenticated %}

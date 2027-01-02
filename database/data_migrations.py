@@ -35,8 +35,23 @@ def imported_sub_items_to_sub_category():
         invoice.items_json = "[]"
 
 
+def solo_family_for_everyone():
+    """
+    2027-01 起每個人一開始就是自己一個人的家庭。還沒有家庭的人補一個，
+    還沒記在任何家庭的單據記進去，就能新增、查找、修改自己的單據；在以前家庭存的不動
+    """
+    from database.models.family.family_member import FamilyMember
+    from database.models.user import User
+    from database.services.CRUD.services import family_service
+
+    has_member = db.select(FamilyMember.user_id)
+    for user in db.session.scalars(db.select(User).where(User.is_deleted.is_(False), User.id.not_in(has_member))).all():
+        family_service.ensure_solo(user, commit=False)
+
+
 MIGRATIONS = [
     ("2027-01-imported-sub-items", imported_sub_items_to_sub_category),
+    ("2027-01-solo-families", solo_family_for_everyone),
 ]
 
 

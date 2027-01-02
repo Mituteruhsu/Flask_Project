@@ -368,9 +368,12 @@ def test_list_offers_only_permitted_changes(mom, role, own, others):
         assert (f"/user/invoices/{ids[name]}/delete" in page) is allowed
 
 
-def test_list_requires_a_family():
-    assert add_user("amy").get("/user/invoices").location == "/start"
-    assert app.test_client().get("/user/invoices").status_code == 302
+def test_list_needs_login_and_gives_a_family_of_your_own():
+    assert add_user("amy").get("/user/invoices").status_code == 200
+    with app.app_context():
+        [membership] = User.query.filter_by(username="amy").one().family_memberships
+        assert (membership.family.name, membership.family_role) == ("amy的家", FamilyRole.PARENT)
+    assert app.test_client().get("/user/invoices").location.startswith("/auth/login")
 
 
 def test_editing_and_deleting_return_to_the_filtered_list(mom):

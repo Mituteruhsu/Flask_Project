@@ -1,4 +1,5 @@
 # routes/auth.py
+from database.services.CRUD.services import family_service
 from flask import Blueprint, render_template, redirect, url_for, request, flash
 from flask_login import login_user, logout_user, login_required, current_user
 from sqlalchemy import func
@@ -71,9 +72,10 @@ def register():
         if form.validate_on_submit():
             user = user_service.register(form.username.data, form.email.data, form.password.data)
             if user:
+                family_service.ensure_solo(user)          # 每個人一開始就是自己一個人的家庭
                 login_user(user)
-                flash(f"註冊完成，歡迎你，{user.username}！", "success")
-                return redirect(url_for("join.start"))
+                flash(f"註冊完成，歡迎你，{user.username}！現在就可以記帳；要和家人一起記，請家人傳邀請連結給你", "success")
+                return redirect(url_for("user.user_index"))
             form.username.errors = ["這個帳號或 Email 剛剛被使用了，請換一個"]
     return render_template("auth/register.html", form=form)
 

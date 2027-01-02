@@ -186,9 +186,14 @@ def admin_create_family():
         # 每位使用者只能屬於一個家庭
         if not owner:
             form.owner_identifier.errors = ["找不到這位使用者"]
-        elif family_member_service.has_family(owner.id):
+        elif family_member_service.blocks_joining(owner.id):
             form.owner_identifier.errors = [f"「{owner.username}」已屬於其他家庭，請改填其他使用者"]
         else:
+            solo = family_member_service.solo_membership(owner.id)
+            if solo:                                  # 自己一個人的家庭改成這個新家庭，單據跟著過去
+                invoice_service.release_family(solo.family_id)
+                db.session.delete(solo.family)
+                db.session.flush()
             family_service.create_with_owner(form.name.data, owner, form.plan_id.data or None)
             flash(f"已建立家庭「{form.name.data}」，家長為「{owner.username}」", "success")
             return redirect(url_for("admin.admin_families"))
@@ -215,8 +220,7 @@ def admin_edit_family(family_id):
 @admin_required
 def admin_delete_family(family_id):
     family = Family.query.get_or_404(family_id)
-    invoice_service.release_family(family.id)   # 記在這個家庭的單據回到存的人身上
-    db.session.delete(family)  # cascade="all, delete-orphan" 會一併刪除 FamilyMember
+    family_service.dissolve(family)   # 單據回到存的人身上，每位成員回到自己一個人的家庭
     db.session.commit()
     flash(f"已刪除家庭「{family.name}」", "success")
     return redirect(url_for("admin.admin_families"))

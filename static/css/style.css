@@ -370,3 +370,31 @@ span.photo-thumb { display: grid; place-items: center; background: var(--mint); 
 .quick-picks { display: flex; flex-wrap: wrap; gap: .5rem; }
 .quick-picks .btn { min-height: 44px; min-width: 3.5rem; }
 .quick-picks .btn.active { background: var(--ink); border-color: var(--ink); color: #fff; }
+
+/* ===== 每年花費（/user/?year=）：「每月｜每年」切換、年頁的「更多」 ===== */
+.period-switch { max-width: 280px; margin-bottom: 16px; }
+.period-switch a { min-height: 44px; }
+.year-more { margin-bottom: 20px; }
+.year-more > summary { cursor: pointer; font-weight: 700; list-style-position: inside; min-height: 44px; }
+@media (min-width: 768px) { .year-grid .card:first-child { grid-row: span 2; } }
+/* ===== 每年花費 結束 ===== */
+
+/* ===== 常用選項的「整理」（給誰用、分類小項；record-form.js renderPicks） =====
+   × 疊在按鈕右上角，不佔寬度，390px 一排仍約 4 個；拿掉的用虛線按鈕，點一下放回 */
+.pick-area .quick-picks[hidden] { display: none; }
+.quick-picks .pick-manage { min-width: 0; padding-inline: .5rem; color: var(--ink); text-decoration: underline; }
+.quick-picks.managing { padding-top: 6px; }
+.quick-picks.managing .btn[data-value] { position: relative; border-style: solid; }
+.quick-picks.managing .btn[data-value]:not(.locked)::after {
+    content: "×"; position: absolute; top: -8px; right: -8px;
+    width: 20px; height: 20px; border-radius: 50%;
+    background: #b02a37; color: #fff; font-size: 14px; line-height: 20px; text-align: center; font-weight: 700;
+}
+.quick-picks.managing .btn.locked { opacity: .55; cursor: not-allowed; }
+.quick-picks.managing .btn.locked::after { content: "🔒"; position: absolute; top: -9px; right: -6px; font-size: 12px; }
+.removed-picks { align-items: center; }
+.removed-picks .removed-label { flex-basis: 100%; font-size: .875rem; color: #6c757d; }
+.removed-picks .btn.hidden-choice { border-style: dashed; color: #495057; }
+.pick-toast { display: flex; align-items: center; gap: .25rem; font-size: .875rem; }
+.pick-toast[hidden] { display: none; }
+.pick-toast .btn { min-height: 44px; }

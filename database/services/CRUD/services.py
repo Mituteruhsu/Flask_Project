@@ -91,6 +91,17 @@ class FamilyMemberService(BaseService):
         """ 使用者是否已屬於任何家庭；停用中的成員也算，避免重新啟用後同時屬於兩個家庭 """
         return bool(self.filter_by(user_id=user_id))
 
+    def solo_membership(self, user_id: int):
+        """ 使用者自己一個人的家庭（他是主人、家裡只有他）；沒有時回傳 None """
+        members = self.filter_by(user_id=user_id)
+        if len(members) == 1 and members[0].is_active and members[0].is_owner and members[0].family.is_solo:
+            return members[0]
+        return None
+
+    def blocks_joining(self, user_id: int) -> bool:
+        """ 歸附到別的家庭前：只有「自己一個人的家庭」可以直接帶著單據加入，其他情況要先離開 """
+        return self.has_family(user_id) and self.solo_membership(user_id) is None
+
     def is_last_active_parent(self, member: FamilyMember) -> bool:
         """ 是否為家庭中最後一位啟用中的家長 """
         parents = self.filter_by(family_id=member.family_id, family_role=FamilyRole.PARENT, is_active=True)
@@ -103,8 +114,7 @@ class FamilyMemberService(BaseService):
         不能離開時回傳原因
         """
         if len(member.family.members) == 1:
-            InvoiceService().release_family(member.family_id)
-            db.session.delete(member.family)
+            return "這是你自己的家庭，不能離開。要加入家人的家庭，請對方給你邀請連結"
         elif member.is_owner:
             if not any(other.is_active for other in member.family.members if other is not member):
                 return "其他家人都已停用，沒有人可以當主人。請先在家庭成員把家人改回啟用中，或移除他們"
@@ -113,7 +123,10 @@ class FamilyMemberService(BaseService):
             return "家庭至少要有一位啟用中的家長，請主人先指定另一位家長"
         else:
             InvoiceService().keep_in_family(member.user_id, member.family_id)
+            user = member.user
             db.session.delete(member)
+            db.session.flush()
+            FamilyService().ensure_solo(user, commit=False)   # 回到自己一個人的家庭
         db.session.commit()
         return None
 
@@ -137,6 +150,35 @@ class FamilyService(BaseService):
         """ 建立家庭，並讓擁有者成為第一位家長 """
         parent = FamilyMember(user_id=owner.id, nickname=nickname or owner.username[:50], family_role=FamilyRole.PARENT)
         return self.create(name=name, owner_user_id=owner.id, plan_id=plan_id, members=[parent])
+
+    @staticmethod
+    def solo_name(user: User) -> str:
+        return f"{user.username}的家"[:100]
+
+    def ensure_solo(self, user: User, commit: bool = True):
+        """
+        每個人一開始就是自己一個人的家庭（主人、家長），可以新增、查找、修改自己的單據。
+        已經有成員資料（含被停用）的人不動。還沒記在任何家庭的單據記到這個家庭。回傳成員資料或 None
+        """
+        if FamilyMember.query.filter_by(user_id=user.id).first():
+            return None
+        parent = FamilyMember(user_id=user.id, nickname=user.username[:50], family_role=FamilyRole.PARENT)
+        family = Family(name=self.solo_name(user), owner_user_id=user.id, members=[parent])
+        db.session.add(family)
+        db.session.flush()
+        db.session.execute(db.update(InvoiceRecord).where(
+            InvoiceRecord.user_id == user.id, InvoiceRecord.family_id.is_(None)).values(family_id=family.id))
+        db.session.commit() if commit else db.session.flush()
+        return parent
+
+    def dissolve(self, family: Family):
+        """ 刪除家庭：單據回到存的人身上，每位原成員回到自己一個人的家庭；由呼叫的人 commit """
+        users = [member.user for member in family.members]
+        InvoiceService().release_family(family.id)
+        db.session.delete(family)
+        db.session.flush()
+        for user in users:
+            self.ensure_solo(user, commit=False)
 
 # 邀請連結專用 Service
 class InvitationService(BaseService):
@@ -173,6 +215,13 @@ class InvitationService(BaseService):
         if claimed.rowcount != 1:
             db.session.rollback()
             return None
+        solo = family_member_service.solo_membership(user.id) if user.id else None
+        if solo:
+            # 歸附：自己一個人的家庭收起來，單據跟著人算進新的家庭
+            old_family = solo.family
+            invoice_service.release_family(old_family.id)
+            db.session.delete(old_family)
+            db.session.flush()
         db.session.add(FamilyMember(family_id=family_id, user_id=user.id, nickname=nickname,
                                     relation=relation, family_role=RELATIONS[relation][1]))
         db.session.flush()
@@ -192,8 +241,13 @@ class InvoiceService(BaseService):
         被移除或離開的家人存的單據已經記在家庭裡，所以還在；對方加入別的家庭時，這些單據不會跟過去
         """
         members = db.select(FamilyMember.user_id).where(FamilyMember.family_id == family_id)
-        return (InvoiceRecord.family_id == family_id) | (
+        visible = (InvoiceRecord.family_id == family_id) | (
             InvoiceRecord.family_id.is_(None) & InvoiceRecord.user_id.in_(members))
+        member_ids = db.session.scalars(members).all()
+        if len(member_ids) == 1:
+            # 自己一個人的家庭：以前在別的家庭存的也看得到（只能看，見 FamilyMember.can_edit_record）
+            visible = visible | (InvoiceRecord.user_id == member_ids[0])
+        return visible
 
     def keep_in_family(self, user_id: int, family_id: int):
         """ 家人被移除或離開前呼叫：對方在這個家庭存的單據（含垃圾桶）留在家庭；由呼叫的人 commit """

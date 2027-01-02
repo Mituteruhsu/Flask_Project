@@ -46,7 +46,7 @@
                     {% if current_user.family_memberships|selectattr('is_active')|list %}
                     {{ nav_link('family.family_members', '家庭成員') }}
                     {% else %}
-                    {{ nav_link('join.start', '建立或加入家庭') }}
+                    {{ nav_link('join.start', '我的家庭') }}
                     {% endif %}
                     {% if current_user.roles|selectattr('name', 'equalto', 'admin')|list %}
                     {{ nav_link('admin.admin_index', '管理後台') }}

@@ -74,7 +74,12 @@ def test_restart_with_an_older_schema_keeps_every_row(tmp_path):
         (2, "CD12345678", "55", 8, 0, "QR Code", "invoice", None, None)]
     assert query(database, "SELECT username, password_hash FROM users WHERE id IN (7, 8) ORDER BY id") == [
         ("mom", "hash"), ("dad", "hash")]
-    assert query(database, "SELECT count(*) FROM families") == [(0,)]     # 缺少的資料表已建立
+    # 缺少的資料表已建立；以前的帳號各有自己一個人的家庭，舊單據記在那裡
+    assert query(database, "SELECT f.name, m.user_id, m.family_role FROM families f "
+                           "JOIN family_members m ON m.family_id = f.id ORDER BY m.user_id") == [
+        ("mom的家", 7, "PARENT"), ("dad的家", 8, "PARENT")]
+    assert query(database, "SELECT r.id, f.name FROM invoice_records r JOIN families f ON f.id = r.family_id "
+                           "ORDER BY r.id") == [(1, "mom的家"), (2, "dad的家")]
     # 補上的 google_id 仍然不可重複
     connection = sqlite3.connect(database)
     connection.execute("UPDATE users SET google_id = 'same' WHERE id = 7")
@@ -176,6 +181,13 @@ def test_admin_can_create_a_family_for_another_user():
     admin.post("/admin/families/create", data={"name": "許家", "plan_id": 0, "owner_identifier": "mom@example.com"})
     assert members("許家") == {"mom": (FamilyRole.PARENT, True)}
     assert mom.get("/dashboard/").location == "/user/"
+    # 只有自己一個人的家庭：改成管理員建立的新家庭，單據跟著過去
+    amy = add_user("amy")
+    amy.get("/user/")                                                   # 拿到自己一個人的家庭
+    assert members("amy的家") == {"amy": (FamilyRole.PARENT, True)}
+    admin.post("/admin/families/create", data={"name": "王家", "plan_id": 0, "owner_identifier": "amy"})
+    assert members("王家") == {"amy": (FamilyRole.PARENT, True)} and members("amy的家") == {}
+    add_user("dad", "許家", FamilyRole.PARENT)                           # 許家有兩個人了
     for owner, message in (("mom", "已屬於其他家庭"), ("nobody", "找不到這位使用者")):
         page = admin.post("/admin/families/create", data={"name": "林家", "plan_id": 0, "owner_identifier": owner})
         assert message in page.text
@@ -210,7 +222,8 @@ def test_owner_edits_and_removes_a_member():
     assert members("許家")["kid"] == (FamilyRole.VIEWER, True)
     assert "移出家庭" in mom.post(f"{url}/delete", follow_redirects=True).text
     assert list(members("許家")) == ["mom"]
-    assert kid.get("/user/").location == "/start"
+    assert kid.get("/user/").status_code == 200                        # 回到自己一個人的家庭
+    assert members("kid的家") == {"kid": (FamilyRole.PARENT, True)}
 
 
 @pytest.mark.parametrize("family, role", [

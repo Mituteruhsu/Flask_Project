@@ -50,6 +50,39 @@ async function post(url, body, options = {}, mayRetry = true) {
     throw new Error("登入已過期，請在新分頁登入後，回來再按一次");
 }
 
+// ==================== 常用選項（給誰用、分類小項） ====================
+// 按鈕從 formChoices（routes/invoice_bp.py form_choices_state）畫出來；拿掉、放回、存好單據後，
+// 伺服器回傳新的 formChoices，這一頁所有打開的表單一起重畫
+const choicesScript = document.getElementById("formChoices");
+let formChoices = choicesScript ? JSON.parse(choicesScript.textContent) : null;
+formChoices ??= { 常用給誰用: ["全家", "父母", "小孩"], 常用細項: {}, 給誰用: [], 細項: {}, 已拿掉: { 給誰用: [], 細項: {} } };
+const WHOLE_FAMILY = "全家";
+const UNDO_SECONDS = 5;
+
+function fillDatalist(id, names, before) {
+    let list = document.getElementById(id);
+    if (!list) {
+        list = document.createElement("datalist");
+        list.id = id;
+        before.after(list);
+    }
+    list.replaceChildren(...names.map((name) => Object.assign(document.createElement("option"), { value: name })));
+    return list;
+}
+
+// 換成伺服器回傳的新選項，所有表單、打字提示一起更新
+function applyChoices(state) {
+    if (!state) return;
+    formChoices = state;
+    const whom = fillDatalist("forWhomChoices", state["給誰用"] ?? [], recordTemplate);
+    for (const list of document.querySelectorAll('datalist[id^="subChoices-"]')) {
+        if (!(list.id.slice("subChoices-".length) in (state["細項"] ?? {}))) list.remove();
+    }
+    let last = whom;
+    for (const [key, names] of Object.entries(state["細項"] ?? {})) last = fillDatalist(`subChoices-${key}`, names, last);
+    for (const form of document.querySelectorAll("form.record-form")) form.refreshPicks?.();
+}
+
 // ==================== 表單 ====================
 // 存好一張新的信用卡後，這一頁其他還沒存的單據也能選；填了同樣末四碼的，直接換成這張卡
 function shareNewCard(label, last4) {
@@ -154,14 +187,9 @@ function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, on
         find("[data-whole]").hidden = hasItems;
         // 分類小項的建議跟著分類換；沒有選分類時不給建議
         // 有品項時，分類小項的建議用第一個品項的分類
-        const category = hasItems ? (itemRows().map(readItem)[0]?.category ?? "") : field("整張分類").value;
-        if (document.getElementById(`subChoices-${category}`)) field("細項").setAttribute("list", `subChoices-${category}`);
-        else field("細項").removeAttribute("list");
-        for (const button of form.querySelectorAll("[data-for-whom]")) {
-            const chosen = (field("給誰用").value.trim() || "全家") === button.dataset.forWhom;
-            button.classList.toggle("active", chosen);
-            button.setAttribute("aria-pressed", chosen);
-        }
+        if (subCategory() !== shownCategory) renderPicks("sub");
+        else linkSubList();
+        markChosen();
         find(".items-sum").hidden = !hasItems;
         find("[data-sum]").textContent = formatMoney(sum);
         find(".items-note").hidden = !hasItems || total === null;
@@ -184,6 +212,145 @@ function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, on
             name: field("店名")?.value.trim() || firstItem || "",
         });
     }
+
+    // ---------- 常用選項按鈕 ----------
+    const managing = { for_whom: false, sub: false };   // 是不是在「整理」
+    const toastTimers = {};
+    let shownCategory = null;                           // 分類小項按鈕目前是哪一類
+    let changing = false;
+
+    // 分類小項跟著分類；有品項時用第一個品項的分類
+    const subCategory = () => (itemRows().length ? (itemRows().map(readItem)[0]?.category ?? "") : field("整張分類").value);
+    const area = (kind) => find(`[data-pick-area="${kind}"]`);
+
+    function linkSubList() {
+        const category = subCategory();
+        if (category && document.getElementById(`subChoices-${category}`)) field("細項").setAttribute("list", `subChoices-${category}`);
+        else field("細項").removeAttribute("list");
+    }
+
+    function markChosen() {
+        const whom = field("給誰用").value.trim() || WHOLE_FAMILY;
+        const sub = field("細項").value.trim();
+        for (const button of form.querySelectorAll("[data-picks] [data-value]")) {
+            const kind = button.closest("[data-pick-area]").dataset.pickArea;
+            const chosen = !managing[kind] && button.dataset.value === (kind === "for_whom" ? whom : sub);
+            button.classList.toggle("active", chosen);
+            if (!managing[kind]) button.setAttribute("aria-pressed", chosen);
+        }
+    }
+
+    function pickButton(kind, name) {
+        const button = element("button", name, "btn btn-outline-dark btn-sm");
+        button.type = "button";
+        button.dataset.value = name;
+        button.dataset[kind === "for_whom" ? "forWhom" : "sub"] = name;
+        if (managing[kind]) {
+            button.removeAttribute("aria-pressed");
+            if (name === WHOLE_FAMILY) {
+                button.classList.add("locked");
+                button.setAttribute("aria-disabled", "true");
+                button.setAttribute("aria-label", "全家是預設，不能拿掉");
+            } else {
+                button.setAttribute("aria-label", `從常用拿掉「${name}」`);
+            }
+        }
+        return button;
+    }
+
+    function renderPicks(kind) {
+        const box = area(kind);
+        if (!box) return;
+        const category = kind === "sub" ? subCategory() : "";
+        if (kind === "sub") shownCategory = category;
+        const names = kind === "for_whom" ? formChoices["常用給誰用"] ?? [] : formChoices["常用細項"]?.[category] ?? [];
+        const removedNames = kind === "for_whom" ? formChoices["已拿掉"]?.["給誰用"] ?? []
+            : formChoices["已拿掉"]?.["細項"]?.[category] ?? [];
+        const canManage = Boolean(formChoices["可以整理"]) && (kind === "for_whom" || !!category)
+            && (names.some((name) => name !== WHOLE_FAMILY) || removedNames.length > 0);
+        if (!canManage) managing[kind] = false;
+
+        const picks = box.querySelector("[data-picks]");
+        picks.classList.toggle("managing", managing[kind]);
+        picks.replaceChildren(...names.map((name) => pickButton(kind, name)));
+        if (canManage) {
+            const toggle = element("button", managing[kind] ? "完成" : "整理", "btn btn-link btn-sm pick-manage");
+            Object.assign(toggle, { type: "button" });
+            toggle.dataset.manage = "";
+            toggle.setAttribute("aria-pressed", managing[kind]);
+            picks.append(toggle);
+        }
+        picks.hidden = picks.childElementCount === 0;
+
+        const help = box.querySelector("[data-picks-help]");
+        if (kind === "sub" && !category) {
+            help.textContent = Object.keys(formChoices["常用細項"] ?? {}).length ? "先選分類，就會出現常用小項" : "";
+        }
+        else if (managing[kind]) {
+            help.textContent = formChoices["整理範圍"] === "family"
+                ? "點一下就從常用拿掉，全家都不會再看到。舊單據不會改。"
+                : "點一下就從你的常用拿掉，家裡其他人還是看得到。舊單據不會改。";
+        } else help.textContent = "";
+        help.hidden = !help.textContent;
+
+        const removed = box.querySelector("[data-removed]");
+        removed.replaceChildren(
+            element("span", "拿掉的（點一下放回來）", "removed-label"),
+            ...removedNames.map((name) => {
+                const button = element("button", name, "btn btn-outline-secondary btn-sm hidden-choice");
+                button.type = "button";
+                button.dataset.restore = name;
+                button.setAttribute("aria-label", `放回「${name}」`);
+                return button;
+            }));
+        removed.hidden = !managing[kind] || removedNames.length === 0;
+        if (kind === "sub") linkSubList();
+        markChosen();
+    }
+
+    function showToast(kind, text, undo) {
+        const toast = area(kind).querySelector("[data-toast]");
+        clearTimeout(toastTimers[kind]);
+        toast.replaceChildren(text);
+        if (undo) {
+            const button = element("button", "復原", "btn btn-link btn-sm");
+            button.type = "button";
+            button.addEventListener("click", () => {
+                toast.hidden = true;
+                undo();
+            });
+            toast.append(" ", button);
+        }
+        toast.hidden = false;
+        toastTimers[kind] = setTimeout(() => { toast.hidden = true; }, UNDO_SECONDS * 1000);
+    }
+
+    // action 是「拿掉」或「放回」；成功後所有表單一起重畫
+    async function changeChoice(action, kind, value, category = kind === "sub" ? subCategory() : "") {
+        if (changing) return;
+        changing = true;
+        try {
+            const reply = await post(formChoices["網址"]?.[action] ?? "", JSON.stringify({ kind, category, value }),
+                { headers: { "Content-Type": "application/json" } });
+            if (!reply.success) {
+                showToast(kind, reply.message);
+                return;
+            }
+            applyChoices(reply["常用選項"]);
+            if (action === "拿掉") showToast(kind, `已拿掉「${value}」`, () => changeChoice("放回", kind, value, category));
+            else showToast(kind, `已放回「${value}」`);
+            (area(kind).querySelector("[data-manage]") ?? field(kind === "for_whom" ? "給誰用" : "細項")).focus();
+        } catch (error) {
+            showToast(kind, error.message);
+        } finally {
+            changing = false;
+        }
+    }
+
+    form.refreshPicks = () => {
+        renderPicks("for_whom");
+        renderPicks("sub");
+    };
 
     function showSaveButton(text) {
         saveButton.textContent = text;
@@ -254,6 +421,7 @@ function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, on
             const reply = await post(url, JSON.stringify({ ...data, ...values(), 已確認: isConfirmed }),
                 { headers: { "Content-Type": "application/json" } });
             if (reply.success) {
+                applyChoices(reply["常用選項"]);        // 新打的名字變成按鈕，其他還沒存的表單也看得到
                 if (find("[data-new-card]").selected && reply["付款方式"]) {
                     shareNewCard(reply["付款方式"], field("新卡末四碼").value);
                 }
@@ -283,12 +451,26 @@ function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, on
         save(confirmed);
     });
     form.addEventListener("input", changed);
-    for (const button of form.querySelectorAll("[data-for-whom]")) {
-        button.addEventListener("click", () => {
-            field("給誰用").value = button.dataset.forWhom === "全家" ? "" : button.dataset.forWhom;
+    form.addEventListener("click", (event) => {
+        const button = event.target.closest(".pick-area [data-picks] button, .pick-area [data-removed] button");
+        if (!button || button.disabled) return;
+        const kind = button.closest("[data-pick-area]").dataset.pickArea;
+        if (button.matches("[data-manage]")) {
+            managing[kind] = !managing[kind];
+            renderPicks(kind);
+            form.querySelector(`[data-pick-area="${kind}"] [data-manage]`)?.focus();
+        } else if (button.matches("[data-restore]")) {
+            changeChoice("放回", kind, button.dataset.restore);
+        } else if (managing[kind]) {
+            if (button.dataset.value !== WHOLE_FAMILY) changeChoice("拿掉", kind, button.dataset.value);
+        } else if (kind === "for_whom") {
+            field("給誰用").value = button.dataset.value === WHOLE_FAMILY ? "" : button.dataset.value;
             changed();
-        });
-    }
+        } else {                                          // 分類小項：再點一次選到的就清掉
+            field("細項").value = field("細項").value.trim() === button.dataset.value ? "" : button.dataset.value;
+            changed();
+        }
+    });
     find("[data-add]").addEventListener("click", () => {
         const row = addItem({ quantity: 1 }, true);
         changed();
@@ -334,6 +516,7 @@ function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, on
     ]));
     for (const item of data["品項"] ?? []) addItem(item, item.quantity === null || item.price === null);
     showSaveButton(saveText);
+    form.refreshPicks();
     refresh();
     return form;
 }

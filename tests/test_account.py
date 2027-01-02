@@ -7,6 +7,7 @@ from test_join import ACCOUNT, count, fresh_limits, invite, member, register  # 
 from test_admin import admin  # noqa: F401
 from database.models.family.family import Family
 from database.models.family.family_member import FamilyMember, FamilyRole
+from database.models.invoice import InvoiceRecord
 from database.models.user import User
 
 PASSWORD = ACCOUNT["password"]
@@ -131,7 +132,8 @@ def test_owner_hands_over_and_then_leaves():
     assert owner_name() == "ama" and member("ama")[2] == FamilyRole.PARENT
     assert mom.get("/family/invite").status_code == 403 and ama.get("/family/invite").status_code == 200
     assert mom.post("/family/leave").location == "/start"
-    assert member("mom") is None and member("ama")
+    assert member("mom") == ("mom的家", None, FamilyRole.PARENT, "mom")      # 回到自己一個人的家庭
+    assert member("ama")[0] == "許家" and owner_name() == "ama"
 
 
 def test_ownership_cannot_be_taken_or_given_to_strangers():
@@ -144,16 +146,16 @@ def test_ownership_cannot_be_taken_or_given_to_strangers():
 
 
 # ==================== 離開家庭 ====================
-def test_a_family_made_by_mistake_can_be_deleted_to_join_the_right_one():
+def test_a_family_made_by_mistake_does_not_stop_joining_the_right_one():
+    """ 只有自己一個人的家庭（例如建錯的）不用先刪除，打開家人的連結就能帶著單據加入 """
     mom, aunt = add_user("mom", "許家", FamilyRole.PARENT), add_user("aunt", "建錯的家", FamilyRole.PARENT)
     save(aunt)
     link = invite(mom)
-    assert "/family/settings" in page(aunt.get(link))
-    assert "刪除家庭" in page(aunt.get("/family/settings"))
-    aunt.post("/family/leave")
-    assert count(Family) == 1
+    invitation = page(aunt.get(link))
+    assert "不能再加入別的家庭" not in invitation and "你自己的帳本有 1 張單據" in invitation
     aunt.post(link, data={"nickname": "姑姑"})
     assert member("aunt")[0] == "許家"
+    assert count(Family) == 1                           # 建錯的家收起來了
     assert len(export(mom, "invoices")) == 1            # 單據沒有不見，跟著本人加入新的家
 
 
@@ -173,7 +175,8 @@ def test_suspended_member_can_leave():
              data={"nickname": "kid", "relation": "son", "family_role": "child"})
     assert "離開這個家庭" in page(kid.get("/start"))
     kid.post("/family/leave")
-    assert member("kid") is None and "建立我的家庭" in page(kid.get("/start"))
+    assert member("kid") == ("kid的家", None, FamilyRole.PARENT, "kid")      # 回到自己一個人的家庭，可以記帳
+    assert kid.get("/start").location == "/user/" and kid.get("/user/").status_code == 200
 
 
 def test_removing_someone_warns_about_their_records():
@@ -198,15 +201,17 @@ def test_removed_member_records_stay_with_the_family_and_the_member_sees_only_th
     assert "300" in page(mom.get("/user/invoices"))
     assert mom.get(f"/user/invoices/{ids['CD12345678']}/edit").status_code == 200
 
-    # 被移除的人：看得到自己存過的（下載、明細），看不到也改不了家人的
+    # 被移除的人回到自己一個人的家庭：看得到自己存過的（下載、明細），看不到也改不了家人的
+    assert member("kid") == ("kid的家", None, FamilyRole.PARENT, "kid")
     assert sorted(row["發票號碼"] for row in export(kid, "invoices")) == ["CD12345678", "NA"]
     assert kid.get(f"/invoice/{ids['CD12345678']}").status_code == 200
     assert kid.get(f"/invoice/{ids['AB12345678']}").status_code == 404
-    listing = page(kid.get("/user/invoices"))                           # 全部單據只列自己存過的，不能改
-    assert "CD12345678" in listing and "AB12345678" not in listing and "只有你自己存過的單據" in listing
-    assert "編輯" not in listing and "垃圾桶" not in listing
+    listing = page(kid.get("/user/invoices"))                           # 全部單據只列自己存過的，以前家裡的不能改
+    assert "CD12345678" in listing and "AB12345678" not in listing
+    assert "/edit" not in listing and "/delete" not in listing
     assert "NT$ 300" in page(kid.get("/user/?month=2026-06"))
-    assert kid.get(f"/user/invoices/{old}/edit").status_code == 302
+    assert kid.get(f"/user/invoices/{old}/edit").status_code in (403, 404)
+    assert kid.get(f"/user/invoices/{ids['CD12345678']}/edit").status_code in (403, 404)
 
     # 加入別的家庭後，以前的單據不會跟過去，也不能在那裡修改
     dad = add_user("dad", "林家", FamilyRole.PARENT)
@@ -221,13 +226,19 @@ def test_removed_member_records_stay_with_the_family_and_the_member_sees_only_th
     assert "CD12345678" in page(mom.get("/user/invoices"))
 
 
-def test_deleting_a_family_gives_its_records_back_to_the_people_who_saved_them():
+def test_deleting_a_family_gives_its_records_back_to_the_people_who_saved_them(admin):  # noqa: F811
     mom, kid = add_user("mom", "許家", FamilyRole.PARENT), add_user("kid", "許家", FamilyRole.CHILD)
-    save(kid)
-    mom.post(f"/family/members/{member_id('kid')}/delete")
-    mom.post("/family/leave")                                          # 只剩自己，整個家庭刪除
-    assert count(Family) == 0
-    assert len(export(kid, "invoices")) == 1
+    save(kid, 發票號碼="CD12345678", 已確認=True)
+    with app.app_context():
+        family_id = Family.query.filter_by(name="許家").one().id
+    admin.post(f"/admin/families/{family_id}/delete")                  # 管理員刪除整個家庭
+    assert member("mom") == ("mom的家", None, FamilyRole.PARENT, "mom")
+    assert member("kid") == ("kid的家", None, FamilyRole.PARENT, "kid")
+    assert [row["發票號碼"] for row in export(kid, "invoices")] == ["CD12345678"]
+    assert export(mom, "invoices") == []
+    with app.app_context():
+        kid_member = FamilyMember.query.join(User).filter(User.username == "kid").one()
+        assert kid_member.can_edit_record(InvoiceRecord.query.one())      # 回到自己身上，可以修改
 
 
 # ==================== 選單：全部單據和每月花費不會不見 ====================
@@ -245,15 +256,17 @@ def test_every_signed_in_person_sees_all_records_and_monthly_spending(role):
     for links in menu(person):
         assert "全部單據" in links and "每月花費" in links
         assert ("新增單據" in links) == (role != FamilyRole.VIEWER)
-    assert ("建立或加入家庭" in menu(person)[0]) == (role is None)
-    if role:
-        assert person.get("/user/").status_code == 200 and person.get("/user/invoices").status_code == 200
-    else:                                                  # 沒有家庭也還沒存過單據：先帶去建立或加入家庭
-        assert person.get("/user/invoices").location == "/start"
+    assert ("我的家庭" in menu(person)[0]) == (role is None)
+    assert person.get("/user/").status_code == 200 and person.get("/user/invoices").status_code == 200
+    if role is None:                                       # 以前沒有家庭的帳號：第一次打開就有自己一個人的家庭
+        assert member("someone") == ("someone的家", None, FamilyRole.PARENT, "someone")
+        assert "家庭成員" in menu(person)[0] and "我的家庭" not in menu(person)[0]
 
 
-def test_someone_without_a_family_sees_the_records_they_saved():
+def test_someone_without_a_family_sees_and_edits_the_records_they_saved():
     loner = add_user("loner")
     save(loner)
-    assert "AB12345678" in page(loner.get("/user/invoices"))
-    assert "還沒有加入家庭" in page(loner.get("/user/"))
+    listing = page(loner.get("/user/invoices"))
+    assert "AB12345678" in listing and "/edit" in listing          # 自己一個人的家庭：可以修改自己的
+    assert member("loner")[0] == "loner的家"
+    assert "還沒有加入家庭" not in page(loner.get("/user/"))

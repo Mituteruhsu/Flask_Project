@@ -291,6 +291,182 @@ def _by_kind(entries):
                   key=lambda row: -row[1])
 
 
+# ==================== 每年花費 ====================
+TOP_SUB_CATEGORIES = 10
+WHOLE_FAMILY = "全家"      # 「給誰用」沒有填的，算在全家
+
+
+def parse_year(text):
+    """'2026' 或民國 '115' 轉成 2026，看不懂時回傳 None"""
+    text = (text or "").strip()
+    if not text.isdigit():
+        return None
+    year = int(text) + (1911 if len(text) <= 3 else 0)
+    return year if 1900 <= year <= 2200 else None
+
+
+@dataclass(frozen=True)
+class YearComparison:
+    """和去年同一段時間比較：1 月 1 日到 until（'MM-DD'）"""
+    year: int
+    last_month: int
+    until: str
+    total: float
+    difference: float
+    top_category: str | None      # 變化最多的分類；未分類與折扣看不出買了什麼，不列入
+    top_difference: float
+
+
+@dataclass(frozen=True)
+class YearReport:
+    year: int
+    current_year: int
+    previous_year: int | None     # 沒有更早的資料時是 None
+    next_year: int | None
+    years: list                   # 有資料的年份（加上選的這一年），新到舊
+    latest_year: int | None       # 最近一個有資料的年份
+    count: int
+    total: float
+    months: list                  # 12 個月 [(YYYY-MM, 金額, 張數, 'data'|'empty'|'future')]
+    last_month: int | None        # 最後一個有資料的月份（1–12）
+    categories: list              # [(分類, 金額)]，金額大到小；折扣固定在最後
+    for_whom: list                # [(給誰用, 金額, 張數)]，沒有填的算在「全家」
+    sub_categories: list          # 前 10 名 [(分類小項, 金額, 張數)]
+    no_sub_category_count: int    # 沒有填分類小項的張數
+    refund_count: int
+    refund_total: float
+    comparison: YearComparison | None
+    items: list                   # [ItemSummary]
+    payers: list
+    payments: list
+    kinds: list
+    undated_count: int            # 全部單據中日期讀不到的張數
+    unpriced_count: int           # 這一年金額讀不到的張數
+
+    @property
+    def is_current(self):
+        return self.year == self.current_year
+
+    @property
+    def months_so_far(self):
+        """平均用的月數：今年算到這個月，過去的年份算到最後一個有資料的月份"""
+        if self.is_current:
+            return max([self.last_month or 0, *(int(month[5:]) for month, *_, state in self.months if state != "future")])
+        return self.last_month or 0
+
+    @property
+    def is_complete(self):
+        """這一年已經過完，而且 12 月有資料"""
+        return self.year < self.current_year and self.last_month == 12
+
+    @property
+    def average(self):
+        return round(self.total / self.months_so_far) if self.count and self.months_so_far else 0
+
+    @property
+    def month_to_show(self):
+        """從年切回月時要看的月份：這一年最後一個有資料的月份"""
+        if self.last_month:
+            return f"{self.year:04d}-{self.last_month:02d}"
+        return f"{self.year:04d}-{max(int(m[5:]) for m, *_, s in self.months if s != 'future'):02d}" if self.is_current else f"{self.year:04d}-12"
+
+    @property
+    def start(self):
+        return f"{self.year:04d}-01-01"
+
+    @property
+    def end(self):
+        return f"{self.year:04d}-12-31"
+
+
+def _grouped(entries, key):
+    """[(名稱, 金額, 張數)]，金額大到小"""
+    groups = defaultdict(list)
+    for entry in entries:
+        groups[key(entry.invoice)].append(entry)
+    return sorted(((name, _total(group), len(group)) for name, group in groups.items()),
+                  key=lambda row: (-row[1], str(row[0])))
+
+
+def year_report(invoices, year=None, now=None):
+    """整理某一年的花費；year 沒有填或看不懂時用今年"""
+    now = now or today()
+    current = now.year
+    year = parse_year(str(year) if year is not None else None) or current
+    entries = read_invoices(invoices)
+
+    by_year = defaultdict(list)
+    for entry in entries:
+        if entry.readable:
+            by_year[int(entry.day[:4])].append(entry)
+    chosen = by_year.get(year, [])
+    data_years = {int(entry.day[:4]) for entry in entries if entry.day}
+    years = sorted(data_years | {year}, reverse=True)
+
+    by_month = defaultdict(list)
+    for entry in chosen:
+        by_month[int(entry.day[5:7])].append(entry)
+    months = []
+    for number in range(1, 13):
+        group = by_month.get(number, [])
+        future = year > current or (year == current and number > now.month)
+        state = "data" if group else ("future" if future else "empty")
+        months.append((f"{year:04d}-{number:02d}", _total(group), len(group), state))
+    last_month = max(by_month, default=None)
+
+    refunds = [entry for entry in chosen if entry.amount < 0]
+    sub_categories = _grouped([entry for entry in chosen if (entry.invoice.sub_category or "").strip()],
+                              lambda invoice: invoice.sub_category.strip())
+    return YearReport(
+        year=year,
+        current_year=current,
+        previous_year=year - 1 if data_years and year > min(data_years) else None,
+        next_year=year + 1 if data_years and year < max(data_years) else None,
+        years=years,
+        latest_year=max(by_year, default=None),
+        count=len(chosen),
+        total=_total(chosen),
+        months=months,
+        last_month=last_month,
+        categories=_ranked(_category_totals(chosen)),
+        for_whom=_grouped(chosen, lambda invoice: (invoice.for_whom or "").strip() or WHOLE_FAMILY),
+        sub_categories=sub_categories[:TOP_SUB_CATEGORIES],
+        no_sub_category_count=len(chosen) - sum(count for *_, count in sub_categories),
+        refund_count=len(refunds),
+        refund_total=_total(refunds),
+        comparison=_compare_year(chosen, by_year.get(year - 1, []), year, now),
+        items=_top_items(chosen),
+        payers=_by(chosen, lambda invoice: invoice.payer_id),
+        payments=_by(chosen, lambda invoice: invoice.payment_method or UNKNOWN),
+        kinds=_by_kind(chosen),
+        undated_count=sum(entry.day is None for entry in entries),
+        unpriced_count=sum(entry.day is not None and entry.day[:4] == f"{year:04d}" and entry.amount is None
+                           for entry in entries),
+    )
+
+
+def _compare_year(chosen, last_year, year, now):
+    """
+    只比同一段時間：1 月 1 日到今年最後一筆資料那個月的月底（今年還沒過完時，到今天或最後一筆的日期）。
+    去年這段時間每個月都要有資料才比，否則一張零星的單據會比出誤導的差額。
+    """
+    if not chosen or not last_year:
+        return None
+    last_day = max(entry.day for entry in chosen)
+    until = max(f"{now:%m-%d}", last_day[5:]) if year == now.year else f"{last_day[5:7]}-31"
+    last_month = int(until[:2])
+    if not set(range(1, last_month + 1)) <= {int(entry.day[5:7]) for entry in last_year}:
+        return None
+    before = [entry for entry in last_year if entry.day[5:] <= until]
+    before_totals, after_totals = _category_totals(before), _category_totals(chosen)
+    changes = {label: _tidy(after_totals.get(label, 0) - before_totals.get(label, 0))
+               for label in CATEGORY_LABELS.values()}
+    top = max(changes, key=lambda label: abs(changes[label]))
+    total = _total(before)
+    return YearComparison(year - 1, last_month, until, total, _tidy(_total(chosen) - total),
+                          top if changes[top] else None, changes[top])
+
+
 # ==================== 查詢 ====================
 @dataclass(frozen=True)
 class InvoiceFilter:

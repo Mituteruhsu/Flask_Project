@@ -3,7 +3,8 @@ from flask import Blueprint, flash, redirect, render_template, url_for
 from flask_login import current_user, login_required, login_user
 
 from database.models.family.family_member import RELATIONS
-from database.services.CRUD.services import family_member_service, family_service, invitation_service, user_service
+from database.services.CRUD.services import (family_member_service, family_service, invitation_service,
+                                             invoice_service, user_service)
 from routes.auth_bp import REGISTER_LIMIT
 from forms.account_forms import JoinForm, RegisterAndJoinForm, StartFamilyForm
 from utils.decorators import get_active_membership
@@ -18,6 +19,8 @@ join_bp = Blueprint("join", __name__)
 @login_required
 def start():
     if get_active_membership():
+        return redirect(url_for("user.user_index"))
+    if family_service.ensure_solo(current_user):       # 還沒有家庭的人直接有自己一個人的家庭
         return redirect(url_for("user.user_index"))
     suspended = family_member_service.has_family(current_user.id)   # 有家庭，但被主人停用
     form = StartFamilyForm()
@@ -35,10 +38,14 @@ def join(token):
     if not invitation:
         return render_template("join/invalid.html"), 404
 
-    has_family = current_user.is_authenticated and family_member_service.has_family(current_user.id)
+    has_family = current_user.is_authenticated and family_member_service.blocks_joining(current_user.id)
+    solo = current_user.is_authenticated and family_member_service.solo_membership(current_user.id)
+    if solo and solo.family_id == invitation.family_id:
+        has_family = True                      # 自己家的邀請連結
+    bringing = len(invoice_service.get_family_invoices(solo.family_id)) if solo else 0
     form = JoinForm() if current_user.is_authenticated else RegisterAndJoinForm()
     page = {"token": token, "family": invitation.family, "has_family": has_family, "form": form,
-            "relation": RELATIONS[invitation.relation]}
+            "relation": RELATIONS[invitation.relation], "bringing": bringing}
 
     if form.is_submitted() and not has_family:
         if not current_user.is_authenticated:

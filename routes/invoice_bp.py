@@ -6,6 +6,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from core.database import db
 from database.models.family.family_member import FamilyMember, FamilyRole
+from database.models import form_choice        # 載入後 create_all 才會建立 hidden_form_choices
 from database.services.CRUD.services import invoice_service, payment_card_service
 from routes.auth_bp import is_local_path
 from services.document_kinds import DOCUMENT_KINDS
@@ -24,10 +25,72 @@ invoice_bp = Blueprint("invoice", __name__, url_prefix="/invoice")
 
 @invoice_bp.app_template_global()
 def record_form_suggestions():
-    """ 單據表單的建議：家裡以前記過的「給誰用」和分類小項 """
+    """ 單據表單的建議：家裡以前記過的「給誰用」和分類小項，拿掉的不算，另外附上整理按鈕要用的資料 """
     if not current_user.is_authenticated:
-        return {"給誰用": [], "細項": {}}
-    return form_suggestions(invoice_service.get_visible_invoices(current_user.id, get_active_membership()))
+        return {"給誰用": [], "細項": {}, "常用給誰用": ["全家", "父母", "小孩"], "常用細項": {},
+                "已拿掉": {"給誰用": [], "細項": {}}, "可以整理": False, "整理範圍": None}
+    return form_choices_state(get_active_membership())
+
+def form_choices_state(membership):
+    """ 常用選項的按鈕、打字提示、自己能放回的、能不能整理；表單的 JSON 與整理 API 都回傳這個 """
+    hidden, mine = form_choice.hidden_choices(membership, current_user.id)
+    state = form_suggestions(invoice_service.get_visible_invoices(current_user.id, membership), hidden)
+    removed = {"給誰用": [], "細項": {}}
+    for kind, category, value in mine:
+        if kind == form_choice.FOR_WHOM:
+            removed["給誰用"].append(value)
+        else:
+            removed["細項"].setdefault(category, []).append(value)
+    scope = form_choice.scope_of(membership, current_user.id)
+    state.update({
+        "已拿掉": removed, "可以整理": scope is not None,
+        "整理範圍": None if scope is None else ("family" if scope["user_id"] is None else "self"),
+        "網址": {"拿掉": url_for("invoice.hide_choice"), "放回": url_for("invoice.restore_choice")},
+    })
+    return state
+
+def _read_choice():
+    """ 整理 API 送來的 {kind, category, value}；看不懂時丟出 RecordError """
+    data = request.get_json(silent=True) or {}
+    kind = data.get("kind")
+    value = str(data.get("value") or "").strip()
+    category = str(data.get("category") or "").strip() if kind == form_choice.SUB else ""
+    if kind not in form_choice.KINDS or not value or len(value) > form_choice.VALUE_LIMIT:
+        raise RecordError("看不懂要整理哪一個選項")
+    if kind == form_choice.SUB and category not in CATEGORY_LABELS:
+        raise RecordError("請先選分類")
+    if kind == form_choice.FOR_WHOM and value == form_choice.WHOLE_FAMILY:
+        raise RecordError("全家是預設，不能拿掉")
+    return kind, category, value
+
+def _change_choice(change):
+    membership = get_active_membership()
+    scope = form_choice.scope_of(membership, current_user.id)
+    if scope is None:
+        return refuse("唯讀家人不能整理常用選項", 403)
+    try:
+        kind, category, value = _read_choice()
+        change(scope, kind, category, value)
+    except RecordError as error:
+        return refuse(str(error), 400)
+    except SQLAlchemyError:
+        db.session.rollback()
+        current_app.logger.exception("常用選項整理失敗")
+        return refuse("沒有成功，請稍後再試一次", 500)
+    return jsonify({"success": True, "常用選項": form_choices_state(membership)})
+
+@invoice_bp.route('/api/choices/hide', methods=['POST'])
+@login_required
+def hide_choice():
+    """ 從常用拿掉一個按鈕；家長／主人是全家，小孩只有自己。單據不會改 """
+    return _change_choice(lambda scope, kind, category, value:
+                          form_choice.hide_choice(scope, kind, category, value, current_user.id))
+
+@invoice_bp.route('/api/choices/restore', methods=['POST'])
+@login_required
+def restore_choice():
+    """ 放回自己範圍內拿掉的按鈕（小孩不能放回家長拿掉的） """
+    return _change_choice(form_choice.restore_choice)
 
 # 使用項目目錄下的 uploads 資料夾（解決 Windows /tmp 路徑問題）
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -152,8 +215,17 @@ def save_invoice():
         db.session.rollback()
         current_app.logger.exception("單據儲存失敗")
         return refuse("沒有存成功，請稍後再試一次", 500)
+    try:                                   # 打了拿掉過的名字，就放回常用（單據已經存好了）
+        items = read_items(saved)              # 有品項時，分類小項跟著第一個品項的分類（和表單一樣）
+        category = saved.category or (items[0].category if items else None)
+        form_choice.restore_used(membership, current_user.id, saved.for_whom, saved.sub_category, category)
+        choices = form_choices_state(membership)
+    except Exception:                      # 單據已經存好，這裡失敗不影響
+        db.session.rollback()
+        current_app.logger.exception("常用選項更新失敗")
+        choices = None
     return jsonify({"success": True, "message": "已儲存", "detail_url": detail_url(saved),
-                    "付款方式": saved.payment_method})
+                    "付款方式": saved.payment_method, "常用選項": choices})
 
 def _ask_about(similar, membership, day):
     """ 可能重複時的說明：是哪一種單據、誰存的 """

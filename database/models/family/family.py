@@ -14,6 +14,11 @@ class Family(db.Model, TimestampMixin):
     invitations = db.relationship("FamilyInvitation", back_populates="family", cascade="all, delete-orphan")
 
     @property
+    def is_solo(self) -> bool:
+        """ 自己一個人的家庭：每個人一開始都有，歸附到家人的家庭時會收起來 """
+        return len(self.members) == 1
+
+    @property
     def nicknames(self) -> dict:
         """ {user_id: 家庭內暱稱} """
         return {member.user_id: member.nickname for member in self.members}

@@ -14,7 +14,7 @@
 <p class="text-muted">你是唯讀家人，可以看全家的單據和花費，但不能新增或修改。</p>
 {% endif %}
 {% if membership.family_role.value == 'personal' %}
-<p class="text-muted">這裡只有你自己存過的單據。<a href="{{ url_for('join.start') }}">建立或加入家庭</a>後，就能和家人一起記帳、修改單據。</p>
+<p class="text-muted">你在家庭裡被停用了，這裡只有你自己存過的單據，只能查看。請家庭的主人把你改回啟用中。</p>
 {% endif %}
 
 <form method="GET" action="{{ url_for('user.user_invoices') }}#results" class="card filters" aria-label="篩選單據">

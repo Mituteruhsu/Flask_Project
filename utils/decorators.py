@@ -156,6 +156,9 @@ def family_member_required(view_func):
             abort(401)
         membership = get_active_membership()
         if membership is None:
+            from database.services.CRUD.services import family_service
+            membership = family_service.ensure_solo(current_user._get_current_object())   # 還沒有家庭：補一個自己的
+        if membership is None:
             if request.method == "GET":
                 return redirect(url_for("join.start"))  # 尚未加入家庭，帶去建立或加入
             abort(403)
@@ -193,7 +196,11 @@ def own_records_allowed(view_func):
     def wrapped(*args, **kwargs):
         if not current_user.is_authenticated:
             abort(401)
-        g.membership = get_active_membership() or OwnRecords(current_user)
+        membership = get_active_membership()
+        if membership is None:
+            from database.services.CRUD.services import family_service
+            membership = family_service.ensure_solo(current_user._get_current_object())
+        g.membership = membership or OwnRecords(current_user)      # 被停用的家人只看自己的
         return view_func(*args, **kwargs)
     return wrapped
 

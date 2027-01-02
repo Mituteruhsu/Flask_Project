@@ -48,11 +48,13 @@ def count(model):
 # ==================== 註冊 ====================
 def test_anyone_can_register_start_a_family_and_save_an_invoice():
     client, response = register()
-    assert response.location == "/start"
-    assert client.get("/user/").location == "/start"
-    created = client.post("/start", data={"name": "林家記帳本", "nickname": "媽媽"})
-    assert created.location == "/family/members"
+    assert response.location == "/user/"                      # 一註冊就是自己一個人的家庭的主人
+    assert member("newbie") == ("newbie的家", None, FamilyRole.PARENT, "newbie")
+    assert client.get("/user/").status_code == 200 and client.get("/start").location == "/user/"
+    client.post("/family/settings?form=name", data={"family-name": "林家記帳本"})
+    client.post("/family/settings?form=nickname", data={"nickname-nickname": "媽媽"})
     assert member("newbie") == ("林家記帳本", None, FamilyRole.PARENT, "媽媽")
+    assert client.get("/family/invite").status_code == 200   # 可以邀請家人
     assert save(client).status_code == 200
     assert "379" in client.get("/user/?month=2026-01").get_data(as_text=True)
     # 之後可以用 Email 登入，大小寫都可以
@@ -140,10 +142,12 @@ def test_wrong_password_keeps_the_way_back_to_the_link():
 
 def test_someone_with_a_family_cannot_use_the_link_up():
     mom, other = add_user("mom", "許家", FamilyRole.PARENT), add_user("other", "林家", FamilyRole.PARENT)
+    add_user("sis", "林家", FamilyRole.CHILD)                  # 林家有兩個人，不是自己一個人的家庭
     link = invite(mom)
-    for client in (mom, other):
-        assert "已經屬於一個家庭" in client.post(link, data={"nickname": "x"}).get_data(as_text=True)
-    assert member("other")[0] == "林家"
+    for client in (mom, other):                               # 自己家的連結、已經和家人同一個家庭
+        assert "不能再加入別的家庭" in client.post(link, data={"nickname": "x"}).get_data(as_text=True)
+    assert member("other")[0] == "林家" and member("mom")[0] == "許家"
+    assert count(FamilyMember) == 3
     assert app.test_client().get(link).status_code == 200
 
 

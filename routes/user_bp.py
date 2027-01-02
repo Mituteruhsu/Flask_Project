@@ -1,3 +1,4 @@
+import json
 # routes/user_bp.py
 from flask import (Blueprint, render_template, redirect, request, session, url_for, flash, abort, g,
                    current_app, jsonify)
@@ -71,12 +72,21 @@ def family_or_own_invoices(membership):
 @login_required
 @own_records_allowed
 def user_index():
-    """ 記帳主頁：某個月的花費，以及最近記下的幾張單據 """
+    """ 記帳主頁：某個月的花費，以及最近記下的幾張單據；帶 ?year= 時改看一整年 """
     membership: FamilyMember = g.membership
     family = membership.family
     invoices = family_or_own_invoices(membership)
     if not invoices and isinstance(membership, OwnRecords):
         return redirect(url_for("join.start"))         # 還沒有家庭也沒存過單據，先建立或加入家庭
+    if "year" in request.args and "month" not in request.args:
+        return render_template(                        # 每年花費：同一頁，網址帶 ?year=2026
+            "dashboard/user/year.html",
+            family=family,
+            membership=membership,
+            nicknames=family.nicknames,
+            former_member=FORMER_MEMBER,
+            report=stats_service.year_report(invoices, request.args.get("year")),
+        )
     return render_template(
         "dashboard/user/index.html",
         family=family,
@@ -159,6 +169,14 @@ def user_edit_invoice(invoice_id):
         db.session.rollback()
         current_app.logger.exception("單據更新失敗")
         return refuse("沒有存成功，請稍後再試一次", 500)
+    try:                                   # 打了拿掉過的名字，就放回常用（單據已經存好了）
+        from database.models import form_choice
+        items = json.loads(record.get("items_json") or "[]")
+        category = record.get("category") or (items[0].get("category") if items else None)
+        form_choice.restore_used(membership, current_user.id, record.get("for_whom"), record.get("sub_category"), category)
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("常用選項更新失敗")
     flash("單據已更新", "success")
     return jsonify({"success": True, "redirect": back_url("user.user_index")})
 

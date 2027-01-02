@@ -46,8 +46,15 @@
                 <label class="form-label">給誰用</label>
                 <input class="form-control" maxlength="40" autocomplete="off" placeholder="全家（不用填）" list="forWhomChoices" data-field="給誰用">
                 <p class="form-text mb-0">空白就是全家；也可以自己打，例如「阿嬤」。</p>
-                <div class="quick-picks mt-2" role="group" aria-label="常用的給誰用">
-                    {% for name in ((["全家", "父母", "小孩"] + suggestions["給誰用"])|unique|list)[:8] %}<button type="button" class="btn btn-outline-dark btn-sm" data-for-whom="{{ name }}">{{ name }}</button>{% endfor %}
+                {# 按鈕由 record-form.js 依 formChoices 重畫（拿掉、放回後所有表單一起更新）；這裡先畫出第一版 #}
+                <div class="pick-area" data-pick-area="for_whom">
+                    <div class="quick-picks mt-2" role="group" aria-label="常用的給誰用" data-picks>
+                        {% for name in suggestions.get("常用給誰用") or ["全家", "父母", "小孩"] %}<button type="button" class="btn btn-outline-dark btn-sm" data-for-whom="{{ name }}">{{ name }}</button>{% endfor %}
+                        {% if suggestions.get("可以整理") %}<button type="button" class="btn btn-link btn-sm pick-manage" data-manage aria-pressed="false">整理</button>{% endif %}
+                    </div>
+                    <p class="form-text mb-0" data-picks-help hidden></p>
+                    <div class="quick-picks removed-picks mt-2" role="group" aria-label="拿掉的（點一下放回來）" data-removed hidden></div>
+                    <p class="pick-toast mt-2 mb-0" role="status" data-toast hidden></p>
                 </div>
             </div>
             {% if payers|length > 1 %}
@@ -98,6 +105,12 @@
         <div class="mt-3">
             <label class="form-label">分類小項</label>
             <input class="form-control" maxlength="40" autocomplete="off" placeholder="例如 停車費、菜錢（可以不填）" data-field="細項">
+            <div class="pick-area" data-pick-area="sub">
+                <div class="quick-picks mt-2" role="group" aria-label="常用的分類小項" data-picks></div>
+                <p class="form-text mb-0" data-picks-help hidden></p>
+                <div class="quick-picks removed-picks mt-2" role="group" aria-label="拿掉的（點一下放回來）" data-removed hidden></div>
+                <p class="pick-toast mt-2 mb-0" role="status" data-toast hidden></p>
+            </div>
         </div>
         <div class="item-list"></div>
         <p class="items-sum" hidden><span>品項合計</span><span data-sum></span></p>
@@ -122,6 +135,7 @@
 
 <datalist id="forWhomChoices">{% for name in suggestions["給誰用"] %}<option value="{{ name }}">{% endfor %}</datalist>
 {% for key, names in suggestions["細項"].items() %}<datalist id="subChoices-{{ key }}">{% for name in names %}<option value="{{ name }}">{% endfor %}</datalist>{% endfor %}
+<script type="application/json" id="formChoices">{{ suggestions|tojson }}</script>
 
 <template id="itemRow">
     <details class="item-row">

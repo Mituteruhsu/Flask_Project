@@ -136,6 +136,8 @@ def _not_saved_yet(ready, refs, membership):
     """排除網站上已經有的：以前匯入過同一列（含垃圾桶），或家裡存過同一張發票。回傳 (要寫入的, [(SheetRow, 原因)])"""
     scope = _scope(membership)
     wanted = {sheet_import.scoped_ref(refs[row.row], scope): row.row for row, _ in ready}
+    # 以前還沒有家庭時用這個帳號匯入過的也算（每個人有自己的家庭以前，匯入編號是記在帳號上）
+    wanted |= {sheet_import.scoped_ref(refs[row.row], f"user:{current_user.id}"): row.row for row, _ in ready}
     keys = list(wanted)
     found = set()
     for start in range(0, len(keys), 500):

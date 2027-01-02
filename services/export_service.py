@@ -150,20 +150,52 @@ def full_table(invoices, nicknames):
     )
 
 
-def form_suggestions(invoices):
+BUILT_IN_FOR_WHOM = ("全家", "父母", "小孩")     # 全家是空白的意思，一定在第一個、不能拿掉
+FOR_WHOM_BUTTONS = 8
+SUB_BUTTONS = 6
+
+
+def form_suggestions(invoices, hidden=()):
     """
-    表單的建議選項：{"給誰用": [...], "細項": {分類 key: [...]}}，用家裡以前記過的，次數多的在前。
-    invoices 是看得到的單據
+    表單的建議選項，用家裡以前記過的，次數多的在前，同樣次數時最近用過的在前：
+    - "給誰用" / "細項"（{分類 key: [...]}）：打字時的提示
+    - "常用給誰用" / "常用細項"：表單上的按鈕（給誰用最多 8 個，含全家、父母、小孩；小項每類最多 6 個）
+    invoices 是看得到的單據；hidden 是拿掉的 [(kind, category, value)]（database/models/form_choice.py），
+    拿掉的不會出現在按鈕和提示裡，單據本身不變
     """
     from collections import Counter
-    whom, subs = Counter(), defaultdict(Counter)
+    hidden = set(hidden)
+    whom, subs, latest = Counter(), defaultdict(Counter), {}
+
+    def seen(key, day):
+        if day > latest.get(key, ""):
+            latest[key] = day
+
     for invoice in invoices:
-        if invoice.for_whom:
+        day = to_iso_date(invoice.invoice_date) or ""
+        if invoice.for_whom and ("for_whom", "", invoice.for_whom) not in hidden:
             whom[invoice.for_whom] += 1
-        if invoice.sub_category and invoice.category:
+            seen(("for_whom", "", invoice.for_whom), day)
+        if invoice.sub_category and invoice.category and ("sub", invoice.category, invoice.sub_category) not in hidden:
             subs[invoice.category][invoice.sub_category] += 1
-    return {"給誰用": [name for name, _ in whom.most_common(20)],
-            "細項": {key: [name for name, _ in counts.most_common(30)] for key, counts in subs.items()}}
+            seen(("sub", invoice.category, invoice.sub_category), day)
+
+    def ranked(counts, kind, category=""):
+        return [name for name, _ in sorted(
+            counts.items(), key=lambda pair: (-pair[1], _newest_first(latest.get((kind, category, pair[0]), ""))))]
+
+    for_whom = ranked(whom, "for_whom")
+    sub_items = {key: ranked(counts, "sub", key) for key, counts in subs.items()}
+    built_in = [name for name in BUILT_IN_FOR_WHOM if name == "全家" or ("for_whom", "", name) not in hidden]
+    return {"給誰用": for_whom[:20],
+            "細項": {key: names[:30] for key, names in sub_items.items()},
+            "常用給誰用": list(dict.fromkeys(built_in + for_whom))[:FOR_WHOM_BUTTONS],
+            "常用細項": {key: names[:SUB_BUTTONS] for key, names in sub_items.items()}}
+
+
+def _newest_first(day):
+    """ 排序用：日期越新越前面（YYYY-MM-DD 每個字元取反），沒有日期的排最後 """
+    return tuple(-ord(char) for char in day) if day else (1,)
 
 
 def tags_of(invoice):

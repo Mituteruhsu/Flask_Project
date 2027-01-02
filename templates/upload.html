@@ -26,11 +26,7 @@
         <p id="tooMany" class="field-error" role="alert" hidden></p>
         <p id="progress" class="mb-0 fw-bold" role="status"></p>
         <p id="savedLink" class="mt-2 mb-0" hidden>
-            {%- if current_user.family_memberships|selectattr('is_active')|list -%}
             <a href="{{ url_for('user.user_invoices') }}" target="_blank">看已儲存的單據（開新分頁）</a>
-            {%- else -%}
-            建立或加入家庭後，就能看到存好的單據。
-            {%- endif -%}
         </p>
     </div>
 </section>

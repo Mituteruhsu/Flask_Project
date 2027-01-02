@@ -130,7 +130,9 @@ def family_delete_member(member_id):
         return redirect(url_for("family.family_members"))
     nickname = target.nickname
     invoice_service.keep_in_family(target.user_id, target.family_id)      # 已經發生的花費留在家裡
+    removed_user = target.user
     family_member_service.delete(target.id)
+    family_service.ensure_solo(removed_user)                                # 對方回到自己一個人的家庭
     flash(f"已將「{nickname}」移出家庭。對方存的單據留在家裡的紀錄，對方之後只看得到自己存的，看不到家人的", "success")
     return redirect(url_for("family.family_members"))
 
@@ -185,5 +187,5 @@ def family_leave():
     if refused:
         flash(refused, "warning")
         return redirect(url_for("dashboard.index") if not member.is_active else url_for("family.family_settings"))
-    flash("你已經離開家庭。存過的單據都還在，建立或加入家庭後就看得到", "success")
+    flash("你已經離開家庭，回到自己一個人的家庭。你在那個家庭存的單據留在家裡的紀錄，你還是看得到，但不能修改", "success")
     return redirect(url_for("join.start"))
