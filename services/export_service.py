@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from services.ai_parser_service import AIParserService
 from services.document_kinds import DOCUMENT_KINDS
 from services.invoice_fields import to_iso_date, to_number
+from services.payment import cycle_label
 from services.qr_service import QRService
 
 CATEGORY_LABELS = {
@@ -141,11 +142,12 @@ def full_table(invoices, nicknames):
                 DOCUMENT_KINDS[invoice.document_kind].label, invoice.shop_name,
                 payer_name(invoice, nicknames), invoice.payment_method,
                 invoice.for_whom, "、".join(tags_of(invoice)) or None, invoice.sub_category,
+                cycle_label(invoice.billing_cycle),
             ])
     return ExportTable(
         ["發票編號", "發票號碼", "日期", "月份", "發票總金額", "品項總筆數", "已取得品項數",
          "品項", "數量", "單價", "小計", "分類", "賣方統編", "買方統編", "記錄人", "辨識方法",
-         "單據種類", "店名", "付款人", "付款方式", "給誰用", "標籤", "分類小項"],
+         "單據種類", "店名", "付款人", "付款方式", "給誰用", "標籤", "分類小項", "繳費週期"],
         rows,
     )
 

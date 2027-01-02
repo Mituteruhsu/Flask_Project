@@ -34,6 +34,7 @@
             {{ fact("讀取方式", method) }}
             <dt class="col-5 col-md-3">付款方式</dt>
             <dd class="col-7 col-md-9 text-break">{{ invoice.payment_method or "沒有記" }}</dd>
+            {% if invoice.billing_cycle|cycle_label %}{{ fact("繳費週期", invoice.billing_cycle|cycle_label ~ "（固定帳單）") }}{% endif %}
             {{ fact("付款人", payer_name(invoice, nicknames)) }}
             {% if invoice.for_whom %}{{ fact("給誰用", invoice.for_whom) }}{% endif %}
             {% if tags_of(invoice) %}{{ fact("標籤", tags_of(invoice)|join("、")) }}{% endif %}

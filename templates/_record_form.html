@@ -76,6 +76,15 @@
                     </optgroup>
                 </select>
                 <p class="form-text mb-0"><a href="{{ url_for('account.cards') }}" target="_blank">管理信用卡（開新分頁）</a></p>
+                {# 繳費週期跟付款方式無關：刷卡、現金付的帳單也可以選 #}
+                <div class="cycle-field mt-2">
+                    <label class="form-label mb-0 text-nowrap">固定帳單？</label>
+                    <select class="form-select" data-field="繳費週期">
+                        <option value="">不是固定帳單</option>
+                        {% for key, label in billing_cycle_choices().items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+                    </select>
+                </div>
+                <p class="form-text mb-0">水電、保險這類固定要繳的，選多久繳一次，花費總覽會算出平均每月多少。</p>
             </div>
             <div class="col-12" data-new-card-fields hidden>
                 <div class="row g-3">

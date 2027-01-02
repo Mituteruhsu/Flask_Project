@@ -22,7 +22,7 @@ HEADER = "Timestamp,日期,發票號碼,分類,分類小項,付費方式,交易�
 LINES = [
     '2026/03/09 08:10:36,2026/03/03,NA,住(租金/房貸),管理費,現金,03月虛構社區-管理費," $ 1,000.00 ",,,',
     "2026/02/01 10:00:00,2026/01/31,AB-12345678,飲食,菜錢,刷卡-2447富邦,虛構超市, $ 88.00 ,,,",
-    "2026/02/02 10:00:00,2026/02/01,NA,醫藥/衛生,小孩,刷卡-7607,虛構診所, $ 200.00 ,,,",
+    "2026/02/02 10:00:00,2026/02/01,NA,醫藥/衛生,小孩,刷卡-9012,虛構診所, $ 200.00 ,,,",
     "2026/02/02 11:00:00,2026/02/01,NA,生活物品,網購取件-7-11,現金,全家取件, $ 58.00 ,,,",
     '2026/08/01 11:53:10,2026/07/31,NA,教育(學費),小孩,現金,虛構游泳課-退款," $ (6,480.00)",,,',
     "2026/09/17 10:19:08,2029/09/07,NA,醫藥/衛生,父母,現金,虛構醫院, $ 300.00 ,,,",
@@ -67,13 +67,13 @@ def test_preview_writes_nothing_and_confirm_writes_everything(mom):
     saved = records()
     assert saved["虛構醫院"].invoice_date == "2026-09-07"
     assert saved["虛構診所"].for_whom == "小孩" and saved["虛構診所"].items_json == "[]"
-    assert saved["虛構診所"].category == "MEDICAL" and saved["虛構診所"].payment_method == "刷卡-7607"
+    assert saved["虛構診所"].category == "MEDICAL" and saved["虛構診所"].payment_method == "刷卡-9012"
     assert json.loads(saved["全家取件"].tags) == ["網購取件-全家"]       # 交易內容寫全家，以內容為準
     assert saved["虛構游泳課-退款"].total_amount == "-6480"
     assert saved["03月虛構社區-管理費"].sub_category == "管理費" and saved["03月虛構社區-管理費"].items_json == "[]"
     assert saved["虛構超市"].document_kind == "invoice" and saved["虛構超市"].invoice_num == "AB12345678"
     with app.app_context():
-        assert sorted(card.label for card in PaymentCard.query) == ["刷卡-2447富邦", "刷卡-7607"]
+        assert sorted(card.label for card in PaymentCard.query) == ["刷卡-2447富邦", "刷卡-9012"]
 
 
 def text_of(page):
@@ -101,11 +101,11 @@ def test_trashed_imports_do_not_come_back(mom):
 
 
 def test_a_card_without_a_name_uses_the_family_card(mom):
-    mom.post("/account/cards", data={"last4": "7607", "name": "國泰"})
+    mom.post("/account/cards", data={"last4": "9012", "name": "國泰"})
     page = preview(mom).text
-    assert "刷卡-7607" not in re.search(r"會先加入這些信用卡：([^<]*)", page).group(1)
+    assert "刷卡-9012" not in re.search(r"會先加入這些信用卡：([^<]*)", page).group(1)
     confirm(mom, page)
-    assert records()["虛構診所"].payment_method == "刷卡-7607國泰"
+    assert records()["虛構診所"].payment_method == "刷卡-9012國泰"
     assert "可以匯入 0 筆" in preview(mom).text
 
 

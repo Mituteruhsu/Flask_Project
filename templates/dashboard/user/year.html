@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "dashboard/user/_macros.html" import bar_list %}
+{% from "dashboard/user/_macros.html" import bar_list, fixed_card %}
 {% from "dashboard/user/_period_switch.html" import period_switch %}
 {% block title %}{{ report.year }} 年花費 - {{ family.name }}{% endblock %}
 
@@ -153,6 +153,8 @@
             {% endif %}
         </div>
     </section>
+
+    {% if report.fixed %}{{ fixed_card(report.fixed, "看的是 " ~ report.year ~ " 年的單據。") }}{% endif %}
 
     {% if report['items'] %}
     <section class="card" aria-labelledby="itemsTitle">

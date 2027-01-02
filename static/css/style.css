@@ -218,6 +218,9 @@ html { scroll-padding-bottom: 90px; }            /* 用鍵盤跳欄位時，不�
 .kind-picker strong, .kind-picker small { display: block; }
 .kind-picker small { color: var(--ink-soft); line-height: 1.4; }
 .kind-picker input:checked + label { border-color: var(--ink); background: var(--ink); color: #fff; }
+/* 繳費週期：付款方式下面一行，標籤和選單並排 */
+.cycle-field { display: flex; align-items: center; gap: 8px; }
+.cycle-field .form-select { width: auto; min-width: 0; flex: 1 1 auto; max-width: 14rem; }
 .kind-picker input:checked + label small { color: #d5e8e5; }
 .kind-picker input:focus-visible + label { outline: 3px solid var(--ink); outline-offset: 3px; }
 .kind-picker.is-invalid label { border-color: #a82a1c; }

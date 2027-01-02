@@ -64,7 +64,8 @@
             <td data-label="單據" class="invoice-num">{{ document_cell(entry) }}</td>
             <td data-label="付款人">{{ payer_name(invoice, nicknames) }}
                 {%- if invoice.payer_id != invoice.user_id %}<small class="d-block text-muted">{{ nicknames.get(invoice.user_id, invoice.owner.username) }}記的</small>{% endif %}
-                {%- if invoice.payment_method %}<small class="d-block text-muted">{{ invoice.payment_method }}</small>{% endif %}
+                {%- set cycle = invoice.billing_cycle|cycle_label %}
+                {%- if invoice.payment_method or cycle %}<small class="d-block text-muted">{{ invoice.payment_method or "" }}{% if invoice.payment_method and cycle %}・{% endif %}{% if cycle %}{{ cycle }}繳{% endif %}</small>{% endif %}
                 {%- if invoice.for_whom %}<small class="d-block text-muted">給{{ invoice.for_whom }}</small>{% endif %}</td>
             <td data-label="總金額" class="amount">
                 {% if entry.amount is not none %}{{ entry.amount|money }}{% if entry.amount < 0 %}<small class="d-block text-muted">退款</small>{% endif %}{% else %}<span class="unreadable">讀不到{% if invoice.total_amount %}（{{ invoice.total_amount }}）{% endif %}</span>{% endif %}
@@ -84,4 +85,23 @@
         {% endfor %}
     </tbody>
 </table>
+{% endmacro %}
+
+{# 花費總覽的「固定支出」：每筆固定帳單平均到每月多少。fixed 是 stats_service.FixedCosts，range_text 說明看的是哪段時間 #}
+{% macro fixed_card(fixed, range_text) %}
+<section class="card" aria-labelledby="fixedTitle">
+    <div class="card-body">
+        <h2 id="fixedTitle">固定支出 <small class="text-muted fw-normal fs-6">平均每月</small></h2>
+        {% set rows = [] %}
+        {% for bill in fixed.bills %}
+        {% set count = "（" ~ bill.count ~ " 張）" if bill.count > 1 else "" %}
+        {{- rows.append({"name": bill.name,
+                         "note": bill.cycle_label ~ "繳，最近一期 " ~ bill.amount|money ~ count,
+                         "amount": bill.monthly,
+                         "url": url_for('user.user_invoices', number=bill.name, start=fixed.start, end=fixed.end) if bill.name != "沒有名稱的帳單" else None}) or "" -}}
+        {% endfor %}
+        {{ bar_list(rows, fixed.monthly_total) }}
+        <p class="chart-note">有選繳費週期的單據，依分類小項（沒有就用店名）算成一筆帳單：最近一期的金額 ÷ 一期的月數。{{ range_text }}實際花費還是算在繳費的那個月，上面的總花費不受影響。</p>
+    </div>
+</section>
 {% endmacro %}

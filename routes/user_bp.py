@@ -13,7 +13,7 @@ from services import stats_service
 from services.document_kinds import DOCUMENT_KINDS
 from services.export_service import CATEGORY_LABELS, FORMER_MEMBER, payer_name, tags_of
 from services.invoice_fields import to_iso_date
-from services.payment import METHODS, NEW_CARD
+from services.payment import BILLING_CYCLES, METHODS, NEW_CARD, cycle_label
 from services.record_form import RecordError, ask_about_date, parse_payer, parse_payment, parse_record, saved_form, version
 from utils.decorators import OwnRecords, family_member_required, own_records_allowed
 
@@ -48,6 +48,12 @@ def taiwan_time(moment):
 
 user_bp.add_app_template_global(payer_name)
 user_bp.add_app_template_global(tags_of)
+user_bp.add_app_template_filter(cycle_label, "cycle_label")      # monthly → 每月
+
+@user_bp.app_template_global()
+def billing_cycle_choices():
+    """ 單據表單的繳費週期選項 {key: 顯示文字} """
+    return {key: label for key, (label, _) in BILLING_CYCLES.items()}
 
 def chosen_view():
     """ 網址指定的分析優先，並記住供下次使用；沒有指定時用上次的選擇 """

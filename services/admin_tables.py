@@ -24,6 +24,7 @@ from database.models.family.family_member import RELATIONS, FamilyRole
 from services.document_kinds import DOCUMENT_KINDS
 from services.export_service import CATEGORY_LABELS
 from services.invoice_fields import to_iso_date, to_number
+from services.payment import BILLING_CYCLES
 
 # 不顯示、不能改、不能搜尋的欄位：密碼雜湊、Google 憑證與帳號 ID、邀請連結與代碼的雜湊
 SECRET_COLUMNS = {"password_hash", "google_credentials", "token_hash", "code_hash", "google_id"}
@@ -36,7 +37,8 @@ BUSINESS, ACCESS, SYSTEM = "業務資料", "權限與方案", "系統"
 GROUPS = (BUSINESS, ACCESS, SYSTEM)
 
 INVOICE_FIELDS = ("document_kind", "invoice_num", "invoice_date", "shop_name", "total_amount", "category",
-                  "sub_category", "for_whom", "payment_method", "payer_user_id", "family_id", "tags", "items_json")
+                  "sub_category", "for_whom", "payment_method", "billing_cycle", "payer_user_id", "family_id",
+                  "tags", "items_json")
 NAME_FIELDS = ("name", "description")
 
 
@@ -95,6 +97,7 @@ LABEL_COLUMNS = {"users": "username", "families": "name", "plans": "name", "role
 CHOICES = {
     ("invoice_records", "category"): CATEGORY_LABELS,
     ("invoice_records", "document_kind"): {key: kind.label for key, kind in DOCUMENT_KINDS.items()},
+    ("invoice_records", "billing_cycle"): {key: label for key, (label, _) in BILLING_CYCLES.items()},
     ("family_members", "family_role"): {"PARENT": "家長", "CHILD": "小孩", "VIEWER": "唯讀家人"},
     ("family_members", "relation"): {key: label for key, (label, _) in RELATIONS.items()},
     ("family_invitations", "relation"): {key: label for key, (label, _) in RELATIONS.items()},
@@ -116,7 +119,8 @@ COLUMN_LABELS = {
     "free_usage": "營業人使用區", "item_count": "品項筆數", "total_item_count": "品項總筆數", "code_type": "編碼類型",
     "items_detail": "品項明細（掃描）", "item_quantity": "品項數量", "items_price": "品項單價", "method": "辨識方法",
     "document_kind": "單據種類", "shop_name": "店名", "items_json": "品項", "category": "分類",
-    "payer_user_id": "付款人", "payment_method": "付款方式", "sub_category": "分類小項", "for_whom": "給誰用",
+    "payer_user_id": "付款人", "payment_method": "付款方式", "billing_cycle": "繳費週期",
+    "sub_category": "分類小項", "for_whom": "給誰用",
     "tags": "標籤", "source_ref": "匯入列編號", "is_synced_to_sheet": "已同步試算表", "synced_at": "同步時間",
     "last4": "末四碼", "alias": "變體／錯字", "canonical_name": "標準名稱", "price": "價格", "max_members": "成員上限",
     "kind": "種類", "value": "選項", "hidden_by": "拿掉的人", "applied_at": "執行時間", "role_id": "角色",

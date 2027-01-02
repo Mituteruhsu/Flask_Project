@@ -30,7 +30,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 from services.invoice_fields import to_document_num, to_iso_date, to_number
-from services.payment import CASH, E_PAY, TRANSFER, card_label
+from services.payment import AUTO_DEBIT, CASH, E_PAY, TRANSFER, card_label
 
 IMPORT_METHOD = "試算表匯入"    # 存在 method 欄位，之後認得出是匯入的
 OLD_AFTER_DAYS = 366            # 和 record_form 相同：比這更早的日期可能是年份打錯
@@ -66,9 +66,10 @@ PAYMENTS = {
     "現金": CASH,
     "悠遊卡": E_PAY,
     "eTag": E_PAY,
-    "自動扣款-月繳": TRANSFER,
-    "樹林農會代收款轉帳": TRANSFER,
+    "自動扣款-月繳": AUTO_DEBIT,      # 繳費週期不猜：寫「月繳」的水費其實兩個月一期，讓使用者自己補
 }
+# 「○○農會代收款轉帳」這類代收轉帳：算自動扣繳還是自己轉帳，等使用者決定
+TRANSFER_SUFFIX = "代收款轉帳"
 _CARD = re.compile(r"刷卡-(\d{4})\s*(.*)")
 
 HEADERS = {
@@ -216,6 +217,8 @@ def read_payment_text(text):
         return None, None
     if text in PAYMENTS:
         return PAYMENTS[text], None
+    if text.endswith(TRANSFER_SUFFIX):
+        return TRANSFER, None
     match = _CARD.fullmatch(text)
     if match:
         last4, name = match.group(1), match.group(2).strip()

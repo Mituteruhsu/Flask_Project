@@ -404,7 +404,7 @@ OLD_HEADERS = ["發票編號", "發票號碼", "日期", "月份", "發票總金
 
 def test_new_columns_are_added_after_the_old_ones(papers):
     rows = download(papers)
-    assert list(rows[0]) == [*OLD_HEADERS, "單據種類", "店名", "付款人", "付款方式", "給誰用", "標籤", "分類小項"]
+    assert list(rows[0]) == [*OLD_HEADERS, "單據種類", "店名", "付款人", "付款方式", "給誰用", "標籤", "分類小項", "繳費週期"]
     assert {(row["單據種類"], row["店名"]) for row in rows} == {
         ("發票", ""), ("收據", "7-ELEVEN 門市"), ("三聯單", ""), ("其他單據", "巷口麵店")}
 

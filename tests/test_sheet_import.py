@@ -50,8 +50,8 @@ def test_invoice_numbers_and_cards():
 
 
 @pytest.mark.parametrize("text, expected", [
-    ("悠遊卡", "電子支付"), ("eTag", "電子支付"), ("自動扣款-月繳", "轉帳"), ("樹林農會代收款轉帳", "轉帳"),
-    ("刷卡-1505 JCB", "刷卡-1505 JCB"), ("刷卡-7607", "刷卡-7607"),
+    ("悠遊卡", "電子支付"), ("eTag", "電子支付"), ("自動扣款-月繳", "自動扣繳"), ("某地農會代收款轉帳", "轉帳"),
+    ("刷卡-1505 JCB", "刷卡-1505 JCB"), ("刷卡-9012", "刷卡-9012"),
 ])
 def test_payment_methods(text, expected):
     assert si.read_payment_text(text)[0] == expected

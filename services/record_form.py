@@ -18,7 +18,7 @@ from services.document_kinds import DOCUMENT_KINDS
 from services.export_service import CATEGORY_LABELS, items_from_qr, make_item, read_items
 from services.invoice_fields import NO_NUMBER, to_document_num, to_iso_date, to_number
 from services.invoice_service import InvoiceService, method_label
-from services.payment import METHODS, NEW_CARD, choose_payment
+from services.payment import BILLING_CYCLES, METHODS, NEW_CARD, choose_payment
 
 MAX_ITEMS = 200
 MAX_NAME = 200
@@ -91,6 +91,7 @@ def saved_form(invoice):
         "整張分類": invoice.category,
         "細項": invoice.sub_category,
         "給誰用": invoice.for_whom,
+        "繳費週期": invoice.billing_cycle if invoice.billing_cycle in BILLING_CYCLES else None,
         "更多資料": _facts(invoice.method, invoice.random_code, detail),
         "看不懂的原文": {name: text for name, text in unreadable.items() if text},
         "以前寫的品項": None if items else invoice.items_detail,
@@ -134,7 +135,17 @@ def parse_record(data):
         "category": None if items else category,
         "sub_category": _limited(_text(data.get("細項")), "分類小項", "sub_category") or None,
         "for_whom": _parse_for_whom(data.get("給誰用")),
+        "billing_cycle": _parse_cycle(data.get("繳費週期")),
     }
+
+
+def _parse_cycle(value):
+    """繳費週期：沒有填是「不是固定帳單」（NULL）；只接受 BILLING_CYCLES 的 key"""
+    if value in (None, ""):
+        return None
+    if not isinstance(value, str) or value not in BILLING_CYCLES:
+        raise RecordError("繳費週期不正確，請重新選擇")
+    return value
 
 
 WHOLE_FAMILY = "全家"

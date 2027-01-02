@@ -46,6 +46,9 @@ class InvoiceRecord(db.Model, TimestampMixin, SoftDeleteMixin):
     sub_category: Mapped[str] = mapped_column(String(40), nullable=True)
     # 給誰用：例如「父母」「小孩」，父母多半沒有帳號，所以是文字；NULL 是全家或沒有記
     for_whom: Mapped[str] = mapped_column(String(40), nullable=True)
+    # 繳費週期：固定帳單多久繳一次（services/payment.py 的 BILLING_CYCLES，例如 monthly、yearly），
+    # 任何付款方式都可以填；NULL 是不是固定帳單或沒有記
+    billing_cycle: Mapped[str] = mapped_column(String(10), nullable=True)
     # 標籤，JSON 文字陣列，例如 ["網購取件-全家"]；NULL 是沒有標籤
     tags: Mapped[str] = mapped_column(Text, nullable=True)
     # 從試算表匯入時每一列的編號（services/sheet_import.py），同一列不會匯入兩次；不是匯入的是 NULL

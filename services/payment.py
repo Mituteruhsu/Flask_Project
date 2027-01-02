@@ -6,13 +6,34 @@
 import re
 import unicodedata
 
-CASH, E_PAY, TRANSFER, CREDIT_CARD = "現金", "電子支付", "轉帳", "信用卡"
+CASH, E_PAY, TRANSFER, AUTO_DEBIT, CREDIT_CARD = "現金", "電子支付", "轉帳", "自動扣繳", "信用卡"
 METHODS = {
     CASH: "現金",
     E_PAY: "電子支付（悠遊卡、LINE Pay 等）",
-    TRANSFER: "轉帳",
+    TRANSFER: "轉帳（自己轉）",
+    AUTO_DEBIT: "自動扣繳（銀行代扣）",
     CREDIT_CARD: "信用卡（不記是哪一張）",
 }
+
+# 繳費週期（invoice_records.billing_cycle）：固定帳單多久繳一次，跟用什麼付無關；NULL 是「不是固定帳單」
+BILLING_CYCLES = {
+    "monthly": ("每月", 1),
+    "bimonthly": ("每兩個月", 2),
+    "quarterly": ("每季", 3),
+    "halfyear": ("每半年", 6),
+    "yearly": ("每年", 12),
+}
+NOT_A_BILL = "不是固定帳單"
+
+
+def cycle_label(cycle):
+    """'monthly' → 每月；沒有或看不懂時回傳 None"""
+    return BILLING_CYCLES[cycle][0] if cycle in BILLING_CYCLES else None
+
+
+def cycle_months(cycle):
+    """一期有幾個月；沒有或看不懂時回傳 None"""
+    return BILLING_CYCLES[cycle][1] if cycle in BILLING_CYCLES else None
 NEW_CARD = "新增信用卡"        # 表單選這個時，另外填末四碼和名稱
 UNKNOWN = "沒有記"
 
@@ -46,12 +67,14 @@ _USED = {
     E_PAY: re.compile(rf"(?:悠遊卡|一卡通|ICASH|愛金卡|LINE ?PAY|街口|全支付|全盈|[台臺]灣PAY|電子支付|行動支付){_AMOUNT}", re.I),
     CREDIT_CARD: re.compile(rf"(?:信用卡|刷卡){_AMOUNT}", re.I),
     TRANSFER: re.compile(rf"(?:轉帳|匯款){_AMOUNT}"),
+    AUTO_DEBIT: re.compile(rf"(?:自動扣繳|自動扣款){_AMOUNT}"),
 }
 _NAMED = {
     CASH: re.compile(r"現金|CASH", re.I),
     E_PAY: re.compile(r"悠遊卡|一卡通|ICASH|愛金卡|LINE ?PAY|街口|全支付|全盈|[台臺]灣PAY|電子支付|行動支付", re.I),
     CREDIT_CARD: re.compile(r"信用卡|刷卡", re.I),
     TRANSFER: re.compile(r"轉帳|匯款"),
+    AUTO_DEBIT: re.compile(r"自動扣繳|自動扣款"),
 }
 _PAYMENT_LABEL = re.compile(r"(?:付款|支付|結帳|付費|交易)(?:方式|工具|別|類別)")
 # 廣告、餘額和退款說明，不是這次怎麼付錢

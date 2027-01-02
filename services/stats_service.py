@@ -21,7 +21,7 @@ from services.document_kinds import DOCUMENT_KINDS
 from services.export_service import CATEGORY_LABELS, UNCATEGORIZED, read_items, whole_category
 from services.export_service import tags_of
 from services.invoice_fields import NO_NUMBER, search_key, to_iso_date, to_number
-from services.payment import UNKNOWN
+from services.payment import UNKNOWN, cycle_label, cycle_months
 
 DISCOUNT = "折扣與差額"
 CATEGORIES = [*CATEGORY_LABELS.values(), UNCATEGORIZED, DISCOUNT]
@@ -187,6 +187,7 @@ class MonthReport:
     kinds: list                   # [(單據種類的 key, 金額, 張數)]，金額大到小
     undated_count: int            # 全部單據中日期讀不到的張數
     unpriced_count: int           # 這個月金額讀不到的張數
+    fixed: "FixedCosts | None" = None   # 固定支出；沒有單據選繳費週期時是 None
 
     @property
     def is_current(self):
@@ -226,6 +227,8 @@ def month_report(invoices, month=None, now=None):
         kinds=_by_kind(chosen),
         undated_count=sum(entry.day is None for entry in entries),
         unpriced_count=sum(entry.month == month and entry.amount is None for entry in entries),
+        fixed=fixed_costs(entries, f"{shift_month(month, 1 - FIXED_LOOKBACK_MONTHS)}-01",
+                          f"{month}-{monthrange(int(month[:4]), int(month[5:]))[1]:02d}"),
     )
 
 
@@ -291,6 +294,66 @@ def _by_kind(entries):
                   key=lambda row: -row[1])
 
 
+# ==================== 固定支出 ====================
+FIXED_LOOKBACK_MONTHS = 12      # 月份頁看到那個月為止的 12 個月；太久沒繳的帳單大概已經停了
+UNNAMED_BILL = "沒有名稱的帳單"
+
+
+@dataclass(frozen=True)
+class FixedBill:
+    """一筆固定帳單：同一個分類小項（沒有就用店名）、同一個繳費週期的單據"""
+    name: str
+    cycle: str                    # services/payment.py 的 BILLING_CYCLES 的 key
+    latest_day: str               # 最近一次繳的日期
+    amount: float                 # 最近一期的金額：最近一次往前一個週期內的合計（例如兩個電號同一期）
+    count: int                    # 最近一期有幾張單據
+    monthly: float                # 平均每月：amount ÷ 一期的月數
+
+    @property
+    def cycle_label(self):
+        return cycle_label(self.cycle)
+
+    @property
+    def months(self):
+        return cycle_months(self.cycle)
+
+
+@dataclass(frozen=True)
+class FixedCosts:
+    bills: list                   # [FixedBill]，平均每月多到少
+    monthly_total: float          # 全部帳單平均每月合計
+    start: str                    # 看的範圍 'YYYY-MM-DD'
+    end: str
+
+
+def bill_name(invoice):
+    """固定帳單的名稱：分類小項優先（店名常帶著期別日期，每期都不同），沒有就用店名"""
+    return (invoice.sub_category or "").strip() or (invoice.shop_name or "").strip() or UNNAMED_BILL
+
+
+def fixed_costs(entries, start, end):
+    """
+    start 到 end 之間、有選繳費週期的單據，整理成固定支出；沒有時回傳 None。
+    只是把帳單平均到每月，實際花費仍然算在繳費的那個月。
+    """
+    groups = defaultdict(list)
+    for entry in entries:
+        cycle = entry.invoice.billing_cycle
+        if entry.readable and cycle_months(cycle) and start <= entry.day <= end:
+            groups[(bill_name(entry.invoice), cycle)].append(entry)
+    bills = []
+    for (name, cycle), group in groups.items():
+        latest = max(entry.day for entry in group)
+        since = shift_month(latest[:7], 1 - cycle_months(cycle))
+        period = [entry for entry in group if entry.month >= since]
+        amount = _total(period)
+        bills.append(FixedBill(name, cycle, latest, amount, len(period), _tidy(amount / cycle_months(cycle))))
+    if not bills:
+        return None
+    bills.sort(key=lambda bill: (-bill.monthly, bill.name, cycle_months(bill.cycle)))
+    return FixedCosts(bills, _tidy(sum(bill.monthly for bill in bills)), start, end)
+
+
 # ==================== 每年花費 ====================
 TOP_SUB_CATEGORIES = 10
 WHOLE_FAMILY = "全家"      # 「給誰用」沒有填的，算在全家
@@ -342,6 +405,7 @@ class YearReport:
     kinds: list
     undated_count: int            # 全部單據中日期讀不到的張數
     unpriced_count: int           # 這一年金額讀不到的張數
+    fixed: "FixedCosts | None" = None   # 固定支出；這一年沒有單據選繳費週期時是 None
 
     @property
     def is_current(self):
@@ -442,6 +506,7 @@ def year_report(invoices, year=None, now=None):
         undated_count=sum(entry.day is None for entry in entries),
         unpriced_count=sum(entry.day is not None and entry.day[:4] == f"{year:04d}" and entry.amount is None
                            for entry in entries),
+        fixed=fixed_costs(entries, f"{year:04d}-01-01", f"{year:04d}-12-31"),
     )
 
 
@@ -535,7 +600,8 @@ def _text_matches(wanted, invoice):
         return True
     if wanted == NO_NUMBER:
         return number == NO_NUMBER
-    names = [invoice.shop_name, invoice.for_whom, invoice.sub_category, *tags_of(invoice), *(item.name for item in read_items(invoice))]
+    names = [invoice.shop_name, invoice.for_whom, invoice.sub_category, cycle_label(invoice.billing_cycle),
+             *tags_of(invoice), *(item.name for item in read_items(invoice))]
     return (number != NO_NUMBER and wanted in number) or any(wanted in search_key(name) for name in names)
 
 
