@@ -69,6 +69,8 @@ POLICIES = {
                                        create=("family_id", "user_id", "kind", "category", "value", "hidden_by"),
                                        edit=("family_id", "user_id", "kind", "category", "value", "hidden_by"),
                                        delete="hard", note="刪除＝把按鈕放回去，不會改任何單據"),
+    "trackers": TablePolicy("追蹤項目", BUSINESS, note="唯讀；請到網站的「追蹤項目」頁建立、改名或收起來"),
+    "tracker_entries": TablePolicy("追蹤紀錄", BUSINESS, note="唯讀；金額取自連到的單據，請從單據的編輯頁修改"),
     "payment_cards": TablePolicy("信用卡", BUSINESS, create=("user_id", "name", "last4"), edit=("user_id", "name", "last4"),
                                  delete="hard", note="只存末四碼"),
     "correction_dictionaries": TablePolicy("修正字典", BUSINESS,

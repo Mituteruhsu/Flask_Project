@@ -3,8 +3,11 @@
   需要 kinds（單據種類）、item_categories（分類）、payers（可以選的付款人）、
   methods 和 cards（可以選的付款方式與信用卡）、new_card（「新增信用卡」的值），由路由傳入。
   suggestions 是給誰用、分類小項的建議（export_service.form_suggestions），沒有傳入時用 record_form_suggestions()。
+  tracker_state 是可以記到的追蹤項目（services/trackers.form_state），沒有傳入時用 record_form_trackers()。
 #}
 {% set suggestions = suggestions or record_form_suggestions() %}
+{% set tracker_state = tracker_state or record_form_trackers() %}
+{% set tracker_templates = tracker_templates() %}
 <template id="recordForm" data-csrf-token="{{ csrf_token() }}">
     <form class="record-form" novalidate>
         <ul class="alert alert-warning ps-4 mt-3" data-reminders hidden></ul>
@@ -121,6 +124,44 @@
                 <p class="pick-toast mt-2 mb-0" role="status" data-toast hidden></p>
             </div>
         </div>
+        {# 追蹤項目：分類小項對得上（例如交通・油錢）時才出現一顆「記到：我的車」，點了才展開 2–4 格數字 #}
+        {% if tracker_state["項目"] %}
+        <div class="track-area" data-track-area hidden>
+            <div class="track-head">
+                <button type="button" class="btn btn-outline-dark btn-sm track-toggle" data-track-toggle aria-pressed="false" hidden><span data-track-mark aria-hidden="true">＋</span> 記到：<span data-track-name></span></button>
+                <button type="button" class="btn btn-link btn-sm track-offer" data-track-offer hidden>記到追蹤項目</button>
+            </div>
+            <div class="track-fields" data-track-fields hidden>
+                <div class="track-choose" data-track-choose hidden>
+                    <label class="form-label">記到哪一個</label>
+                    <select class="form-select" data-track-tracker>
+                        {% for item in tracker_state["項目"] %}<option value="{{ item.id }}">{{ item.name }}</option>{% endfor %}
+                    </select>
+                </div>
+                {% for key, template in tracker_templates.items() %}
+                <div class="track-grid" data-track-template="{{ key }}" hidden>
+                    {% for f in template.fields %}
+                    {% if f.kind == "bool" %}
+                    <div class="track-check"><label class="form-check mb-0"><input type="checkbox" class="form-check-input" data-track="{{ f.key }}"{% if f.default %} checked{% endif %}><span class="form-check-label">{{ f.label }}</span></label></div>
+                    {% elif f.kind == "choice" %}
+                    <div>
+                        <label class="form-label">{{ f.label }}</label>
+                        <select class="form-select" data-track="{{ f.key }}">{% for choice in f.choices %}<option value="{{ choice }}">{{ choice }}</option>{% endfor %}</select>
+                    </div>
+                    {% else %}
+                    <div>
+                        <label class="form-label">{{ f.label }}{% if f.unit %}<small>（{{ f.unit }}）</small>{% endif %}</label>
+                        {% if f.kind == "date" %}<input type="date" class="form-control" data-track="{{ f.key }}">
+                        {% else %}<input type="number" step="any" min="0" inputmode="decimal" class="form-control" data-track="{{ f.key }}"{% if not f.required %} placeholder="可以不填"{% endif %}>{% endif %}
+                    </div>
+                    {% endif %}
+                    {% endfor %}
+                </div>
+                {% endfor %}
+                <p class="track-hint mb-0" data-track-hint role="status"></p>
+            </div>
+        </div>
+        {% endif %}
         <div class="item-list"></div>
         <p class="items-sum" hidden><span>品項合計</span><span data-sum></span></p>
         <p class="items-note" role="status" hidden></p>
@@ -145,6 +186,7 @@
 <datalist id="forWhomChoices">{% for name in suggestions["給誰用"] %}<option value="{{ name }}">{% endfor %}</datalist>
 {% for key, names in suggestions["細項"].items() %}<datalist id="subChoices-{{ key }}">{% for name in names %}<option value="{{ name }}">{% endfor %}</datalist>{% endfor %}
 <script type="application/json" id="formChoices">{{ suggestions|tojson }}</script>
+<script type="application/json" id="formTrackers">{{ tracker_state|tojson }}</script>
 
 <template id="itemRow">
     <details class="item-row">

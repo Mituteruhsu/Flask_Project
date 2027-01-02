@@ -16,7 +16,7 @@ from services.image_service import UnreadableImage
 from services.invoice_service import InvoiceService, method_label
 from services.payment import METHODS, NEW_CARD
 from services.record_form import RecordError, ask_about_date, parse_payer, parse_payment, parse_record, scan_originals, scanned_form
-from services import stats_service
+from services import stats_service, trackers
 from services.stats_service import InvoiceFilter, filter_invoices
 from utils.decorators import get_active_membership
 
@@ -191,6 +191,7 @@ def save_invoice():
         record = parse_record(data)
         record["payer_user_id"] = parse_payer(data, payer_choices(membership), current_user.id)
         record["payment_method"], new_card = parse_payment(data, payment_choices())
+        tracking = trackers.parse_tracking(data, membership)      # 「記到：我的車」的數字
     except RecordError as error:
         return refuse(str(error), 400)
 
@@ -210,7 +211,10 @@ def save_invoice():
                               detail_url=similar and detail_url(similar))
         add_card(record, new_card)
         saved = invoice_service.create(**record, **scan_originals(data), user_id=current_user.id,
-                                       family_id=membership.family_id if membership else None)
+                                       family_id=membership.family_id if membership else None, commit=False)
+        if tracking is not trackers.UNCHANGED:
+            trackers.save_entry(saved, tracking, current_user.id)   # 和單據在同一個交易裡
+        db.session.commit()
     except SQLAlchemyError:
         db.session.rollback()
         current_app.logger.exception("單據儲存失敗")

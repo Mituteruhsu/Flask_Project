@@ -237,6 +237,44 @@ html { scroll-padding-bottom: 90px; }            /* 用鍵盤跳欄位時，不�
 .cycle-field { display: flex; align-items: center; gap: 8px; }
 .cycle-field .form-select { width: auto; min-width: 0; flex: 1 1 auto; max-width: 14rem; }
 .kind-picker input:checked + label small { color: #d5e8e5; }
+/* 追蹤項目：平常只有一顆「記到：我的車」，點了才展開幾格數字 */
+.track-area { margin-top: 12px; }
+.track-area.is-on { padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--mint-pale); }
+.track-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.track-toggle { max-width: 100%; overflow-wrap: anywhere; }
+.track-toggle[aria-pressed="true"] { --bs-btn-bg: var(--ink); --bs-btn-color: #fff; --bs-btn-border-color: var(--ink); --bs-btn-hover-bg: #1f5558; --bs-btn-hover-color: #fff; }
+.track-offer { padding-inline: 4px; }
+.track-fields { margin-top: 10px; }
+.track-choose { margin-bottom: 10px; }
+.track-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; align-items: end; }
+.track-grid .form-label small { font-weight: 400; color: var(--ink-soft); }
+.track-check { display: flex; align-items: flex-end; }
+.track-hint { margin-top: 10px; font-weight: 700; }
+.track-hint:empty { display: none; }
+
+/* ===== 追蹤項目頁 ===== */
+.tracker-list { margin: 0; padding: 0; list-style: none; }
+.tracker-list li + li { border-top: 1px solid var(--line); }
+.tracker-link { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; min-height: 56px; padding: 10px 4px; color: var(--ink); text-decoration: none; }
+@media (hover: hover) { .tracker-link:hover { background: var(--mint-pale); } }
+.tracker-link strong { overflow-wrap: anywhere; }
+.tracker-link small { color: var(--ink-soft); }
+.stat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0; }
+.stat-grid div { padding: 10px 12px; border-radius: 14px; background: var(--mint-pale); }
+.stat-grid dt { font-weight: 400; color: var(--ink-soft); font-size: .92rem; }
+.stat-grid dd { margin: 0; font-size: 1.35rem; font-weight: 900; font-variant-numeric: tabular-nums; }
+.stat-grid dd small { font-size: .8rem; font-weight: 700; }
+@media (min-width: 768px) { .stat-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.flag { display: inline-block; margin-left: 4px; padding: 0 8px; border-radius: 10px; background: #fff6c2; color: #6b5200; font-size: .82rem; font-weight: 700; white-space: nowrap; }
+.yoy { margin: 0; padding: 0; list-style: none; }
+.yoy li { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.yoy li:last-child { border-bottom: 0; }
+.yoy-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; font-weight: 700; }
+.yoy-bar { display: grid; grid-template-columns: 3em minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 28px; font-variant-numeric: tabular-nums; }
+.yoy-bar i { display: block; min-width: 3px; height: 16px; border-radius: 0 4px 4px 0; background: var(--ink); }
+.yoy-bar.last i { background: #a9c4c1; }
+.yoy-bar .none { color: var(--ink-soft); font-size: .9rem; }
+.yoy-note { color: var(--ink-soft); font-size: .88rem; }
 .kind-picker input:focus-visible + label { outline: 3px solid var(--ink); outline-offset: 3px; }
 .kind-picker.is-invalid label { border-color: #a82a1c; }
 

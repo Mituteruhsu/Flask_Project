@@ -313,10 +313,14 @@ def admin_create_family():
         else:
             solo = family_member_service.solo_membership(owner.id)
             if solo:                                  # 自己一個人的家庭改成這個新家庭，單據跟著過去
+                from services import trackers
                 invoice_service.release_family(solo.family_id)
+                trackers.release_family(solo.family_id)
                 db.session.delete(solo.family)
                 db.session.flush()
             family = family_service.create_with_owner(form.name.data, owner, form.plan_id.data or None)
+            if solo:
+                trackers.settle(owner.id, family.id)      # 追蹤項目也跟著過去
             admin_tables.audit("create", "families", family.id, {
                 "name": (None, family.name), "owner_user_id": (None, owner.id), "plan_id": (None, family.plan_id)})
             db.session.commit()

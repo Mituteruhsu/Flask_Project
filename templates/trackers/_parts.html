@@ -1,0 +1,40 @@
+{# 追蹤項目明細頁共用：標題、家長的管理（改名、收起來）、還沒記的單據 #}
+{% macro head(tracker, template) %}
+<div class="page-head">
+    <div>
+        <h1 class="page-title">{{ tracker.name }}</h1>
+        <span class="text-muted small">{{ template.label }}{% if tracker.is_archived %}・已收起來{% endif %}</span>
+    </div>
+    <a href="{{ url_for('trackers.index') }}" class="btn btn-outline-dark btn-sm">全部追蹤項目</a>
+</div>
+{% endmacro %}
+
+{% macro manage(tracker, can_manage) %}
+{% if can_manage %}
+<details class="card card-body form-card">
+    <summary class="more-toggle">改名或收起來</summary>
+    <form method="POST" action="{{ url_for('trackers.rename', tracker_id=tracker.id) }}" class="mt-2">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label class="form-label" for="renameInput">名字</label>
+        <div class="d-flex gap-2">
+            <input id="renameInput" name="name" class="form-control" maxlength="40" required value="{{ tracker.name }}" autocomplete="off">
+            <button type="submit" class="btn btn-dark">改名</button>
+        </div>
+        <p class="form-text">請不要用車牌號碼或地址。</p>
+    </form>
+    <form method="POST" action="{{ url_for('trackers.archive', tracker_id=tracker.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="archived" value="{{ '0' if tracker.is_archived else '1' }}">
+        <button type="submit" class="btn btn-outline-dark">{{ '拿回來' if tracker.is_archived else '收起來' }}</button>
+        <p class="form-text mb-0">{{ '拿回來後，記單據時表單又會問要不要記到這裡。' if tracker.is_archived else '收起來後表單不會再問，已經記的都留著，隨時可以拿回來。' }}</p>
+    </form>
+</details>
+{% endif %}
+{% endmacro %}
+
+{# 這一列的單據：有權限時點進編輯頁改數字，改完回到這一頁；不能改的點進明細 #}
+{% macro record_link(entry, can_edit, text) %}
+{% if entry.record and can_edit %}<a href="{{ url_for('user.user_edit_invoice', invoice_id=entry.record.id, next=request.full_path) }}">{{ text }}</a>
+{% elif entry.record %}<a href="{{ url_for('invoice.invoice_detail', invoice_id=entry.record.id, next=request.full_path) }}">{{ text }}</a>
+{% else %}{{ text }}{% endif %}
+{% endmacro %}

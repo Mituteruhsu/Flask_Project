@@ -2,14 +2,14 @@ import json
 # routes/user_bp.py
 from flask import (Blueprint, render_template, redirect, request, session, url_for, flash, abort, g,
                    current_app, jsonify)
-from flask_login import login_required
+from flask_login import current_user, login_required
 from sqlalchemy.exc import SQLAlchemyError
 
 from core.database import db
 from database.models.family.family_member import FamilyMember
 from database.services.CRUD.services import invoice_service
 from routes.invoice_bp import back_url, add_card, detail_url, payer_choices, payment_choices, refuse
-from services import stats_service
+from services import stats_service, trackers
 from services.document_kinds import DOCUMENT_KINDS
 from services.export_service import CATEGORY_LABELS, FORMER_MEMBER, payer_name, tags_of
 from services.invoice_fields import to_iso_date
@@ -153,7 +153,10 @@ def user_edit_invoice(invoice_id):
     if not membership.can_edit_record(invoice):
         abort(403)
     if request.method == "GET":
-        return render_template("dashboard/invoice_form.html", data=saved_form(invoice),
+        data = saved_form(invoice)
+        data["追蹤"] = trackers.form_value(invoice)                 # 記到追蹤項目的數字，沒有記是 null
+        return render_template("dashboard/invoice_form.html", data=data,
+                               tracker_state=trackers.form_state(membership, invoice),
                                back_url=back_url("user.user_index"),
                                payers=payer_choices(membership, invoice),
                                methods=METHODS, cards=payment_choices(invoice), new_card=NEW_CARD,
@@ -164,6 +167,7 @@ def user_edit_invoice(invoice_id):
         record = parse_record(data)
         record["payer_user_id"] = parse_payer(data, payer_choices(membership, invoice), invoice.payer_id)
         record["payment_method"], new_card = parse_payment(data, payment_choices(invoice))
+        tracking = trackers.parse_tracking(data, membership, trackers.entry_of(invoice))
         duplicate = invoice_service.find_duplicate(
             invoice.user_id, record["document_kind"], record["invoice_num"], record["invoice_date"],
             exclude_id=invoice.id)
@@ -178,7 +182,9 @@ def user_edit_invoice(invoice_id):
             return refuse("".join(filter(None, [outdated, old_date])), 409, needs_confirm=True, 版本=version(invoice),
                           detail_url=detail_url(invoice) if is_outdated else None)
         add_card(record, new_card)
-        invoice_service.update(invoice.id, **record)
+        updated = invoice_service.update(invoice.id, commit=False, **record)
+        trackers.save_entry(updated, tracking, current_user.id)      # 和單據在同一個交易裡
+        db.session.commit()
     except RecordError as error:
         return refuse(str(error), 400)
     except SQLAlchemyError:

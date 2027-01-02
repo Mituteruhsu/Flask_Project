@@ -17,6 +17,7 @@ from routes.account_bp import account_bp
 from routes.help_bp import help_bp
 from routes.join_bp import join_bp
 from routes.import_bp import import_bp
+from routes.tracker_bp import tracker_bp
 
 
 # ===========================
@@ -126,6 +127,7 @@ app.register_blueprint(account_bp)
 app.register_blueprint(help_bp)
 app.register_blueprint(join_bp)
 app.register_blueprint(import_bp)
+app.register_blueprint(tracker_bp)
 # ===== ↑↑↑↑↑ Blueprints ↑↑↑↑↑ =====
 
 if __name__ == '__main__':

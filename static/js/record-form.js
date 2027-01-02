@@ -59,6 +59,18 @@ formChoices ??= { 常用給誰用: ["全家", "父母", "小孩"], 常用細項:
 const WHOLE_FAMILY = "全家";
 const UNDO_SECONDS = 5;
 
+// ==================== 追蹤項目（「記到：我的車」） ====================
+// 家裡的追蹤項目與範本的分類規則（services/trackers.py form_state）；沒有追蹤項目時表單不出現這一塊
+const trackersScript = document.getElementById("formTrackers");
+const trackerState = trackersScript ? JSON.parse(trackersScript.textContent) : { 項目: [], 範本: {} };
+const UTILITY_KINDS = ["電", "水", "瓦斯"];
+const formatNumber = (number, digits = 1) => number.toLocaleString("zh-TW", { maximumFractionDigits: digits });
+// 分類小項猜水電瓦斯的種類；「水電」兩個都有時猜不出來
+const guessKind = (sub) => {
+    const found = UTILITY_KINDS.filter((kind) => sub.includes(kind));
+    return found.length === 1 ? found[0] : null;
+};
+
 function fillDatalist(id, names, before) {
     let list = document.getElementById(id);
     if (!list) {
@@ -190,6 +202,7 @@ function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, on
         if (subCategory() !== shownCategory) renderPicks("sub");
         else linkSubList();
         markChosen();
+        refreshTrack();
         find(".items-sum").hidden = !hasItems;
         find("[data-sum]").textContent = formatMoney(sum);
         find(".items-note").hidden = !hasItems || total === null;
@@ -347,6 +360,118 @@ function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, on
         }
     }
 
+    // ---------- 追蹤項目 ----------
+    // 分類與分類小項對得上範本（例如交通・油錢）時才出現「記到：我的車」；對不上時只有一個小連結「記到追蹤項目」
+    const trackArea = find("[data-track-area]");
+    const trackerList = trackerState["項目"] ?? [];
+    const track = { on: false, offered: false, id: null };
+    const trackerById = (id) => trackerList.find((item) => String(item.id) === String(id));
+    const chosenTracker = () => trackerById(track.id);
+    const trackGroup = (template) => find(`[data-track-template="${template}"]`);
+    const trackInput = (key) => trackGroup(chosenTracker()?.template)?.querySelector(`[data-track="${key}"]`);
+
+    function fittingTrackers() {
+        const category = subCategory();
+        const sub = field("細項").value;
+        return trackerList.filter((item) => {
+            const rule = trackerState["範本"]?.[item.template];
+            return rule && rule.category === category && rule.words.some((word) => sub.includes(word));
+        });
+    }
+
+    // 剛打開或換了追蹤項目：水電瓦斯先用分類小項猜種類
+    function presetTracker() {
+        const tracker = chosenTracker();
+        const kind = tracker && trackInput("kind");
+        if (kind) kind.value = guessKind(field("細項").value) ?? tracker.kind ?? UTILITY_KINDS[0];
+    }
+
+    function readTrack(key) {
+        const input = trackInput(key);
+        if (!input) return null;
+        if (input.type === "checkbox") return input.checked;
+        if (input.type === "number") return input.value === "" ? null : Number(input.value);
+        return input.value || null;
+    }
+
+    function trackHint(tracker) {
+        const amount = readNumber(field("推算總金額"));
+        const parts = [];
+        if (tracker.template === "fuel") {
+            const [trip, liters, full] = [readTrack("trip_km"), readTrack("liters"), readTrack("full_tank")];
+            if (!full) parts.push("沒加滿，這次不算油耗");
+            else if (trip > 0 && liters > 0) parts.push(`這次 ${formatNumber(trip / liters)} 公里/公升`);
+            else if (liters > 0) parts.push("沒填公里數，這次算不出油耗");
+            if (amount > 0 && liters > 0) parts.push(`每公升 ${formatNumber(amount / liters)} 元`);
+            if (amount > 0 && trip > 0) parts.push(`每公里 ${formatNumber(amount / trip, 2)} 元`);
+        } else {
+            const [usage, lastYear] = [readTrack("usage"), readTrack("last_year_usage")];
+            if (amount > 0 && usage > 0) parts.push(`每度 ${formatNumber(amount / usage, 2)} 元`);
+            if (usage !== null && lastYear > 0) {
+                const change = Math.round((usage - lastYear) / lastYear * 100);
+                parts.push(change === 0 ? "和去年同期一樣" : `比去年同期${change > 0 ? "多" : "少"} ${Math.abs(change)}%`);
+            }
+        }
+        return parts.join("・");
+    }
+
+    function refreshTrack() {
+        if (!trackArea) return;
+        const fitting = fittingTrackers();
+        const choices = track.on || track.offered ? trackerList : fitting;
+        if (!choices.some((item) => item.id === chosenTracker()?.id)) track.id = choices[0]?.id ?? null;
+        const tracker = chosenTracker();
+        if (!tracker) track.on = false;
+        trackArea.hidden = false;
+        trackArea.classList.toggle("is-on", track.on);
+        const toggle = find("[data-track-toggle]");
+        toggle.hidden = !tracker;
+        toggle.setAttribute("aria-pressed", track.on);
+        toggle.setAttribute("aria-expanded", track.on);
+        find("[data-track-name]").textContent = tracker?.name ?? "";
+        find("[data-track-mark]").textContent = track.on ? "✓" : "＋";
+        find("[data-track-offer]").hidden = Boolean(tracker);
+        find("[data-track-fields]").hidden = !track.on;
+        find("[data-track-choose]").hidden = !track.on || trackerList.length < 2;
+        find("[data-track-tracker]").value = track.id ?? "";
+        for (const group of form.querySelectorAll("[data-track-template]")) {
+            group.hidden = !track.on || group.dataset.trackTemplate !== tracker?.template;
+        }
+        find("[data-track-hint]").textContent = track.on && tracker ? trackHint(tracker) : "";
+    }
+
+    // 送出的「追蹤」：沒有記是 null；沒有追蹤項目的家庭不送（伺服器就不會動）
+    function trackValue() {
+        const tracker = chosenTracker();
+        if (!track.on || !tracker) return null;
+        const values = {};
+        for (const input of trackGroup(tracker.template).querySelectorAll("[data-track]")) {
+            values[input.dataset.track] = readTrack(input.dataset.track);
+        }
+        return { tracker_id: tracker.id, values };
+    }
+
+    if (trackArea) {
+        find("[data-track-toggle]").addEventListener("click", () => {
+            track.on = !track.on;
+            if (track.on) presetTracker();
+            changed();
+            if (track.on) trackGroup(chosenTracker().template).querySelector("input:not([type=checkbox]), select")?.focus();
+        });
+        find("[data-track-offer]").addEventListener("click", () => {
+            track.offered = track.on = true;
+            track.id = trackerList[0]?.id ?? null;
+            presetTracker();
+            changed();
+            find("[data-track-toggle]").focus();
+        });
+        // 選單自己的事件比表單的 input 先到，換好追蹤項目才重畫
+        find("[data-track-tracker]").addEventListener("input", (event) => {
+            track.id = event.target.value;
+            presetTracker();
+        });
+    }
+
     form.refreshPicks = () => {
         renderPicks("for_whom");
         renderPicks("sub");
@@ -385,6 +510,7 @@ function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, on
         return {
             ...Object.fromEntries(fields), 單據種類: chosenKind()?.value,
             推算總金額: readNumber(field("推算總金額")), 品項: itemRows().map(readItem),
+            ...(trackArea ? { 追蹤: trackValue() } : {}),
         };
     }
 
@@ -399,6 +525,13 @@ function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, on
         const [missing] = missingFields();
         const badItem = [...form.querySelectorAll("[data-item]")].find((input) =>
             input.validity.badInput || (input.dataset.item === "name" && !input.value.trim()));
+        const badTrack = track.on && [...form.querySelectorAll("[data-track]")].find((input) =>
+            !input.closest("[hidden]") && input.validity.badInput);
+        if (!missing && !badItem && badTrack) {
+            showMessage("追蹤項目的數字看不懂，請再檢查一次");
+            badTrack.focus();
+            return true;
+        }
         if (!missing && !badItem) return false;
         if (!missing) {
             badItem.closest(".item-row").open = true;
@@ -515,6 +648,15 @@ function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, on
         element("dt", name, "col-5 col-md-3"), element("dd", value, "col-7 col-md-9 text-break"),
     ]));
     for (const item of data["品項"] ?? []) addItem(item, item.quantity === null || item.price === null);
+    const saved = data["追蹤"];                     // 編輯：原本記到的追蹤項目
+    if (trackArea && saved && trackerById(saved.tracker_id)) {
+        Object.assign(track, { on: true, offered: true, id: trackerById(saved.tracker_id).id });
+        for (const input of trackGroup(chosenTracker().template).querySelectorAll("[data-track]")) {
+            const value = saved.values?.[input.dataset.track];
+            if (input.type === "checkbox") input.checked = value !== false;
+            else input.value = value ?? "";
+        }
+    }
     showSaveButton(saveText);
     form.refreshPicks();
     refresh();

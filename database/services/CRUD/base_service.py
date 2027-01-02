@@ -7,11 +7,11 @@ class BaseService:
         self.model = model  # 綁定具體的 db.Model
 
     # --- Create ---
-    def create(self, **kwargs):
-        """新增一筆紀錄"""
+    def create(self, commit=True, **kwargs):
+        """新增一筆紀錄；commit=False 時只 flush，由呼叫的人和其他變更一起 commit"""
         instance = self.model(**kwargs)
         db.session.add(instance)
-        db.session.commit()
+        db.session.commit() if commit else db.session.flush()
         return instance
 
     # --- Read ---
@@ -31,15 +31,15 @@ class BaseService:
         return db.session.scalars(db.select(self.model).filter_by(**kwargs)).all()
 
     # --- Update ---
-    def update(self, record_id, **kwargs):
-        """根據 ID 更新紀錄"""
+    def update(self, record_id, commit=True, **kwargs):
+        """根據 ID 更新紀錄；commit=False 時只 flush，由呼叫的人和其他變更一起 commit"""
         instance = self.get_by_id(record_id)
         if not instance:
             return None
         for key, value in kwargs.items():
             if hasattr(instance, key):
                 setattr(instance, key, value)
-        db.session.commit()
+        db.session.commit() if commit else db.session.flush()
         return instance
 
     # --- Delete ---

@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}追蹤項目{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <h1 class="page-title">追蹤項目</h1>
+    <a href="{{ url_for('user.user_index') }}" class="btn btn-outline-dark btn-sm">回花費總覽</a>
+</div>
+<p class="text-muted">油耗、水電瓦斯用量這類要多記幾個數字的，建一個追蹤項目。之後記油錢或水電帳單時，表單會多一顆「記到：<em>名字</em>」，點了填幾個數字就好，金額用單據上的。</p>
+
+<section class="card" aria-labelledby="activeTitle">
+    <div class="card-body">
+        <h2 id="activeTitle">{{ membership.family.name }}的追蹤項目</h2>
+        {% if active %}
+        <ul class="tracker-list">
+            {% for tracker, summary in active %}
+            <li><a class="tracker-link" href="{{ url_for('trackers.detail', tracker_id=tracker.id) }}">
+                <span><strong>{{ tracker.name }}</strong><small class="d-block">{{ templates[tracker.template].label }}</small></span>
+                <small>{{ summary }}</small>
+            </a></li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <p class="empty">還沒有追蹤項目。{% if can_manage %}在下面選一種建立。{% else %}請家長建立。{% endif %}</p>
+        {% endif %}
+        {% if membership.family_role.value != 'viewer' %}
+        <p class="chart-note">以前記在試算表「車輛油錢」的里程和公升，可以<a href="{{ url_for('trackers.import_upload') }}">一次補進來</a>。</p>
+        {% endif %}
+    </div>
+</section>
+
+{% if can_manage %}
+<form method="POST" action="{{ url_for('trackers.create') }}" class="card card-body form-card" aria-labelledby="newTitle">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <h2 id="newTitle" class="h4 mb-2">新增追蹤項目</h2>
+    <fieldset class="mb-3">
+        <legend class="form-label fs-6">要追蹤什麼</legend>
+        {% for key, template in templates.items() %}
+        <label class="form-check"><input type="radio" class="form-check-input" name="template" value="{{ key }}" required{% if loop.first %} checked{% endif %}>
+            <span class="form-check-label"><strong>{{ template.label }}</strong><small class="d-block text-muted">{{ template.description }}</small></span></label>
+        {% endfor %}
+    </fieldset>
+    <div class="mb-3">
+        <label class="form-label" for="trackerName">名字</label>
+        <input id="trackerName" name="name" class="form-control" maxlength="40" required autocomplete="off" placeholder="例如 我的車、電表一">
+        <p class="form-text mb-0">只有家人看得懂就好。為了安全，請不要用車牌號碼或地址。</p>
+    </div>
+    <div class="mb-3">
+        <label class="form-label" for="trackerKind">水電瓦斯帳單是哪一種</label>
+        <select id="trackerKind" name="kind" class="form-select">
+            {% for kind in kinds %}<option value="{{ kind }}">{{ kind }}</option>{% endfor %}
+        </select>
+        <p class="form-text mb-0">選「車輛加油」時不用管這一格。兩個電表就建兩個，例如「電表一」「電表二」。</p>
+    </div>
+    <button type="submit" class="btn btn-dark">建立</button>
+</form>
+{% elif membership.family_role.value == 'viewer' %}
+<p class="text-muted">你是唯讀家人，可以看追蹤項目，不能新增紀錄。</p>
+{% endif %}
+
+{% if archived %}
+<details class="card card-body">
+    <summary class="more-toggle">收起來的 {{ archived|length }} 個</summary>
+    <ul class="tracker-list mt-2">
+        {% for tracker in archived %}
+        <li><a class="tracker-link" href="{{ url_for('trackers.detail', tracker_id=tracker.id) }}"><strong>{{ tracker.name }}</strong><small>{{ templates[tracker.template].label }}</small></a></li>
+        {% endfor %}
+    </ul>
+</details>
+{% endif %}
+{% endblock %}

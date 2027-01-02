@@ -44,6 +44,7 @@
                     {{ nav_link('user.user_invoices', '全部單據', 'nav-quick') }}
                     {{ nav_link('user.user_index', '花費總覽', 'nav-quick') }}
                     {% if current_user.family_memberships|selectattr('is_active')|list %}
+                    {{ nav_link('trackers.index', '追蹤項目') }}
                     {{ nav_link('family.family_members', '家庭成員') }}
                     {% else %}
                     {{ nav_link('join.start', '我的家庭') }}

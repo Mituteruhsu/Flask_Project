@@ -65,7 +65,7 @@ def test_someone_who_can_change_nothing_gets_no_tidy_button(mom):
 
 
 def test_each_row_is_one_link_to_its_details_with_a_way_back(mom):
-    record = add("mom", "2026-07-03", "80", number="NA", shop_name="樹林農會超市", document_kind="receipt")
+    record = add("mom", "2026-07-03", "80", number="NA", shop_name="巷口超市", document_kind="receipt")
     page = mom.get("/user/invoices?month=2026-07").text
     [row] = re.findall(r"<tr>.*?</tr>", page.split("<tbody>", 1)[1], re.S)
     links = re.findall(r"<a [^>]*>", row)
@@ -73,7 +73,7 @@ def test_each_row_is_one_link_to_its_details_with_a_way_back(mom):
     href = unescape(re.search(r'href="([^"]*)"', links[0]).group(1))
     assert href == f"/invoice/{record}?next=/user/invoices?month%3D2026-07"
     label = unescape(re.search(r'aria-label="([^"]*)"', links[0]).group(1))
-    assert label == "樹林農會超市 2026-07-03 NT$ 80，看明細" and "NA" not in label
+    assert label == "巷口超市 2026-07-03 NT$ 80，看明細" and "NA" not in label
     detail = mom.get(href).text
     assert 'href="/user/invoices?month=2026-07" class="btn btn-outline-dark btn-sm">返回' in detail
 

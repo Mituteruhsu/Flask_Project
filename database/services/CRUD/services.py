@@ -174,12 +174,16 @@ class FamilyService(BaseService):
 
     def dissolve(self, family: Family):
         """ 刪除家庭：單據回到存的人身上，每位原成員回到自己一個人的家庭；由呼叫的人 commit """
+        from services import trackers
         users = [member.user for member in family.members]
         InvoiceService().release_family(family.id)
+        trackers.release_family(family.id)        # 追蹤項目跟著建立的人回到他自己的家庭
         db.session.delete(family)
         db.session.flush()
         for user in users:
-            self.ensure_solo(user, commit=False)
+            member = self.ensure_solo(user, commit=False)
+            if member:
+                trackers.settle(user.id, member.family_id)
 
 # 邀請連結專用 Service
 class InvitationService(BaseService):
@@ -236,10 +240,13 @@ class InvitationService(BaseService):
         solo = family_member_service.solo_membership(user.id) if user.id else None
         if solo:
             # 歸附：自己一個人的家庭收起來，單據跟著人算進新的家庭
+            from services import trackers
             old_family = solo.family
             invoice_service.release_family(old_family.id)
+            trackers.release_family(old_family.id)
             db.session.delete(old_family)
             db.session.flush()
+            trackers.settle(user.id, family_id)      # 自己建立的追蹤項目也帶到新的家庭
         db.session.add(FamilyMember(family_id=family_id, user_id=user.id, nickname=nickname,
                                     relation=relation, family_role=RELATIONS[relation][1]))
         db.session.flush()

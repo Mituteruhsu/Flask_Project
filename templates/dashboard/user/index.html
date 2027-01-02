@@ -71,6 +71,7 @@
             {% if membership.family_role.value != 'viewer' %}
             <a class="btn btn-outline-dark btn-sm" href="{{ url_for('invoice.export_csv', month=report.month) }}">匯出這個月 CSV</a>
             {% endif %}
+            {% if not personal %}<a class="btn btn-outline-dark btn-sm" href="{{ url_for('trackers.index') }}">追蹤項目（油耗、水電用量）</a>{% endif %}
         </div>
         {% else %}
         <p class="summary-text">{{ report.month|month_name }}還沒有可以計算的單據。</p>
