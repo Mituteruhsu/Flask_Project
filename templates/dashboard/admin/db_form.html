@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}{{ "編輯" if mode == "edit" else "新增" }}{{ policy.label }}{% endblock %}
+
+{% block content %}
+<div class="admin-page">
+	<div class="row mb-3">
+		{% include "dashboard/admin/_header.html" %}
+	</div>
+	<div class="row">
+		{% include "dashboard/admin/_sidebar.html" %}
+		<div class="col-md-9 col-lg-10">
+			<div class="page-head">
+				<h1 class="page-title">{{ "編輯" if mode == "edit" else "新增" }}{{ policy.label }}{% if pk %} #{{ pk }}{% endif %}
+					<small class="text-muted fs-6">{{ table }}</small></h1>
+				<a href="{{ url_for('admin.admin_index', table=table) }}" class="btn btn-outline-dark btn-sm">返回列表</a>
+			</div>
+			{% if policy.note %}<p class="text-muted small">{{ policy.note }}。ID、建立時間與機密欄位不能改。</p>{% endif %}
+
+			<form method="POST" class="card card-body db-form" novalidate>
+				<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+				<div class="row g-3">
+				{% for f in fields %}
+					{% set id = 'f-' ~ f.name %}
+					<div class="{{ 'col-12' if f.kind in ('textarea', 'json') else 'col-12 col-md-6' }}">
+						<label for="{{ id }}" class="form-label fw-bold">{{ f.label }}{% if f.required %} <span class="text-danger" aria-hidden="true">*</span>{% endif %}
+							<span class="db-colname">{{ f.name }}</span></label>
+						{% set invalid = ' is-invalid' if f.error else '' %}
+						{% set described = ('aria-describedby="' ~ id ~ '-error"')|safe if f.error else '' %}
+						{% if f.kind == 'select' %}
+						<select id="{{ id }}" name="{{ f.name }}" class="form-select{{ invalid }}" {{ described }}>
+							{% if f.nullable or not f.value %}<option value="" {% if not f.value %}selected{% endif %}>{{ '（空）NULL' if f.nullable else '請選擇' }}</option>{% endif %}
+							{% for value, text in f.options %}
+							<option value="{{ value }}" {% if value == f.value %}selected{% endif %}>{{ text }}</option>
+							{% endfor %}
+						</select>
+						{% elif f.kind == 'bool' %}
+						<select id="{{ id }}" name="{{ f.name }}" class="form-select{{ invalid }}" {{ described }}>
+							<option value="1" {% if f.value == '1' %}selected{% endif %}>是</option>
+							<option value="0" {% if f.value != '1' %}selected{% endif %}>否</option>
+						</select>
+						{% elif f.kind in ('textarea', 'json') %}
+						<textarea id="{{ id }}" name="{{ f.name }}" class="form-control{{ invalid }}{{ ' font-monospace' if f.kind == 'json' else '' }}" rows="{{ 6 if f.kind == 'json' else 3 }}"
+							{% if f.maxlength %}maxlength="{{ f.maxlength }}"{% endif %} {{ described }}>{{ f.value }}</textarea>
+						{% if f.kind == 'json' %}<div class="form-text">JSON 陣列格式，例如 []</div>{% endif %}
+						{% else %}
+						<input id="{{ id }}" name="{{ f.name }}" value="{{ f.value }}" class="form-control{{ invalid }}"
+							type="{{ {'number': 'number', 'datetime': 'datetime-local', 'date': 'date'}.get(f.kind, 'text') }}"
+							{% if f.kind == 'datetime' %}step="1"{% endif %}
+							{% if f.maxlength %}maxlength="{{ f.maxlength }}"{% endif %} {% if f.required %}required{% endif %} {{ described }}>
+						{% endif %}
+						{% if f.nullable and f.kind in ('text', 'textarea', 'number', 'datetime', 'date') %}<div class="form-text">留空＝NULL</div>{% endif %}
+						{% if f.error %}<div id="{{ id }}-error" class="invalid-feedback d-block">{{ f.error }}</div>{% endif %}
+					</div>
+				{% endfor %}
+				</div>
+				<div class="db-form-actions">
+					<button type="submit" class="btn btn-dark">儲存</button>
+					<a href="{{ url_for('admin.admin_index', table=table) }}" class="btn btn-outline-dark">取消</a>
+				</div>
+			</form>
+		</div>
+	</div>
+</div>
+{% endblock %}

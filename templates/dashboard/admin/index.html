@@ -2,7 +2,20 @@
 
 {% block title %}系統管理者儀表板 - 資料庫檢視器{% endblock %}
 
+{% macro cell(c) -%}
+{%- if c.kind == 'null' -%}<span class="badge text-bg-light border db-null">NULL</span>
+{%- elif c.kind == 'bool' -%}<span class="badge {{ 'bg-success' if c.value else 'bg-secondary' }}">{{ c.text }}</span>
+{%- elif c.kind == 'empty' -%}<span class="text-muted small">{{ c.text }}</span>
+{%- elif c.full -%}<details class="db-more"><summary>{{ c.text }}</summary><pre class="db-full">{{ c.full }}</pre></details>
+{%- else -%}{{ c.text }}
+{%- endif -%}
+{%- endmacro %}
+
 {% block content %}
+{% macro page_url(page=None, sort=None, dir=None) -%}
+{{ url_for('admin.admin_index', table=listing.table, q=listing.q or None, status=listing.status if listing.status != 'all' else None,
+           sort=sort if sort is not none else listing.sort, dir=dir or (listing.direction if listing.sort else None), page=page) }}
+{%- endmacro %}
 <div class="admin-page">
 	<div class="row mb-3">
 		{% include "dashboard/admin/_header.html" %}
@@ -13,59 +26,126 @@
 
 		<!-- 右側：資料表內容詳細區 -->
 		<div class="col-md-9 col-lg-10">
-			{% if selected_table %}
+			{% if error %}
+			<div class="alert alert-danger" role="alert">{{ error }}</div>
+			{% endif %}
+			{% if listing %}
+			{% set p = listing.policy %}
 			<div class="card overflow-hidden">
-				<div class="card-header page-head mb-0">
-					<h1 class="page-title">
-						資料表 {{ selected_table }}
-					</h1>
-					<span class="text-muted">
-						總資料筆數：<strong>{{ total_count }}</strong> 筆（最多顯示 100 筆）
-					</span>
-				</div>
-
-				<div class="card-body p-0">
-					<div class="table-responsive" style="max-height: 65vh;">
-						<table class="table table-hover table-striped mb-0 align-middle">
-							<thead class="sticky-top">
-								<tr>
-								{% for col in table_columns %}
-									<th scope="col" class="text-nowrap px-3">{{ col }}</th>
-								{% endfor %}
-								</tr>
-							</thead>
-							<tbody>
-								{% if table_rows %}
-								{% for row in table_rows %}
-									<tr>
-									{% for col in table_columns %}
-										<td class="text-nowrap px-3">
-										{% if row[col] is none %}
-											<span class="badge bg-secondary">NULL</span>
-										{% elif row[col] is sameas true %}
-											<span class="badge bg-success">TRUE</span>
-										{% elif row[col] is sameas false %}
-											<span class="badge bg-danger">FALSE</span>
-										{% else %}
-											{{ row[col] }}
-										{% endif %}
-										</td>
-									{% endfor %}
-									</tr>
-								{% endfor %}
-								{% else %}
-								<tr>
-									<td colspan="{{ table_columns|length }}" class="text-center py-5 text-muted">
-									目前此資料表尚無任何資料紀錄
-									</td>
-								</tr>
-								{% endif %}
-							</tbody>
-						</table>
+				<div class="card-header page-head mb-0 flex-wrap">
+					<div>
+						<h1 class="page-title">{{ p.label }} <small class="text-muted fs-6">{{ listing.table }}</small></h1>
+						<p class="text-muted small mb-0">
+							{% if p.read_only %}唯讀。{% endif %}{{ p.note }}
+							{% if listing.hidden %}已隱藏 {{ listing.hidden }} 個機密欄位（密碼、憑證、邀請雜湊），不顯示也不能改。{% endif %}
+						</p>
+					</div>
+					<div class="d-flex flex-wrap gap-2">
+						{% if p.manage == 'users' %}
+						<a href="{{ url_for('admin.admin_users') }}" class="btn btn-outline-dark btn-sm">到使用者管理</a>
+						<a href="{{ url_for('admin.admin_create_user') }}" class="btn btn-dark btn-sm">＋ 新增使用者</a>
+						{% elif p.manage == 'families' %}
+						<a href="{{ url_for('admin.admin_families') }}" class="btn btn-outline-dark btn-sm">到家庭管理</a>
+						<a href="{{ url_for('admin.admin_create_family') }}" class="btn btn-dark btn-sm">＋ 新增家庭</a>
+						{% elif p.create %}
+						<a href="{{ url_for('admin.admin_db_create', table=listing.table) }}" class="btn btn-dark btn-sm">＋ 新增一筆</a>
+						{% endif %}
 					</div>
 				</div>
+
+				<form method="GET" action="{{ url_for('admin.admin_index') }}" class="card-body db-toolbar border-bottom" role="search">
+					<input type="hidden" name="table" value="{{ listing.table }}">
+					{% if listing.sort %}<input type="hidden" name="sort" value="{{ listing.sort }}"><input type="hidden" name="dir" value="{{ listing.direction }}">{% endif %}
+					<label class="visually-hidden" for="db-q">搜尋</label>
+					<input type="search" id="db-q" name="q" value="{{ listing.q }}" class="form-control" placeholder="搜尋文字欄位、名稱或 ID" maxlength="100">
+					{% if listing.has_trash %}
+					<label class="visually-hidden" for="db-status">篩選</label>
+					<select id="db-status" name="status" class="form-select">
+						{% for value, text in (('all', '全部'), ('active', '使用中'), ('trash', '垃圾桶')) %}
+						<option value="{{ value }}" {% if listing.status == value %}selected{% endif %}>{{ text }}</option>
+						{% endfor %}
+					</select>
+					{% endif %}
+					<button type="submit" class="btn btn-dark">搜尋</button>
+					{% if listing.q or listing.status != 'all' %}<a href="{{ url_for('admin.admin_index', table=listing.table) }}" class="btn btn-outline-dark">清除</a>{% endif %}
+				</form>
+
+				<div class="card-body py-2 small text-muted">
+					{% if listing.matched %}第 {{ listing.first }}–{{ listing.last }} 筆，{% endif %}
+					{% if listing.matched != listing.total %}符合 {{ listing.matched }} 筆，{% endif %}資料表共 <strong>{{ listing.total }}</strong> 筆。
+					依{{ listing.sort_label }}{{ '由小到大' if listing.sort and listing.direction == 'asc' else '由大到小' }}排列。{{ time_note }}。
+				</div>
+
+				<div class="db-scroll">
+					<table class="table table-hover table-striped mb-0 align-middle db-table">
+						<thead class="sticky-top">
+							<tr>
+							{% if not p.read_only and listing.single_pk %}<th scope="col" class="px-3">操作</th>{% endif %}
+							{% for col in listing.columns %}
+								{% set active = listing.sort == col.name %}
+								<th scope="col" class="px-3" {% if active %}aria-sort="{{ 'ascending' if listing.direction == 'asc' else 'descending' }}"{% endif %}>
+									<a href="{{ page_url(sort=col.name, dir='asc' if active and listing.direction == 'desc' else 'desc') }}" class="db-sort">
+										{{ col.label }}{% if col.label != col.name %}<span class="db-colname">{{ col.name }}</span>{% endif %}{% if active %} {{ '▲' if listing.direction == 'asc' else '▼' }}{% endif %}
+									</a>
+								</th>
+							{% endfor %}
+							</tr>
+						</thead>
+						<tbody>
+							{% for row in listing.rows %}
+							<tr {% if row.is_deleted %}class="table-secondary"{% endif %}>
+								{% if not p.read_only and listing.single_pk %}
+								<td class="px-3 db-actions">
+									{% if p.manage == 'users' %}
+									<a href="{{ url_for('admin.admin_edit_user', user_id=row.pk) }}" class="btn btn-outline-primary btn-sm">編輯</a>
+									{% elif p.manage == 'families' %}
+									<a href="{{ url_for('admin.admin_edit_family', family_id=row.pk) }}" class="btn btn-outline-primary btn-sm">編輯</a>
+									{% else %}
+									{% if p.edit and not row.is_deleted %}<a href="{{ url_for('admin.admin_db_edit', table=listing.table, pk=row.pk) }}" class="btn btn-outline-primary btn-sm">編輯</a>{% endif %}
+									{% if p.delete == 'soft' and row.is_deleted %}
+									<form method="POST" action="{{ url_for('admin.admin_db_restore', table=listing.table, pk=row.pk) }}" class="d-inline">
+										<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+										<button type="submit" class="btn btn-outline-success btn-sm">還原</button>
+									</form>
+									<a href="{{ url_for('admin.admin_db_purge', table=listing.table, pk=row.pk) }}" class="btn btn-outline-danger btn-sm">永久刪除</a>
+									{% elif p.delete %}
+									<a href="{{ url_for('admin.admin_db_delete', table=listing.table, pk=row.pk) }}" class="btn btn-outline-danger btn-sm">{{ '移出家庭' if p.delete == 'member' else ('移到垃圾桶' if p.delete == 'soft' else '刪除') }}</a>
+									{% endif %}
+									{% endif %}
+								</td>
+								{% endif %}
+								{% for c in row.cells %}
+								<td class="px-3">{{ cell(c) }}</td>
+								{% endfor %}
+							</tr>
+							{% else %}
+							<tr>
+								<td colspan="{{ listing.columns|length + 1 }}" class="text-center py-5 text-muted">
+								{{ '沒有符合條件的資料' if listing.total else '這張表目前沒有任何資料' }}
+								</td>
+							</tr>
+							{% endfor %}
+						</tbody>
+					</table>
+				</div>
+
+				{% if listing.pages > 1 %}
+				<nav class="card-body" aria-label="分頁">
+					<ul class="pagination flex-wrap mb-0">
+						<li class="page-item {% if listing.page == 1 %}disabled{% endif %}"><a class="page-link" href="{{ page_url(page=listing.page - 1) }}" aria-label="上一頁">‹</a></li>
+						{% for number in listing.page_links %}
+						{% if number is none %}
+						<li class="page-item disabled"><span class="page-link">…</span></li>
+						{% else %}
+						<li class="page-item {% if number == listing.page %}active{% endif %}"><a class="page-link" href="{{ page_url(page=number) }}" {% if number == listing.page %}aria-current="page"{% endif %}>{{ number }}</a></li>
+						{% endif %}
+						{% endfor %}
+						<li class="page-item {% if listing.page == listing.pages %}disabled{% endif %}"><a class="page-link" href="{{ page_url(page=listing.page + 1) }}" aria-label="下一頁">›</a></li>
+					</ul>
+				</nav>
+				{% endif %}
 			</div>
-			{% else %}
+			{% elif not error %}
 			<div class="alert alert-warning" role="alert">
 				尚未偵測到任何資料庫 Table，請先確認 `database/init_db.py` 是否已正常執行。
 			</div>

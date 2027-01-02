@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% set verb = '永久刪除' if action == 'purge' else ('移出家庭' if policy.delete == 'member' else ('移到垃圾桶' if policy.delete == 'soft' else '刪除')) %}
+{% block title %}{{ verb }}{{ policy.label }} #{{ pk }}{% endblock %}
+
+{% block content %}
+<div class="admin-page">
+	<div class="row mb-3">
+		{% include "dashboard/admin/_header.html" %}
+	</div>
+	<div class="row">
+		{% include "dashboard/admin/_sidebar.html" %}
+		<div class="col-md-9 col-lg-10">
+			<div class="page-head">
+				<h1 class="page-title">{{ verb }}{{ policy.label }} #{{ pk }} <small class="text-muted fs-6">{{ table }}</small></h1>
+				<a href="{{ url_for('admin.admin_index', table=table) }}" class="btn btn-outline-dark btn-sm">返回列表</a>
+			</div>
+			<div class="card card-body db-form">
+				{% if problem %}
+				<div class="alert alert-warning mb-0" role="alert">{{ problem }}</div>
+				{% else %}
+				<p>{{ impact }}</p>
+				<form method="POST">
+					<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+					<label for="confirm-id" class="form-label fw-bold">請輸入這筆資料的 ID「{{ pk }}」確認</label>
+					<input id="confirm-id" name="confirm_id" class="form-control" inputmode="numeric" autocomplete="off" required>
+					<div class="db-form-actions">
+						<button type="submit" class="btn btn-outline-danger">確定{{ verb }}</button>
+						<a href="{{ url_for('admin.admin_index', table=table) }}" class="btn btn-outline-dark">取消</a>
+					</div>
+				</form>
+				{% endif %}
+			</div>
+		</div>
+	</div>
+</div>
+{% endblock %}

@@ -1,5 +1,5 @@
 # routes/admin_bp.py
-from flask import Blueprint, request, render_template, redirect, url_for, flash
+from flask import Blueprint, abort, request, render_template, redirect, url_for, flash
 from flask_login import current_user
 from utils.decorators import admin_required
 from werkzeug.security import generate_password_hash
@@ -11,15 +11,17 @@ from database.models.subscription.plan import Plan
 from database.services.CRUD.services import user_service, family_service, family_member_service, invoice_service
 from core.database import db
 from core.login import renew_login
-from sqlalchemy import inspect, text
+from sqlalchemy import inspect
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from services import admin_tables
 
 from forms.user_forms import UserForm
 from forms.family_forms import FamilyForm, CreateFamilyForm
 
 admin_bp = Blueprint("admin", __name__, url_prefix="/admin")
 
-# 資料庫檢視器不顯示的機密欄位
-SECRET_COLUMNS = {"password_hash", "google_credentials"}
+# 資料庫檢視器不顯示的機密欄位（完整清單在 services/admin_tables.py）
+SECRET_COLUMNS = admin_tables.SECRET_COLUMNS
 
 
 def account_is_available(form, user_id=None):
@@ -35,58 +37,168 @@ def account_is_available(form, user_id=None):
 # ==========================================================
 #  管理者 Dashboard（平台層：全部使用者 / 家庭 / 方案）
 # ==========================================================
-# ---------- User：Index（首頁） ----------
+# ---------- DB 全表檢視（首頁）：分頁、搜尋、排序，登記過的表可以新增／編輯／刪除 ----------
+@admin_bp.context_processor
+def _db_tables():
+    """ 側欄的表清單（分組、中文名） """
+    return {"db_tables": admin_tables.table_list(), "db_groups": admin_tables.GROUPS}
+
+
+def _page_number(value):
+    try:
+        return max(1, int(value))
+    except (TypeError, ValueError):
+        return 1
+
+
 @admin_bp.route("/")
 @admin_required
 def admin_index():
-    """
-    SaaS 系統管理者主頁：
-    保留原本功能的同時，新增自動讀取並顯示全站所有 DB Table 數據的功能
-    """
-    # 1. 使用 SQLAlchemy Inspector 動態反射資料庫中所有的 Table 名稱
-    inspector = inspect(db.engine)
-    table_names = inspector.get_table_names()
-
-    # 2. 取得網址帶入的 table 參數 (例如: /dashboard/admin?table=user)
-    # 預設為 table 列表的第一個，若尚無 table 則為 None
-    selected_table = request.args.get('table', table_names[0] if table_names else None)
-
-    table_columns = []
-    table_rows = []
-    total_count = 0
-
-    # 3. 針對選定的 Table 查詢欄位與資料列
-    if selected_table and selected_table in table_names:
-        # 讀取欄位名稱
-        columns_info = inspector.get_columns(selected_table)
-        table_columns = [col['name'] for col in columns_info if col['name'] not in SECRET_COLUMNS]
-
-        # 查詢 Table 內容 (加上 LIMIT 100 避免大資料卡死)
-        query = text(f'SELECT * FROM "{selected_table}" LIMIT 100')
-        result = db.session.execute(query)
-        table_rows = [{col: row._mapping[col] for col in table_columns} for row in result]
-
-        # 查詢總筆數
-        count_query = text(f'SELECT COUNT(*) FROM "{selected_table}"')
-        total_count = db.session.execute(count_query).scalar()
-
-    # 渲染至你原本的 templates/dashboard/admin/index.html
+    tables = admin_tables.table_list()
+    selected_table = request.args.get("table") or (tables[0]["name"] if tables else None)
+    listing = None
+    error = None
+    if selected_table:
+        if selected_table not in {table["name"] for table in tables}:
+            abort(404)
+        try:
+            listing = admin_tables.list_rows(
+                selected_table, page=_page_number(request.args.get("page")), q=request.args.get("q", ""),
+                sort=request.args.get("sort"), direction=request.args.get("dir", "desc"),
+                status=request.args.get("status", "all"))
+        except SQLAlchemyError:
+            db.session.rollback()
+            error = "讀取這張表時資料庫發生錯誤，請重新整理再試一次"
     return render_template(
-        'dashboard/admin/index.html',
-        table_names=table_names,
-        selected_table=selected_table,
-        table_columns=table_columns,
-        table_rows=table_rows,
-        total_count=total_count
-    )
+        "dashboard/admin/index.html", selected_table=selected_table, listing=listing, error=error,
+        time_note=admin_tables.server_time_note(), policy=admin_tables.policy_for(selected_table) if selected_table else None)
+
+
+def _allowed(table, action):
+    try:
+        return admin_tables.require(table, action)
+    except admin_tables.TableNotFound:
+        abort(404)
+    except admin_tables.NotAllowed:
+        abort(403)
+
+
+def _row_or_404(table, pk):
+    obj = admin_tables.get_row(table, pk)
+    if obj is None:
+        abort(404)
+    return obj
+
+
+def _back(table):
+    return redirect(url_for("admin.admin_index", table=table, status="trash"))
+
+
+def _commit_or_message(change=None):
+    """ 做 change（可以不給）再 commit；違反資料庫限制時整批還原（含稽核紀錄），回傳 (結果, 給人看的訊息) """
+    try:
+        result = change() if change else None
+        db.session.commit()
+        return result, None
+    except IntegrityError:
+        db.session.rollback()
+        return None, admin_tables.INTEGRITY_MESSAGE
+
+
+@admin_bp.route("/db/<table>/new", methods=["GET", "POST"])
+@admin_required
+def admin_db_create(table):
+    policy = _allowed(table, "create")
+    fields = admin_tables.form_fields(table, "create")
+    if request.method == "POST":
+        values, errors = admin_tables.parse_form(table, "create", request.form)
+        if not errors:
+            obj, message = _commit_or_message(lambda: admin_tables.create_row(table, values))
+            if not message:
+                flash(f"已新增 {policy.label} #{obj.id}", "success")
+                return redirect(url_for("admin.admin_index", table=table))
+            flash(message, "danger")
+        fields = admin_tables.form_fields(table, "create", data=request.form, errors=errors)
+    return render_template("dashboard/admin/db_form.html", table=table, policy=policy, fields=fields, mode="create")
+
+
+@admin_bp.route("/db/<table>/<int:pk>/edit", methods=["GET", "POST"])
+@admin_required
+def admin_db_edit(table, pk):
+    policy = _allowed(table, "edit")
+    obj = _row_or_404(table, pk)
+    fields = admin_tables.form_fields(table, "edit", obj=obj)
+    if request.method == "POST":
+        values, errors = admin_tables.parse_form(table, "edit", request.form, obj=obj)
+        if not errors:
+            changes, message = _commit_or_message(lambda: admin_tables.update_row(table, obj, values))
+            if not message:
+                flash(f"已更新 {policy.label} #{pk}：" + "、".join(admin_tables.column_label(key) for key in changes)
+                      if changes else "沒有修改任何欄位", "success")
+                return redirect(url_for("admin.admin_index", table=table))
+            flash(message, "danger")
+            obj = _row_or_404(table, pk)
+        fields = admin_tables.form_fields(table, "edit", obj=obj, data=request.form, errors=errors)
+    return render_template("dashboard/admin/db_form.html", table=table, policy=policy, fields=fields, mode="edit", pk=pk)
+
+
+def _typed_confirmation(pk):
+    return (request.form.get("confirm_id") or "").strip() == str(pk)
+
+
+@admin_bp.route("/db/<table>/<int:pk>/delete", methods=["GET", "POST"])
+@admin_required
+def admin_db_delete(table, pk):
+    policy = _allowed(table, "delete")
+    obj = _row_or_404(table, pk)
+    problem = admin_tables.delete_problem(table, obj)
+    if request.method == "POST" and not problem:
+        if not _typed_confirmation(pk):
+            flash(f"請輸入 ID「{pk}」確認刪除", "warning")
+        else:
+            done, message = _commit_or_message(lambda: admin_tables.delete_row(table, obj))
+            flash(message or f"{policy.label} #{pk} {done}", "danger" if message else "success")
+            return redirect(url_for("admin.admin_index", table=table))
+    return render_template("dashboard/admin/db_confirm.html", table=table, policy=policy, pk=pk, action="delete",
+                           problem=problem, impact=admin_tables.delete_impact(table, obj))
+
+
+@admin_bp.route("/db/<table>/<int:pk>/restore", methods=["POST"])
+@admin_required
+def admin_db_restore(table, pk):
+    policy = _allowed(table, "restore")
+    obj = _row_or_404(table, pk)
+    if not obj.is_deleted:
+        flash(f"{policy.label} #{pk} 不在垃圾桶裡", "warning")
+        return _back(table)
+    admin_tables.restore_row(table, obj)
+    db.session.commit()
+    flash(f"已還原 {policy.label} #{pk}", "success")
+    return _back(table)
+
+
+@admin_bp.route("/db/<table>/<int:pk>/purge", methods=["GET", "POST"])
+@admin_required
+def admin_db_purge(table, pk):
+    policy = _allowed(table, "purge")
+    obj = _row_or_404(table, pk)
+    problem = None if obj.is_deleted else "只有垃圾桶裡的資料可以永久刪除，請先移到垃圾桶"
+    if request.method == "POST" and not problem:
+        if not _typed_confirmation(pk):
+            flash(f"請輸入 ID「{pk}」確認永久刪除", "warning")
+        else:
+            _, message = _commit_or_message(lambda: admin_tables.purge_row(table, obj))
+            flash(message or f"已永久刪除 {policy.label} #{pk}", "danger" if message else "success")
+            return redirect(url_for("admin.admin_index", table=table, status="trash"))
+    return render_template("dashboard/admin/db_confirm.html", table=table, policy=policy, pk=pk, action="purge",
+                           problem=problem, impact="這筆資料會從資料庫永久刪除，無法還原（操作紀錄會保留舊值）。")
 
 # ---------- User：管理使用者 ----------
 @admin_bp.route("/users")
 @admin_required
 def admin_users():
     users = user_service.get_all_users()
-    table_names = inspect(db.engine).get_table_names()
-    return render_template("dashboard/admin/users.html", users=users, table_names=table_names)
+    return render_template("dashboard/admin/users.html", users=users)
 
 # --------- User：建立使用者 ----------
 @admin_bp.route("/users/create", methods=["GET", "POST"])
@@ -106,6 +218,9 @@ def admin_create_user():
             password_hash=generate_password_hash(form.password.data),
         )
         user.roles = Role.query.filter(Role.id.in_(form.role_ids.data)).all()
+        admin_tables.audit("create", "users", user.id, {
+            "username": (None, user.username), "email": (None, user.email), "密碼": (None, "已設定"),
+            "角色": (None, [role.name for role in user.roles])})
         db.session.commit()
         flash(f"已建立使用者「{user.username}」", "success")
         return redirect(url_for("admin.admin_users"))
@@ -129,6 +244,7 @@ def admin_edit_user(user_id):
         form.role_ids.errors = ["不能取消自己的 admin 角色，否則會進不了管理後台"]
         valid = False
     if valid and account_is_available(form, user_id=user.id):
+        before = {"username": user.username, "email": user.email, "角色": sorted(role.name for role in user.roles)}
         user.username = form.username.data
         user.email = form.email.data
         if form.password.data:  # 有填才改密碼
@@ -136,6 +252,12 @@ def admin_edit_user(user_id):
             if user.id == current_user.id:
                 renew_login(user)
         user.roles = chosen_roles
+        after = {"username": user.username, "email": user.email, "角色": sorted(role.name for role in user.roles)}
+        changes = {key: (before[key], after[key]) for key in before if before[key] != after[key]}
+        if form.password.data:
+            changes["密碼"] = ("", "已修改")
+        if changes:
+            admin_tables.audit("update", "users", user.id, changes)
         db.session.commit()
         flash(f"已更新使用者「{user.username}」", "success")
         return redirect(url_for("admin.admin_users"))
@@ -161,6 +283,7 @@ def admin_delete_user(user_id):
     if user.family_memberships or family_service.filter_by(owner_user_id=user.id):
         flash(f"「{username}」屬於一個家庭，請先移出家庭或刪除家庭", "warning")
         return redirect(url_for("admin.admin_users"))
+    admin_tables.audit("delete", "users", user.id, admin_tables.snapshot(user))
     db.session.delete(user)
     db.session.commit()
     flash(f"已刪除使用者「{username}」", "success")
@@ -171,8 +294,7 @@ def admin_delete_user(user_id):
 @admin_required
 def admin_families():
     families = Family.query.order_by(Family.id.asc()).all()
-    table_names = inspect(db.engine).get_table_names()   # 補這行
-    return render_template("dashboard/admin/families.html", families=families, table_names=table_names)
+    return render_template("dashboard/admin/families.html", families=families)
 
 @admin_bp.route("/families/create", methods=["GET", "POST"])
 @admin_required
@@ -194,7 +316,10 @@ def admin_create_family():
                 invoice_service.release_family(solo.family_id)
                 db.session.delete(solo.family)
                 db.session.flush()
-            family_service.create_with_owner(form.name.data, owner, form.plan_id.data or None)
+            family = family_service.create_with_owner(form.name.data, owner, form.plan_id.data or None)
+            admin_tables.audit("create", "families", family.id, {
+                "name": (None, family.name), "owner_user_id": (None, owner.id), "plan_id": (None, family.plan_id)})
+            db.session.commit()
             flash(f"已建立家庭「{form.name.data}」，家長為「{owner.username}」", "success")
             return redirect(url_for("admin.admin_families"))
 
@@ -208,8 +333,12 @@ def admin_edit_family(family_id):
     form.plan_id.choices = [(0, "未設定")] + [(p.id, p.name) for p in Plan.query.all()]
 
     if form.validate_on_submit():
+        changes = {key: (getattr(family, key), value) for key, value in
+                   (("name", form.name.data), ("plan_id", form.plan_id.data or None)) if getattr(family, key) != value}
         family.name = form.name.data
         family.plan_id = form.plan_id.data or None
+        if changes:
+            admin_tables.audit("update", "families", family.id, changes)
         db.session.commit()
         flash(f"已更新家庭「{family.name}」", "success")
         return redirect(url_for("admin.admin_families"))
@@ -220,6 +349,7 @@ def admin_edit_family(family_id):
 @admin_required
 def admin_delete_family(family_id):
     family = Family.query.get_or_404(family_id)
+    admin_tables.audit("delete", "families", family.id, admin_tables.snapshot(family))
     family_service.dissolve(family)   # 單據回到存的人身上，每位成員回到自己一個人的家庭
     db.session.commit()
     flash(f"已刪除家庭「{family.name}」", "success")

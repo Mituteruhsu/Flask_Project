@@ -39,7 +39,7 @@
                         <td class="table-actions">
                             <a href="{{ url_for('admin.admin_edit_family', family_id=family.id) }}" class="btn btn-outline-primary btn-sm">編輯</a>
                             <form method="POST" action="{{ url_for('admin.admin_delete_family', family_id=family.id) }}"
-                                onsubmit="return confirm('確定要刪除家庭「{{ family.name }}」嗎？將一併刪除所有成員關聯，此動作無法復原。');" class="d-inline">
+                                data-confirm="確定要刪除家庭「{{ family.name }}」嗎？成員會各自回到自己一個人的家庭，單據回到存的人身上。此動作無法復原。" class="d-inline">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <button type="submit" class="btn btn-outline-danger btn-sm">刪除</button>
                             </form>

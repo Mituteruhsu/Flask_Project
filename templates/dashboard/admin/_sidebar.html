@@ -19,12 +19,19 @@
     <!-- DB 除錯檢視：原本的全表格瀏覽器，降級為進階功能 -->
     <div class="card overflow-hidden">
         <button type="button" class="card-header btn-collapse" data-bs-toggle="collapse" data-bs-target="#dbTableCollapse"
-                aria-controls="dbTableCollapse" aria-expanded="{{ 'true' if request.endpoint == 'admin.admin_index' else 'false' }}">DB 全表檢視</button>
-        <div class="collapse {% if request.endpoint == 'admin.admin_index' %}show{% endif %}" id="dbTableCollapse">
+                aria-controls="dbTableCollapse" aria-expanded="{{ 'true' if request.endpoint.startswith('admin.admin_db') or request.endpoint == 'admin.admin_index' else 'false' }}">DB 全表檢視</button>
+        <div class="collapse {% if request.endpoint == 'admin.admin_index' or request.endpoint.startswith('admin.admin_db') %}show{% endif %}" id="dbTableCollapse">
             <div class="list-group list-group-flush table-list">
-                {% for name in table_names %}
-                <a href="{{ url_for('admin.admin_index', table=name) }}"
-                   class="list-group-item list-group-item-action{% if name == selected_table and request.endpoint == 'admin.admin_index' %} active{% endif %}">{{ name }}</a>
+                {% for group in db_groups %}
+                {% set tables = db_tables|selectattr('group', 'equalto', group)|list %}
+                {% if tables %}
+                <div class="list-group-item table-group small text-muted fw-bold">{{ group }}</div>
+                {% for t in tables %}
+                {% set here = t.name == (selected_table or table) %}
+                <a href="{{ url_for('admin.admin_index', table=t.name) }}"
+                   class="list-group-item list-group-item-action{% if here %} active{% endif %}"{% if here %} aria-current="page"{% endif %}>{{ t.label }}{% if t.label != t.name %}<span class="db-colname">{{ t.name }}</span>{% endif %}</a>
+                {% endfor %}
+                {% endif %}
                 {% endfor %}
             </div>
         </div>

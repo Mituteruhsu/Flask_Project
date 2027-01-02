@@ -46,7 +46,7 @@
                             <a href="{{ url_for('admin.admin_edit_user', user_id=user.id) }}" class="btn btn-outline-primary btn-sm">編輯</a>
                             {% if user.id != current_user.id %}
                             <form method="POST" action="{{ url_for('admin.admin_delete_user', user_id=user.id) }}"
-                                onsubmit="return confirm('確定要刪除使用者「{{ user.username }}」嗎？此動作無法復原。');" class="d-inline">
+                                data-confirm="確定要刪除使用者「{{ user.username }}」嗎？此動作無法復原。" class="d-inline">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <button type="submit" class="btn btn-outline-danger btn-sm">刪除</button>
                             </form>
