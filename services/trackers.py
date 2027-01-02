@@ -19,7 +19,7 @@ import math
 import re
 import unicodedata
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
@@ -79,7 +79,7 @@ FIELDS = {
         Field("period_start", "計費期間從", kind="date"),
         Field("period_end", "到", kind="date"),
         Field("usage", "本期計費度數", "度", high=100_000),
-        Field("shared_usage", "分攤度數", "度", high=100_000, hint="公共設施的用量分給每一戶，帳單上有就填"),
+        Field("shared_usage", "分攤度數", "度", high=100_000, hint="社區公共用電分到你家的度數，帳單上有"),
         Field("last_year_usage", "去年同期度數", "度", high=100_000, hint="帳單上印的去年同期，可以不填"),
     ),
 }
@@ -481,7 +481,11 @@ class _Assigner:
         text = parse_bill_text(record.shop_name, record.sub_category)
         self.bills.append((place_id, text.company, text.kind, text.period_start, text.period_end))
 
-    def place_for(self, record):
+    def place_for(self, record, chain=True):
+        """
+        chain=False（表單存的時候）：沒有括號就是家裡第一個地點，不接同公司日期相連的那一期，
+        和表單選單下面寫的「會存到：…」一樣（static/js/record-form.js 的 autoPlace）
+        """
         text = parse_bill_text(record.shop_name, record.sub_category)
         if text.label:
             for place in self.places:
@@ -496,7 +500,7 @@ class _Assigner:
                                 {"labels": [text.label]})
             self.places.append(place)
             return place
-        if text.period_start or text.period_end:          # 沒有括號：接在同公司、日期相連的那一期
+        if chain and (text.period_start or text.period_end):   # 沒有括號：接在同公司、日期相連的那一期
             for place_id, company, kind, start, end in self.bills:
                 if company == text.company and kind == text.kind and (
                         (end and text.period_start and _next_day(end) == text.period_start)
@@ -508,6 +512,20 @@ class _Assigner:
         place = add_tracker(self.family_id, self.owner, PLACE)
         self.places.append(place)
         return place
+
+
+def place_in_use(place):
+    """這個地點有沒有帳單（垃圾桶裡的也算）"""
+    return db.session.scalar(db.select(TrackerEntry.id).where(TrackerEntry.tracker_id == place.id).limit(1)) is not None
+
+
+def delete_empty_place(place):
+    """刪掉沒有任何帳單的地點（例如店名打錯字多出來的）；有帳單時丟出 RecordError。由呼叫的人 commit"""
+    if place.template != PLACE:
+        raise RecordError("只能刪除地點")
+    if place_in_use(place):
+        raise RecordError(f"「{place.name}」還有帳單（垃圾桶裡的也算），不能刪除。要搬到別的地點，請改帳單的地點。")
+    db.session.delete(place)
 
 
 def place_has_label(place, label):
@@ -800,7 +818,7 @@ def save_details(record, form, user_id, family_id):
         tracker = entry.tracker
     if tracker is None:
         assigner = _Assigner(family_id, user_id)
-        tracker = assigner.place_for(record) if kind == BILL else assigner.vehicle_for(record, kind, user_id)
+        tracker = assigner.place_for(record, chain=False) if kind == BILL else assigner.vehicle_for(record, kind, user_id)
     parsed = parsed_values(record, kind)
     values = {key: value for key, value in form.values.items() if parsed.get(key) != value}
     if entry is None:
@@ -812,6 +830,8 @@ def save_details(record, form, user_id, family_id):
     entry.entry_date = to_iso_date(record.invoice_date)
     entry.is_deleted, entry.deleted_at = False, None
     entry.values = json.dumps(values, ensure_ascii=False)
+    if kind in (FUEL, MAINT) and entry.created_by == user_id:
+        entry.updated_at = datetime.now()               # 剛剛存的這台車就是「上次選的車」（沒改任何數字也算）
     db.session.flush()
     return entry
 

@@ -1,8 +1,7 @@
 {% extends "base.html" %}
+{% from "trackers/_parts.html" import usage_text, change_sentence, delete_place_button %}
 {% block main_class %}tracker-page{% endblock %}
 {% block title %}水電瓦斯{% endblock %}
-
-{% macro change_text(row) %}{% if row and row.change is not none %}{% if row.change == 0 %}和去年一樣{% else %}比去年{{ '多' if row.change > 0 else '少' }} {{ row.change|abs }}%{% endif %}{% elif row %}沒有去年的資料{% endif %}{% endmacro %}
 
 {% block content %}
 <div class="page-head">
@@ -21,14 +20,16 @@
             {% set latest = series.latest %}
             <li><a class="tracker-link" href="{{ url_for('trackers.place', tracker_id=summary.place.id, _anchor='kind' ~ loop.index) }}">
                 <span><strong>{{ series.kind }}</strong><small class="d-block">最近一期 {{ latest.label }}</small></span>
-                <span class="text-end tracker-figure">{% if latest.usage is not none %}<strong>{{ latest.usage|num }} 度</strong>{% else %}<span class="flag">缺度數</span>{% endif %}
-                    <small class="d-block">{{ latest.amount|money if latest.amount is not none else "—" }}{% if latest.unit_price is not none %}・每度 {{ latest.unit_price|num(2) }} 元{% endif %}{% if latest.usage is not none %}・{{ change_text(series.latest_row) }}{% endif %}</small></span>
+                <span class="text-end tracker-figure">{% if latest.usage is not none %}<strong>{{ usage_text(latest) }}</strong>{% else %}<span class="flag">缺度數</span>{% endif %}
+                    <small class="d-block">{{ latest.amount|money if latest.amount is not none else "—" }}{% if latest.unit_price is not none %}・每度 {{ latest.unit_price|num(2) }} 元{% endif %}</small></span>
+                {% if latest.usage is not none %}<span class="yoy-line">{{ change_sentence(series.kind, series.latest_row) }}</span>{% endif %}
             </a></li>
             {% endfor %}
         </ul>
         {% else %}
-        <p class="empty">還沒有帳單。</p>
+        <p class="empty">還沒有帳單。{% if summary.place.id in empty_places %}多出來的地點（例如店名打錯字）可以刪掉。{% endif %}</p>
         {% endif %}
+        {% if summary.place.id in empty_places %}{{ delete_place_button(summary.place) }}{% endif %}
     </div>
 </section>
 {% else %}

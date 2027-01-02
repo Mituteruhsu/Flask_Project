@@ -33,5 +33,20 @@
 {% endmacro %}
 
 {% macro fill_link(record, can_edit) %}
-{% if can_edit %}<a class="btn btn-outline-dark btn-sm btn-nowrap" href="{{ url_for('user.user_edit_invoice', invoice_id=record.id, next=request.full_path) }}">補填</a>{% endif %}
+{% if can_edit %}<a class="btn btn-outline-dark btn-sm btn-nowrap" href="{{ url_for('user.user_edit_invoice', invoice_id=record.id, next=request.full_path) }}">去檢查</a>{% endif %}
+{% endmacro %}
+
+{# 度數：有分攤度數時寫「(612＋18) 度」，計費度數和分攤的都看得到 #}
+{% macro usage_text(bill) %}{% if bill.usage is none %}—{% elif bill.shared %}({{ bill.usage|num }}＋{{ bill.shared|num }}) 度{% else %}{{ bill.usage|num }} 度{% endif %}{% endmacro %}
+
+{# 和去年同期比的一句話：「用電比去年同期多 4%」 #}
+{% macro change_sentence(kind, row) %}{% set word = {"電": "用電", "水": "用水", "瓦斯": "瓦斯用量"}.get(kind, "用量") %}{% if row and row.change is not none %}{% if row.change == 0 %}{{ word }}和去年同期一樣{% else %}{{ word }}比去年同期{{ '多' if row.change > 0 else '少' }} {{ row.change|abs }}%{% endif %}{% elif row %}沒有去年的資料{% endif %}{% endmacro %}
+
+{# 刪除地點：只有沒有任何帳單的地點（例如店名打錯字多出來的）才有這個按鈕 #}
+{% macro delete_place_button(place) %}
+<form method="POST" action="{{ url_for('trackers.delete_place', tracker_id=place.id) }}" class="d-inline"
+      data-confirm="確定要刪除地點「{{ place.name }}」嗎？這個地點沒有帳單，刪了也不會少任何單據。">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="btn btn-outline-danger btn-sm" aria-label="刪除地點「{{ place.name }}」">刪除</button>
+</form>
 {% endmacro %}

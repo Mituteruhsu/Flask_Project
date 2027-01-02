@@ -412,9 +412,11 @@ def utilities():
     trackers.sync_safely(membership.family_id, records)
     rows = tracker_views.grouped(membership.family_id, records, trackers.PLACE)
     places = trackers.family_trackers(membership.family_id, trackers.PLACE)
-    return render_template("trackers/utilities.html", membership=membership, can_manage=trackers.can_manage(membership),
+    can_manage = trackers.can_manage(membership)
+    return render_template("trackers/utilities.html", membership=membership, can_manage=can_manage,
                            places=[tracker_views.place_summary(place, rows.get(place.id, []), membership)
-                                   for place in places])
+                                   for place in places],
+                           empty_places={place.id for place in places if can_manage and not trackers.place_in_use(place)})
 
 
 @tracker_bp.route("/utilities", methods=["POST"])
@@ -443,7 +445,8 @@ def place(tracker_id):
     rows = tracker_views.grouped(membership.family_id, records, trackers.PLACE).get(item.id, [])
     return render_template("trackers/place.html", place=item, membership=membership,
                            summary=tracker_views.place_summary(item, rows, membership, request.args.get("year", type=int)),
-                           can_manage=trackers.can_manage(membership), unit_note=trackers.UNIT_NOTE)
+                           can_manage=trackers.can_manage(membership), unit_note=trackers.UNIT_NOTE,
+                           can_delete=trackers.can_manage(membership) and not trackers.place_in_use(item))
 
 
 @tracker_bp.route("/utilities/<int:tracker_id>/rename", methods=["POST"])
@@ -451,6 +454,23 @@ def place(tracker_id):
 @family_member_required
 def rename_place(tracker_id):
     return _rename(trackers.PLACE, tracker_id, "trackers.place", "老家")
+
+
+@tracker_bp.route("/utilities/<int:tracker_id>/delete", methods=["POST"])
+@login_required
+@family_member_required
+def delete_place(tracker_id):
+    """ 刪除沒有帳單的地點（店名打錯字多出來的）；有帳單的不能刪 """
+    _require(trackers.can_manage(g.membership))
+    item = _tracker_or_404(tracker_id, trackers.PLACE)
+    name = item.name
+    try:
+        trackers.delete_empty_place(item)
+    except RecordError as error:
+        flash(str(error), "warning")
+        return redirect(url_for("trackers.place", tracker_id=tracker_id))
+    _commit(f"已刪除地點「{name}」。")
+    return redirect(url_for("trackers.utilities"))
 
 
 # ==================== 給其他頁面用 ====================

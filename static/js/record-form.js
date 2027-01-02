@@ -127,6 +127,42 @@ function carFor(cars, shop, kind, fallback) {
     return (alias && (cars ?? []).find((item) => (item.aliases ?? []).includes(alias))?.id) ?? fallback ?? null;
 }
 
+// 帳單沒有選地點（「依店名自動分」）時，伺服器會存到哪裡，和 services/trackers.py save_details 一樣的規則：
+// 括號寫的地點找得到 → 那個地點；括號是新的 → 新增（名字有數字時改叫「地點二」之類）；
+// 沒有括號 → 編輯時原本的地點，不然是家裡第一個地點。回傳 { name, isNew }
+const CHINESE_NUMBERS = "一二三四五六七八九十";
+function newPlaceName(places, label) {
+    const names = new Set((places ?? []).map((item) => item.name));
+    if (label && !/\d/.test(label) && label.length <= 40 && !names.has(label)) return label;
+    let count = 1;
+    const numbered = () => (count <= CHINESE_NUMBERS.length ? `地點${CHINESE_NUMBERS[count - 1]}` : `地點${count}`);
+    while (names.has(numbered())) count += 1;
+    return numbered();
+}
+function autoPlace(places, shop, savedId = null) {
+    const label = billLabel(shop);
+    const list = places ?? [];
+    if (label) {
+        const found = list.find((item) => item.name === label || (item.labels ?? []).includes(label));
+        return found ? { name: found.name, isNew: false } : { name: newPlaceName(list, label), isNew: true };
+    }
+    const saved = list.find((item) => item.id === savedId);
+    if (saved) return { name: saved.name, isNew: false };
+    return list[0] ? { name: list[0].name, isNew: false } : { name: newPlaceName(list, null), isNew: true };
+}
+
+// 帳單預選的地點：括號找得到的那個；有括號但是新的 → null（「依店名自動分」，會新增）；沒有括號 → 家裡第一個地點
+function defaultPlace(places, shop) {
+    return placeFor(places, shop) ?? (billLabel(shop) ? null : (places ?? [])[0]?.id ?? null);
+}
+
+// 洗車套票要不要勾：使用者自己勾過、取消過（touched）就一直照他的，不會再自動改；
+// 還沒動過時，編輯照原本有沒有用，新的單據金額是 0 才預先勾（改金額只改這個預設）
+function passChecked({ touched, current, chosenId, linkedPass, isEditing, amount }) {
+    if (touched) return current;
+    return chosenId === linkedPass || (!isEditing && amount === 0);
+}
+
 // 四捨五入到小數 digits 位（.5 一律進位、負數對稱），和 services/trackers.py 的 round_half_up 一樣，
 // 表單和車輛頁的偏差 % 才會一樣
 function roundHalfUp(value, digits = 1) {
@@ -183,6 +219,19 @@ function shareNewCard(label, last4) {
                 form.querySelector("[data-new-card-fields]").hidden = true;
             }
         }
+    }
+}
+
+// 存好油錢、保養後，這個人的預設車換成剛剛選的那台：之後新開的表單、這一頁其他還沒自己選過車的表單都跟著換
+function rememberCar(detail, savedForm) {
+    if (!detailState || !detail || !["fuel", "maint"].includes(detail.kind) || !detail.tracker_id) return;
+    if (detailState["預設車"] === detail.tracker_id) return;
+    detailState["預設車"] = detail.tracker_id;
+    for (const option of recordTemplate.content.querySelectorAll("[data-vehicle-pick] option")) {
+        option.toggleAttribute("selected", option.value === String(detail.tracker_id));
+    }
+    for (const other of document.querySelectorAll("form.record-form")) {
+        if (other !== savedForm) other.useDefaultCar?.();
     }
 }
 
@@ -481,10 +530,11 @@ function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, on
     }
 
     const NOTES = {
-        fuel: "實際油耗＝這次里程 ÷ 公升，是我們自己算的；車上電腦的數字和實際有落差，所以兩個都列給你對照。灰字是從店名讀到的，不用再打。",
+        fuel: "實際油耗＝這次里程 ÷ 公升，是我們自己算的；車上電腦的數字和實際有落差，所以兩個都列給你對照。",
         maint: "保養項目從店名讀（例如「某保養廠-30000公里保養」）。洗車有套票時，勾「用洗車套票」就會扣一次，改單據、刪單據會還回去。",
-        bill: "每度＝金額 ÷（度數＋分攤度數）。分攤度數是公共設施的用量分給每一戶，帳單上有就填。計費期間從店名讀得到時會自動帶入。",
+        bill: "每度＝金額 ÷（度數＋分攤度數）。計費期間從店名讀得到時會自動帶入。",
     };
+    const FROM_TEXT_NOTE = "灰字是從店名讀到的，不用再打。";
 
     function refreshDetails() {
         if (!detailArea) return;
@@ -504,31 +554,62 @@ function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, on
             }
         }
         refreshTracker(kind);
+        refreshPlaceNote(kind);
         find("[data-detail-live]").textContent = liveText(kind);
-        find("[data-detail-note]").textContent = NOTES[kind];
+        // 店名真的讀到數字（灰字）時才說「灰字是從店名讀到的」
+        const readSomething = [...detailBlock(kind).querySelectorAll('input[type="number"][data-detail]')]
+            .some((input) => input.placeholder !== "" && input.placeholder !== "可以不填");
+        find("[data-detail-note]").textContent = NOTES[kind] + (readSomething ? FROM_TEXT_NOTE : "");
         refreshPass(kind);
     }
 
-    // 車和地點：店名改了就重新預選（使用者自己選的，店名沒變就不動）
-    // 地點：括號寫的地點找得到就選它，找不到選「依店名自動分（新地點）」，伺服器照括號找或建立，不會算到第一個地點
-    // 車：油錢店名最後的代號對得到就選那台，不然是這個人上次選的車（預設車）
+    // 車和地點：店名改了就重新預選；使用者自己選過的（pickedByHand）就不再動
+    // 地點：括號寫的地點找得到就選它；括號是新的選「依店名自動分」（伺服器會新增）；沒有括號選家裡第一個地點。
+    //       選單下面一直寫「會存到：…」，和伺服器真的存的地方一樣（autoPlace）
+    // 車：油錢店名最後的代號對得到就選那台，不然是這個人上次選的車（預設車，存好一張就換成那台）
     const trackerShop = {};
-    function refreshTracker(kind) {
+    const pickedByHand = {};
+    let savedPlaceId = null;                      // 編輯：原本存的地點
+    for (const select of form.querySelectorAll("[data-detail-tracker]")) {
+        select.addEventListener("change", () => {
+            pickedByHand[select.closest("[data-detail-kind]").dataset.detailKind] = true;
+        });
+    }
+    function refreshTracker(kind, force = false) {
         const select = detailBlock(kind)?.querySelector("[data-detail-tracker]");
-        if (!select) return;
+        if (!select || pickedByHand[kind]) return;
         const shop = field("店名")?.value ?? "";
-        if (trackerShop[kind] === shop) return;
+        if (trackerShop[kind] === shop && !force) return;
         trackerShop[kind] = shop;
         if (kind === "bill") {
-            const placeId = placeFor(detailState["地點"], shop);
+            const placeId = defaultPlace(detailState["地點"], shop);
             select.value = placeId === null ? "" : String(placeId);
-            const label = billLabel(shop);
-            const note = detailBlock(kind).querySelector("[data-place-note]");
-            if (note) note.textContent = label && placeId === null ? `店名寫「${label}」，存的時候會新增這個地點。` : "";
             return;
         }
         const wanted = String(carFor(detailState["車"], shop, kind, detailState["預設車"]) ?? "");
         if ([...select.options].some((option) => option.value === wanted)) select.value = wanted;
+    }
+    // 存好一張後，還沒自己選過車的表單改用剛剛那台
+    form.useDefaultCar = () => {
+        for (const kind of ["fuel", "maint"]) refreshTracker(kind, true);
+        refresh();
+    };
+
+    function refreshPlaceNote(kind) {
+        const note = detailBlock(kind)?.querySelector("[data-place-note]");
+        const select = detailBlock(kind)?.querySelector("[data-detail-tracker]");
+        if (!note || !select) return;
+        const shop = field("店名")?.value ?? "";
+        const label = billLabel(shop);
+        if (select.value === "") {
+            const place = autoPlace(detailState["地點"], shop, savedPlaceId);
+            note.textContent = place.isNew ? `會新增地點「${place.name}」` : `會存到：${place.name}`;
+        } else if (!label) {
+            note.textContent = `會存到：${select.selectedOptions[0]?.textContent ?? ""}（店名沒有寫地點）`;
+        } else {
+            note.textContent = "";
+        }
+        note.hidden = !note.textContent;
     }
 
     // 洗車：這台車有還沒用完的套票時，出現「用洗車套票（剩 N 次）」；新的單據金額是 0 時預先勾好
@@ -536,7 +617,11 @@ function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, on
     let linkedPass = null;                         // 編輯：這張單據已經用了哪張套票
     let isEditing = false;
     let passTouched = false;
-    passChoice?.querySelector("[data-use-pass]").addEventListener("change", () => { passTouched = true; });
+    // 勾選時的順序是 click → input → change；表單的 input 會重算畫面，所以在勾選框自己身上先記下「使用者動過」，
+    // 之後就不會被預設值蓋回去（以前只聽 change，要按兩次才勾得起來）
+    for (const type of ["click", "input", "change"]) {
+        passChoice?.querySelector("[data-use-pass]").addEventListener(type, () => { passTouched = true; });
+    }
 
     function refreshPass(kind) {
         if (!passChoice) return;
@@ -549,7 +634,8 @@ function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, on
         if (passChoice.hidden) return;
         passChoice.dataset.passId = chosen.id;
         const checkbox = passChoice.querySelector("[data-use-pass]");
-        if (!passTouched) checkbox.checked = chosen.id === linkedPass || (!isEditing && amount === 0);
+        checkbox.checked = passChecked({ touched: passTouched, current: checkbox.checked, chosenId: chosen.id,
+            linkedPass, isEditing, amount });
         passChoice.querySelector("[data-pass-label]").textContent = `用洗車套票（剩 ${chosen.remaining} 次）`;
         passChoice.querySelector("[data-pass-note]").textContent =
             `${chosen.name}${chosen.last_used ? `・上次用 ${chosen.last_used}` : ""}。次數不對的話，家長可以到車輛頁改。`;
@@ -652,9 +738,11 @@ function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, on
         setSaving(true);
         showMessage("");
         try {
-            const reply = await post(url, JSON.stringify({ ...data, ...values(), 已確認: isConfirmed }),
+            const sent = values();
+            const reply = await post(url, JSON.stringify({ ...data, ...sent, 已確認: isConfirmed }),
                 { headers: { "Content-Type": "application/json" } });
             if (reply.success) {
+                rememberCar(sent["明細"], form);      // 下一張預設剛剛用的車
                 applyChoices(reply["常用選項"]);        // 新打的名字變成按鈕，其他還沒存的表單也看得到
                 if (find("[data-new-card]").selected && reply["付款方式"]) {
                     shareNewCard(reply["付款方式"], field("新卡末四碼").value);
@@ -751,6 +839,7 @@ function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, on
     for (const item of data["品項"] ?? []) addItem(item, item.quantity === null || item.price === null);
     const saved = data["明細"];                     // 編輯：原本的明細；店名讀到的（from_text）放灰字，不放進格子
     if (detailArea && saved && detailBlock(saved.kind)) {
+        if (saved.kind === "bill") savedPlaceId = saved.tracker_id ?? null;
         const fromText = new Set(saved.from_text ?? []);
         for (const input of detailBlock(saved.kind).querySelectorAll("[data-detail]")) {
             const value = saved.values?.[input.dataset.detail];

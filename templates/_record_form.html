@@ -129,21 +129,23 @@
         {% if detail_state %}
         {% macro number_input(f, wide=False) %}
         <div{% if wide %} class="detail-wide"{% endif %}>
-            <label class="form-label">{{ f.label }}{% if f.unit %}<small>（{{ f.unit }}）</small>{% endif %}</label>
+            <label class="form-label">{{ f.label }}{% if f.key == "trip_km" %}<small>（{{ f.unit }}，這次加油跑的，不是總里程）</small>{% elif f.unit %}<small>（{{ f.unit }}）</small>{% endif %}</label>
             <input type="number" step="any" min="0" inputmode="decimal" class="form-control" data-detail="{{ f.key }}" placeholder="可以不填">
+            {% if f.key == "shared_usage" %}<p class="form-text mb-0">社區公共用電分到你家的度數，帳單上有</p>{% endif %}
         </div>
         {% endmacro %}
         {# 車：兩台以上才要選，預設是這個人上次選的車。地點：一律可以選，預設看店名括號（例如「(租屋處)」）
-           找到一樣的地點；找不到時「依店名自動分」，伺服器照括號找或建立地點，不會偷偷算到第一個地點 #}
+           找到一樣的地點；括號是新的時「依店名自動分」（伺服器會新增）；沒有括號時預選家裡第一個地點。
+           選單下面寫「會存到：…」，和伺服器真的存的地方一樣 #}
         {% macro tracker_choice(kind, items, label) %}
         {% if kind == "bill" and items %}
         <div class="detail-wide tracker-pick">
             <label class="form-label">{{ label }}</label>
             <select class="form-select" data-detail-tracker data-auto-place>
-                <option value="">依店名自動分（新地點）</option>
+                <option value="">依店名自動分</option>
                 {% for item in items %}<option value="{{ item.id }}">{{ item.name }}</option>{% endfor %}
             </select>
-            <p class="form-text mb-0" data-place-note></p>
+            <p class="form-text mb-0" data-place-note role="status" hidden></p>
         </div>
         {% elif items|length > 1 %}
         <div class="detail-wide tracker-pick">

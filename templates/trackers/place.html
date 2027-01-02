@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "trackers/_parts.html" import year_nav, rename, record_link, fill_link %}
+{% from "trackers/_parts.html" import year_nav, rename, record_link, fill_link, usage_text, change_sentence, delete_place_button %}
 {% block main_class %}tracker-page{% endblock %}
 {% block title %}{{ place.name }} - 水電瓦斯{% endblock %}
 
@@ -20,20 +20,19 @@
         {% if series.rows %}
         <table class="table align-middle table-stack mb-0">
             <thead><tr>
-                <th scope="col">計費期間</th><th scope="col" class="text-end">度數</th><th scope="col" class="text-end">分攤度數</th>
-                <th scope="col" class="text-end">金額</th><th scope="col" class="text-end">每度</th><th scope="col" class="text-end">去年同期</th><th scope="col" class="text-end">差</th>
+                <th scope="col">計費期間</th><th scope="col" class="text-end">度數（＋分攤）</th>
+                <th scope="col" class="text-end">金額</th><th scope="col" class="text-end">每度</th><th scope="col" class="text-end">去年同期</th><th scope="col" class="text-end">和去年比</th>
             </tr></thead>
             <tbody>
             {% for row in series.rows|reverse %}
             {% set bill = row.bill %}
             <tr>
                 <td class="stack-title">{{ record_link(bill.record, bill.can_edit, bill.label) }}{% if bill.usage is none %} <span class="flag">缺度數</span> {{ fill_link(bill.record, bill.can_edit) }}{% endif %}</td>
-                <td data-label="度數" class="amount">{{ bill.usage|num }}{% if bill.usage is not none %} 度{% endif %}</td>
-                <td data-label="分攤度數" class="amount">{{ bill.shared|num }}{% if bill.shared is not none %} 度{% endif %}</td>
+                <td data-label="度數" class="amount">{{ usage_text(bill) }}</td>
                 <td data-label="金額" class="amount">{{ bill.amount|money if bill.amount is not none else "—" }}</td>
                 <td data-label="每度" class="amount">{{ bill.unit_price|num(2) }}{% if bill.unit_price is not none %} 元{% endif %}</td>
                 <td data-label="去年同期" class="amount">{% if row.last_usage is not none %}{{ row.last_usage|num }} 度<small class="d-block text-muted">{% if row.last_bill %}{{ row.last_bill.label }}{% else %}帳單上印的{% endif %}</small>{% else %}沒有去年的資料{% endif %}</td>
-                <td data-label="差" class="amount">{% if row.change is not none %}{{ '+' if row.change > 0 else ('−' if row.change < 0 else '') }}{{ row.change|abs }}%{% else %}—{% endif %}</td>
+                <td data-label="和去年比" class="amount">{% if row.change is not none %}{{ change_sentence(series.kind, row) }}{% else %}—{% endif %}</td>
             </tr>
             {% endfor %}
             </tbody>
@@ -45,14 +44,14 @@
     </div>
 </section>
 {% else %}
-<section class="card card-body"><p class="empty mb-0">這個地點還沒有帳單。</p></section>
+<section class="card card-body"><p class="empty mb-2">這個地點還沒有帳單。</p>{% if can_delete %}<p class="mb-0">多出來的地點（例如店名打錯字）可以刪掉：{{ delete_place_button(place) }}</p>{% endif %}</section>
 {% endfor %}
 
 <details class="card card-body">
     <summary class="more-toggle">怎麼算的</summary>
-    <p class="chart-note mt-0">每度單價＝金額 ÷（度數＋分攤度數），含基本費，所以用得少的那期會比較貴。分攤度數是公共設施的總用電分給每一戶，帳單上有就手動填。</p>
+    <p class="chart-note mt-0">每度單價＝金額 ÷（度數＋分攤度數），含基本費，所以用得少的那期會比較貴。分攤度數是社區公共用電分到你家的度數，帳單上有就手動填；度數欄寫成「(本期＋分攤) 度」。</p>
     <p class="chart-note">和去年比用「計費期間」：找去年計費期間和這一期重疊最多的那一期；去年沒有記的，用帳單上印的去年同期度數；兩個都沒有就寫「沒有去年的資料」。</p>
-    <p class="chart-note">之後會考慮上傳帳單照片自動讀度數，現在請點計費期間進單據補填。</p>
+    <p class="chart-note">之後會考慮上傳帳單照片自動讀度數，現在請點計費期間進單據填度數。</p>
 </details>
 
 {% if can_manage %}{{ rename('trackers.rename_place', place, '老家', year=summary.year if 'year' in request.args else none) }}{% endif %}

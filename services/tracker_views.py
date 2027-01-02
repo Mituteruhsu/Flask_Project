@@ -182,19 +182,41 @@ class LoanView:
 
 
 @dataclass
+class KmBasis:
+    """每公里用的油錢和里程：只算有里程（和金額）的那幾次加油，缺里程的油錢不算進去，不然每公里會偏高"""
+    fuel: float
+    km: float
+    skipped: int = 0                     # 沒算進每公里的加油次數（缺里程）
+
+
+def km_basis(fills):
+    """油耗分頁的每公里、總成本的每公里都用這個，兩邊的規則才一樣"""
+    known = [fill for fill in fills if fill.trip_km and fill.amount is not None]
+    return KmBasis(_tidy(sum(fill.amount for fill in known)) or 0, _tidy(sum(fill.trip_km for fill in known)) or 0,
+                   len(fills) - len(known))
+
+
+@dataclass
 class Cost:
     fuel: float
     maint: float
     loan: float | None                   # 看不到車貸的人是 None
     km: float
+    fuel_for_km: float | None = None     # 有里程的那幾次加油的油錢（km_basis）；None 時用全部的油錢
+    skipped: int = 0                     # 每公里沒算進去的加油次數（缺里程）
 
     @property
     def total(self):
         return _tidy(self.fuel + self.maint + (self.loan or 0))
 
     @property
+    def _fuel_km(self):
+        return self.fuel if self.fuel_for_km is None else self.fuel_for_km
+
+    @property
     def per_km(self):
-        return tk.ratio(self.total, self.km)
+        """每公里（含車貸）：油錢只算有里程的那幾次，保養、車貸全部算"""
+        return tk.ratio(_tidy(self._fuel_km + self.maint + (self.loan or 0)), self.km)
 
     @property
     def running(self):
@@ -203,8 +225,8 @@ class Cost:
 
     @property
     def running_per_km(self):
-        """每公里的油錢＋保養（不含車貸）"""
-        return tk.ratio(self.running, self.km)
+        """每公里的油錢＋保養（不含車貸）；油錢只算有里程的那幾次"""
+        return tk.ratio(_tidy(self._fuel_km + self.maint), self.km)
 
 
 @dataclass
@@ -245,9 +267,14 @@ class VehicleSummary:
         return tk.ratio(sum(f.amount for f in priced), sum(f.liters for f in priced)) if priced else None
 
     @property
+    def km_basis(self):
+        return km_basis(self.fills)
+
+    @property
     def per_km(self):
-        driven = [fill for fill in self.fills if fill.amount is not None and fill.trip_km]
-        return tk.ratio(sum(f.amount for f in driven), sum(f.trip_km for f in driven)) if driven else None
+        """每公里油錢：只算有里程的那幾次（和總成本的每公里同一個規則）"""
+        basis = self.km_basis
+        return tk.ratio(basis.fuel, basis.km)
 
     @property
     def compared(self):
@@ -350,11 +377,10 @@ def vehicle_summary(vehicle, rows, membership=None, year=None):
             row.km, row.liters = _tidy(row.km + fill.trip_km), _tidy(row.liters + fill.liters, 3)
             row.measured += 1
     year_maint = [item for item in maint if in_year(item)]
-    measured_km = lambda items: sum(fill.trip_km for fill in items if fill.trip_km)   # noqa: E731
-
     def cost(fill_items, maint_items, loan_amount):
+        basis = km_basis(fill_items)
         return Cost(_tidy(sum(f.amount or 0 for f in fill_items)) or 0, _tidy(sum(m.amount or 0 for m in maint_items)) or 0,
-                    loan_amount, _tidy(measured_km(fill_items)) or 0)
+                    loan_amount, basis.km, basis.fuel, basis.skipped)
 
     passes = pass_views(vehicle)
     known = {item.item.bought_record_id for item in passes}

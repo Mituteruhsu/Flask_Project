@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% block main_class %}readable-page{% endblock %}
 {% from "dashboard/user/_macros.html" import bar_list, fixed_card, invoice_table %}
 {% from "dashboard/user/_period_switch.html" import period_switch %}
 {% block title %}{{ report.month|month_name }}花費 - {{ family.name }}{% endblock %}

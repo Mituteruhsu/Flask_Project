@@ -291,8 +291,13 @@ html { scroll-padding-bottom: 90px; }            /* 用鍵盤跳欄位時，不�
 .loan-notice { margin: 0 0 12px; padding: 10px 14px; border-radius: 14px; background: #fff6c2; color: #4d3b00; font-weight: 700; }
 /* 自己一行的文字連結（日期、計費期間、地點名…）：至少 44px 高 */
 .tap-link { display: inline-flex; align-items: center; min-height: 44px; }
-/* 夾在句子裡的連結：行高不變，用上下留白（負的外距抵掉）把點得到的範圍放大到約 44px */
-.inline-tap { display: inline; padding-block: 12px; margin-block: -12px; font-weight: 700; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+/* 夾在句子裡的連結：行高不變，用上下留白（負的外距抵掉）把點得到的範圍放大到 44px 以上
+   （15–16px 的字，字框約 17px＋上下各 14px＝45px；12px 時只有 41px，2027-01 真的瀏覽器量過） */
+.inline-tap { display: inline; padding-block: 14px; margin-block: -14px; font-weight: 700; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.readable-page p a:not(.btn):not(.tap-link):not(.inline-tap), .tracker-page p a:not(.btn):not(.tap-link):not(.inline-tap) {
+    padding-block: 14px; margin-block: -14px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+/* 表格裡的連結（日期、計費期間）：手機上疊成一格一行時也至少 44px 高；單據列表整列是連結，不用另外放大 */
+.table td a:not(.btn):not(.row-link), .table th a:not(.btn):not(.row-link) { display: inline-flex; align-items: center; min-height: 44px; }
 .head-note { color: var(--ink-soft); font-size: .9375rem; }
 .cost-loan-note { margin: 12px 0 0; padding: 10px 12px; border-radius: 14px; background: #fff6c2; color: #4d3b00; font-size: 1rem; }
 .fuel-explain { margin-top: 8px; }
@@ -326,12 +331,14 @@ html { scroll-padding-bottom: 90px; }            /* 用鍵盤跳欄位時，不�
 @media (hover: hover) { .tracker-link:hover { background: var(--mint-pale); } }
 .tracker-link strong { overflow-wrap: anywhere; }
 .tracker-link small { color: var(--ink-soft); font-size: .9375rem; }
+.yoy-line { flex-basis: 100%; font-weight: 700; }          /* 「用電比去年同期多 4%」：一整行的一句話 */
 .tracker-figure { margin-left: auto; }          /* 換行到第二行時也靠右，和其他地點對齊 */
 .stat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0; }
 .stat-grid div { padding: 10px 12px; border-radius: 14px; background: var(--mint-pale); }
 .stat-grid dt { font-weight: 400; color: var(--ink-soft); font-size: .9375rem; }
 .stat-grid dd { margin: 0; font-size: 1.35rem; font-weight: 900; font-variant-numeric: tabular-nums; }
 .stat-grid dd small { font-size: .9375rem; font-weight: 700; }
+.stat-grid .stat-note { color: var(--ink-soft); font-size: .9375rem; }
 @media (min-width: 768px) { .stat-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .flag { display: inline-block; margin-left: 4px; padding: 0 8px; border-radius: 10px; background: #fff6c2; color: #6b5200; font-size: .9375rem; font-weight: 700; white-space: nowrap; }
 .yoy { margin: 0; padding: 0; list-style: none; }
@@ -559,10 +566,18 @@ span.photo-thumb { display: grid; place-items: center; background: var(--mint); 
 .code-box .btn { min-height: 44px; }
 /* ===== 家庭代碼 結束 ===== */
 /* 單據表單：兩台車以上、或帳單的地點，選單要看得清楚（預設是上次選的車、店名括號的地點） */
-.tracker-pick { padding: 10px 12px; border-radius: 14px; background: var(--mint-pale); }
+.tracker-pick { margin-inline: -12px; padding: 10px 12px; border-radius: 14px; background: var(--mint-pale); }   /* 底色往外凸，選單和其他欄位對齊 */
 .tracker-pick .form-label { font-weight: 700; }
 .tracker-pick .form-select { min-height: 48px; font-weight: 700; border-color: var(--ink); }
 /* 車輛、水電瓦斯頁：給長輩看，灰色小字至少 15px（#47676a 在白底、淡薄荷底的對比都超過 5:1） */
 .tracker-page .small, .tracker-page small, .tracker-page .form-text, .tracker-page .chart-note,
 .tracker-page .yoy-note, .tracker-page .yoy-bar .none { font-size: max(.9375rem, 15px); }
 .tracker-page .text-muted { color: var(--ink-soft) !important; }
+
+/* 花費總覽、全部單據、單據表單：長輩最先看的幾頁，次要的小字也至少 15px（和追蹤頁一樣） */
+.readable-page .small, .readable-page small, .readable-page .form-text, .readable-page .chart-note,
+.readable-page .bar-note, .readable-page .trend-amount, .readable-page .item-category, .readable-page .state,
+.readable-page .photo-head .state, .readable-page .pick-toast, .readable-page .removed-picks .removed-label,
+.readable-page .yoy-note, .readable-page .yoy-bar .none, .readable-page .photo-sub { font-size: max(.9375rem, 15px); }
+.readable-page .trend-amount { letter-spacing: -.02em; white-space: nowrap; }   /* 6 個月並排：大一點的金額也放得下 */
+.readable-page .text-muted { color: var(--ink-soft) !important; }
