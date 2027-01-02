@@ -41,9 +41,9 @@ if os.environ.get("RENDER"):
     def _log_proxy_headers_once():
         """ 每次啟動記一次代理標頭的樣子（只記有沒有、幾層，不記 IP），確認次數限制用對了來源 """
         global _seen_proxy_headers
-        if _seen_proxy_headers:
-            return
         from flask import request
+        if _seen_proxy_headers or not (request.headers.get("X-Forwarded-For") or request.headers.get("CF-Connecting-IP")):
+            return                           # Render 自己的健康檢查沒有經過代理，不算
         _seen_proxy_headers = True
         forwarded = [part for part in request.headers.get("X-Forwarded-For", "").split(",") if part.strip()]
         names = [name for name in ("CF-Connecting-IP", "True-Client-IP", "X-Real-IP") if request.headers.get(name)]
