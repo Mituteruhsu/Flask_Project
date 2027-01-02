@@ -196,3 +196,24 @@ def test_month_and_year_pages_show_the_fixed_costs_card_only_when_a_record_has_a
     assert "固定支出" in text(mom.get("/user/?year=2026")) and family_year(2026).fixed.monthly_total == 1100
     assert report("2028-01").fixed is None                          # 超過 12 個月沒繳，當作已經停了
     assert family_year(2025).fixed is None
+
+
+def test_imported_utilities_become_bimonthly_auto_debit_and_cable_stays_transfer(mom):
+    from database.data_migrations import IMPORT_METHOD, imported_utilities_to_auto_debit
+    with app.app_context():
+        user_id = db.session.query(User.id).filter_by(username="mom").scalar()
+        def record(sub, method=IMPORT_METHOD, payment=TRANSFER):
+            row = InvoiceRecord(user_id=user_id, invoice_num="NA", invoice_date="2026-03-01", total_amount="900",
+                                method=method, payment_method=payment, category="HOUSING", sub_category=sub,
+                                items_json="[]")
+            db.session.add(row)
+            return row
+        rows = [record("水電"), record("瓦斯"), record("電視網路"), record("水電", method="手動"),
+                record("水電", payment="現金")]
+        db.session.commit()
+        ids = [row.id for row in rows]
+        imported_utilities_to_auto_debit()
+        db.session.commit()
+        result = [(r.payment_method, r.billing_cycle) for r in (db.session.get(InvoiceRecord, i) for i in ids)]
+    assert result == [(AUTO_DEBIT, "bimonthly"), (AUTO_DEBIT, "bimonthly"), (TRANSFER, None),
+                      (TRANSFER, None), ("現金", None)]

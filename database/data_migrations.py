@@ -49,9 +49,22 @@ def solo_family_for_everyone():
         family_service.ensure_solo(user, commit=False)
 
 
+def imported_utilities_to_auto_debit():
+    """
+    2027-01 使用者決定：試算表匯入的水電、瓦斯（原本寫「自動扣款-月繳」）改成自動扣繳，
+    帳單上的期間都是兩個月一期，所以填每兩個月。農會代收款的電視網路維持轉帳（使用者決定）
+    """
+    from services.payment import AUTO_DEBIT, TRANSFER
+    db.session.execute(db.update(InvoiceRecord).where(
+        InvoiceRecord.method == IMPORT_METHOD, InvoiceRecord.payment_method == TRANSFER,
+        InvoiceRecord.sub_category.in_(("水電", "瓦斯")),
+    ).values(payment_method=AUTO_DEBIT, billing_cycle="bimonthly"))
+
+
 MIGRATIONS = [
     ("2027-01-imported-sub-items", imported_sub_items_to_sub_category),
     ("2027-01-solo-families", solo_family_for_everyone),
+    ("2027-01-imported-utilities-auto-debit", imported_utilities_to_auto_debit),
 ]
 
 
