@@ -15,16 +15,17 @@ tracker_entries.values 只存交易內容沒有、或使用者改過的數字（
 送進來的資料來自瀏覽器，一律當成不可信；檢查不過時丟出 RecordError，訊息是給使用者看的。
 """
 import json
+import math
 import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from core.database import db
 from database.models.family.family_member import FamilyMember, FamilyRole
-from database.models.tracker import Tracker, TrackerEntry
+from database.models.tracker import Tracker, TrackerEntry, VehiclePass, VehiclePassUse
 from services import stats_service
 from services.export_service import read_items
 from services.invoice_fields import to_iso_date, to_number
@@ -53,7 +54,7 @@ class Field:
     key: str
     label: str
     unit: str = ""
-    kind: str = "number"             # number | date | choice | text
+    kind: str = "number"             # number | date | choice | text | flag（勾選，存 true 或不存）
     high: float | None = None
     positive: bool = False
     choices: tuple = ()
@@ -67,6 +68,7 @@ FIELDS = {
         Field("posted_price", "單價", "元/L", high=500, positive=True, hint="空白時用 金額 ÷ 公升"),
         Field("tm_kml", "車上電腦油耗", "km/L", high=100, positive=True, hint="車上電腦這一段（加油歸零）的油耗"),
         Field("cum_kml", "累計油耗", "km/L", high=100, positive=True, hint="車上電腦從頭到現在的平均，可以不填"),
+        Field("discount", "有折扣", kind="flag", hint="實付比牌價便宜（折扣、點數），單價對不上時不用再確認"),
     ),
     MAINT: (
         Field("item", "項目", kind="text"),
@@ -208,6 +210,18 @@ def parse_maint_text(text):
     if item and (match := _PASS_COUNT.search(item)):
         result.pass_total = int(match.group(1))
     return result
+
+
+def is_wash(text, amount=None):
+    """
+    洗車（用套票的那一次），不是買套票：項目（交易內容「廠商-項目」的項目）有「洗車」、沒有「套票」，
+    而且不是「洗車13」這種有付錢的（那是買 13 次的套票）。「洗車12」金額 0 是第 12 次用套票，算洗車。
+    和 static/js/record-form.js 的 isWash 一樣的規則
+    """
+    item = parse_maint_text(text).item or ""
+    if "洗車" not in item or "套票" in item:
+        return False
+    return not (_PASS_COUNT.search(item) and (amount or 0) > 0)
 
 
 @dataclass
@@ -602,6 +616,8 @@ def parse_values(kind, raw):
             values[field_.key] = _number(field_, value)
         elif field_.kind == "date":
             values[field_.key] = _date(field_, value)
+        elif field_.kind == "flag":
+            values[field_.key] = True if value is True or value in ("true", "1", "on") else None
         elif field_.kind == "choice":
             if value in (None, ""):
                 values[field_.key] = None
@@ -629,6 +645,81 @@ class DetailForm:
     kind: str
     tracker: object | None            # 選的車或地點；None 是用預設的
     values: dict
+    use_pass: object = UNCHANGED      # 洗車：用哪一張套票（VehiclePass）；None 是不用；UNCHANGED 是表單沒有這一格
+
+
+# ==================== 洗車套票 ====================
+def pass_used(item):
+    """用掉幾次：連著單據的，單據在垃圾桶裡時不算"""
+    return sum(use.count for use in item.uses if use.counts)
+
+
+def pass_remaining(item):
+    return item.total - pass_used(item)
+
+
+def pass_last_used(item):
+    """最後一次用的日期（不算調整）"""
+    days = [use.used_on for use in item.uses if use.counts and not use.is_adjustment and use.count > 0]
+    return max(days) if days else None
+
+
+def family_passes(family_id):
+    vehicle_ids = [tracker.id for tracker in family_trackers(family_id, VEHICLE, False)]
+    if not vehicle_ids:
+        return []
+    return VehiclePass.query.filter(VehiclePass.tracker_id.in_(vehicle_ids), VehiclePass.is_archived.is_(False)) \
+        .order_by(VehiclePass.id).all()
+
+
+def linked_uses(record):
+    if record is None or record.id is None:
+        return []
+    return VehiclePassUse.query.filter_by(invoice_record_id=record.id, from_record=True).order_by(VehiclePassUse.id).all()
+
+
+def _parse_use_pass(payload, kind, tracker, membership):
+    if kind != MAINT or "use_pass" not in payload:
+        return UNCHANGED
+    raw = payload["use_pass"]
+    if raw in (None, False, ""):
+        return None
+    if isinstance(raw, bool) or not str(raw).isdigit():
+        raise RecordError("請重新勾選洗車套票")
+    item = db.session.get(VehiclePass, int(raw))
+    vehicle = get_for(membership, item.tracker_id, VEHICLE) if item is not None else None
+    if vehicle is None or item.is_archived:
+        raise RecordError("找不到這張洗車套票，請重新整理頁面後再試")
+    if tracker is not None and tracker.id != vehicle.id:
+        raise RecordError("這張洗車套票不是選的這台車的，請重新勾選")
+    return item
+
+
+def _apply_pass_use(record, form, kind, user_id):
+    """洗車單據勾了「用洗車套票」就扣一次、連著這張單據；取消勾選、改成不是洗車時還回去"""
+    uses = linked_uses(record)
+    wanted = None
+    if kind == MAINT and not record.is_deleted and is_wash(record.shop_name, to_number(record.total_amount)):
+        if form is UNCHANGED or form.kind != kind or form.use_pass is UNCHANGED:
+            wanted = uses[0].vehicle_pass if uses else None              # 表單沒有這一格：照舊
+        else:
+            wanted = form.use_pass
+    kept = None
+    for use in uses:
+        if wanted is not None and use.pass_id == wanted.id and kept is None:
+            kept = use
+        else:
+            db.session.delete(use)
+    if wanted is None:
+        return None
+    if kept is None:
+        if pass_remaining(wanted) <= 0:
+            raise RecordError(f"「{wanted.name}」套票已經用完了。次數不對的話，家長可以到車輛頁按「改次數」")
+        kept = VehiclePassUse(pass_id=wanted.id, count=1, from_record=True, invoice_record_id=record.id,
+                              created_by=user_id)
+        db.session.add(kept)
+    kept.used_on = to_iso_date(record.invoice_date) or stats_service.today().isoformat()
+    return kept
 
 
 def parse_details(data, membership):
@@ -651,7 +742,11 @@ def parse_details(data, membership):
         tracker = get_for(membership, int(tracker_id), template_for(kind))
         if tracker is None:
             raise RecordError("這台車或這個地點不在你的家庭裡，請重新整理頁面後再試")
-    return DetailForm(kind, tracker, parse_values(kind, payload.get("values") or {}))
+    values = parse_values(kind, payload.get("values") or {})
+    use_pass = _parse_use_pass(payload, kind, tracker, membership)
+    if tracker is None and use_pass not in (None, UNCHANGED):
+        tracker = get_for(membership, use_pass.tracker_id, VEHICLE)          # 用哪台車的套票，就是哪台車
+    return DetailForm(kind, tracker, values, use_pass)
 
 
 def save_details(record, form, user_id, family_id):
@@ -663,6 +758,7 @@ def save_details(record, form, user_id, family_id):
     entry = entry_of(record)
     if entry is not None:
         entry.entry_date = to_iso_date(record.invoice_date)
+    _apply_pass_use(record, form, kind if family_id is not None else None, user_id)
     if form is UNCHANGED or kind is None or form.kind != kind or family_id is None:
         return entry
     tracker = form.tracker
@@ -692,8 +788,32 @@ def form_value(record):
     entry = entry_of(record)
     stored = values_of(entry)
     merged = details(record, entry, kind)
+    uses = linked_uses(record) if kind == MAINT else []
     return {"kind": kind, "tracker_id": entry.tracker_id if entry and not entry.is_deleted else None,
-            "values": merged, "from_text": sorted(key for key in merged if stored.get(key) in (None, ""))}
+            "values": merged, "from_text": sorted(key for key in merged if stored.get(key) in (None, "")),
+            "use_pass": uses[0].pass_id if uses else None}
+
+
+def ensure_family_trackers(family_id):
+    """
+    表單打開時：家裡有還沒分到車或地點的油錢、保養、水電瓦斯單據（例如匯入後還沒打開過車輛頁），先分好，
+    表單才選得到車和地點。只查一筆有沒有，沒有就不做事；可以重複執行
+    """
+    from database.models.invoice import InvoiceRecord
+    from database.services.CRUD.services import invoice_service
+    subs = tuple({*FUEL_SUBS, *MAINT_SUBS, *BILL_SUBS})
+    try:
+        waiting = db.session.scalar(
+            db.select(InvoiceRecord.id)
+            .outerjoin(TrackerEntry, TrackerEntry.invoice_record_id == InvoiceRecord.id)
+            .where(invoice_service.visible_in_family(family_id), InvoiceRecord.is_deleted.is_(False),
+                   InvoiceRecord.sub_category.in_(subs), TrackerEntry.id.is_(None),
+                   InvoiceRecord.category.in_((TRANSPORT, HOUSING)) | InvoiceRecord.category.is_(None))
+            .limit(1))
+        if waiting is not None:
+            sync_safely(family_id)
+    except SQLAlchemyError:
+        db.session.rollback()
 
 
 def form_state(membership):
@@ -701,8 +821,11 @@ def form_state(membership):
     if not can_record(membership):
         return None
     family_id = membership.family_id
+    ensure_family_trackers(family_id)
     return {
         "車": [{"id": tracker.id, "name": tracker.name} for tracker in family_trackers(family_id, VEHICLE, False)],
+        "套票": [{"id": item.id, "vehicle_id": item.tracker_id, "name": item.name, "remaining": pass_remaining(item),
+                "last_used": pass_last_used(item)} for item in family_passes(family_id)],
         "地點": [{"id": tracker.id, "name": tracker.name} for tracker in family_trackers(family_id, PLACE, False)],
         "規則": {kind: {"category": category, "subs": list(subs)} for kind, (category, subs) in RULES.items()},
         "種類": list(UTILITY_KINDS),
@@ -721,16 +844,33 @@ def actual_km_per_liter(trip_km, liters):
     return ratio(trip_km, liters)
 
 
+def round_half_up(value, digits=1):
+    """四捨五入（.5 一律進位、負數對稱），和 static/js/record-form.js 的 roundHalfUp 一樣；
+    Python 的 round() 是「五成雙」，0.25 會變 0.2，表單和車輛頁才會差 0.1"""
+    if value is None:
+        return None
+    factor = 10 ** digits
+    result = math.floor(abs(value) * factor + 0.5 + 1e-9) / factor
+    return math.copysign(result, value) if result else 0.0
+
+
 def deviation_percent(computer, actual):
-    """車上電腦和實際差幾 %：(電腦 − 實際) ÷ 實際"""
+    """車上電腦和實際差幾 %：(電腦 − 實際) ÷ 實際，取到小數一位。actual 要傳沒有四捨五入過的 里程 ÷ 公升"""
     if computer is None or not actual:
         return None
-    return round((computer - actual) / actual * 100, 1)
+    return round_half_up((computer - actual) / actual * 100, 1)
 
 
-def price_mismatch(amount, liters, posted_price):
-    """金額 ÷ 公升 和寫的單價差超過 1%（可能打錯字，或有折扣）"""
-    if amount is None or not liters or not posted_price:
+def fuel_deviation(computer, trip_km, liters):
+    """表單和車輛頁共用：實際油耗不先四捨五入，兩邊才會一樣"""
+    if computer is None or trip_km is None or not liters:
+        return None
+    return deviation_percent(computer, trip_km / liters)
+
+
+def price_mismatch(amount, liters, posted_price, discount=False):
+    """金額 ÷ 公升 和寫的單價差超過 1%（可能打錯字，或有折扣）；使用者勾了「有折扣」就不算"""
+    if discount or amount is None or not liters or not posted_price:
         return False
     return abs(amount / liters - posted_price) / posted_price > PRICE_TOLERANCE
 

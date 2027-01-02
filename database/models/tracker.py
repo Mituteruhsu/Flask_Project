@@ -9,6 +9,7 @@
   values（JSON）只存交易內容裡沒有、或使用者改過的數字；交易內容讀得到的數字每次重新讀，金額一律用單據的。
 - vehicle_passes / vehicle_pass_uses：洗車之類的套票。剩幾次＝總次數 − 用掉的次數加起來；
   使用者改剩下的次數時寫一筆「調整」（count 可以是負的），看得到怎麼改的。
+  記洗車單據時勾「用洗車套票」會寫一筆連著那張單據的使用（invoice_record_id）；改單據、刪單據會跟著改。
 - vehicle_loan_installments：車貸每一期（應繳日、金額、繳了沒）。不是單據，不算進花費總覽，只算進車子的總成本。
 
 family_id 是 NULL 代表家庭剛被刪除或併到別的家庭（見 services/trackers.release_family），
@@ -81,8 +82,20 @@ class VehiclePassUse(db.Model, TimestampMixin):
     is_adjustment = db.Column(db.Boolean, nullable=False, default=False)
     note = db.Column(db.String(80), nullable=True)
     created_by = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    # 記洗車單據時勾「用洗車套票」扣的：跟著那張單據（單據進垃圾桶就不算，復原又算；被真的刪掉也不算）
+    invoice_record_id = db.Column(db.Integer, db.ForeignKey("invoice_records.id", ondelete="SET NULL"),
+                                  nullable=True, index=True)
+    from_record = db.Column(db.Boolean, nullable=False, default=False)
 
     vehicle_pass = db.relationship("VehiclePass", back_populates="uses")
+    record = db.relationship("InvoiceRecord", lazy="joined")
+
+    @property
+    def counts(self):
+        """算不算進用掉的次數"""
+        if not self.from_record:
+            return True
+        return self.record is not None and not self.record.is_deleted
 
 
 class VehicleLoanInstallment(db.Model, TimestampMixin):

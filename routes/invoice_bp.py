@@ -215,6 +215,9 @@ def save_invoice():
         trackers.save_details(saved, details, current_user.id,       # 和單據在同一個交易裡
                               membership.family_id if membership else None)
         db.session.commit()
+    except RecordError as error:           # 例如洗車套票剛好被用完了：單據也不存
+        db.session.rollback()
+        return refuse(str(error), 400)
     except SQLAlchemyError:
         db.session.rollback()
         current_app.logger.exception("單據儲存失敗")

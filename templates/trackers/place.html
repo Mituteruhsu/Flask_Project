@@ -47,11 +47,12 @@
 <section class="card card-body"><p class="empty mb-0">這個地點還沒有帳單。</p></section>
 {% endfor %}
 
-<section class="card card-body">
+<details class="card card-body">
+    <summary class="more-toggle">怎麼算的</summary>
     <p class="chart-note mt-0">每度單價＝金額 ÷（度數＋分攤度數），含基本費，所以用得少的那期會比較貴。分攤度數是公共設施的總用電分給每一戶，帳單上有就手動填。</p>
     <p class="chart-note">和去年比用「計費期間」：找去年計費期間和這一期重疊最多的那一期；去年沒有記的，用帳單上印的去年同期度數；兩個都沒有就寫「沒有去年的資料」。</p>
     <p class="chart-note">之後會考慮上傳帳單照片自動讀度數，現在請點計費期間進單據補填。</p>
-</section>
+</details>
 
 {% if can_manage %}{{ rename('trackers.rename_place', place, '老家') }}{% endif %}
 {% endblock %}

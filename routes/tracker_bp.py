@@ -3,7 +3,7 @@
 車輛、水電瓦斯：頁面上的資料全部從主帳單據衍生（油錢、維修保養、水電、瓦斯），不用先建立任何東西。
 打開頁面時把還沒分好的單據分到車或地點（services/trackers.sync_family），明細的數字從單據的編輯頁改。
 
-- /vehicles、/vehicles/<id>：加油（公升、里程、單價、車上電腦油耗、實際油耗、偏差）、每月油錢、保養、套票、車貸、總成本
+- /vehicles、/vehicles/<id>?tab=fuel|service|pass|loan|cost：分頁，一次只畫一頁；加油（公升、里程、單價、車上電腦油耗、實際油耗、偏差）、每月油錢、保養、套票、車貸、總成本
 - /vehicles/import：從試算表「車輛油錢」補車上電腦的油耗（先試算，確認才寫入）
 - /utilities、/utilities/<id>：每個地點的電、水、瓦斯，每一期的度數、每度單價、和去年同一期比
 
@@ -50,9 +50,11 @@ def _require(allowed):
         abort(403)
 
 
-def _vehicle_url(vehicle_id, anchor=None):
+def _vehicle_url(vehicle_id, tab=None):
+    """ 存完回到同一年、同一個分頁（預設的油耗分頁不放進網址） """
     year = request.form.get("year", type=int)
-    return url_for("trackers.vehicle", tracker_id=vehicle_id, year=year, _anchor=anchor)
+    tab = tab if tab and tab != tracker_views.DEFAULT_TAB else None
+    return url_for("trackers.vehicle", tracker_id=vehicle_id, year=year, tab=tab)
 
 
 def _commit(success, failure="沒有存成功，請稍後再試一次"):
@@ -110,7 +112,7 @@ def vehicles():
     trackers.sync_safely(membership.family_id, records)
     items = trackers.family_trackers(membership.family_id, trackers.VEHICLE)
     if len(items) == 1 and "list" not in request.args:
-        return redirect(url_for("trackers.vehicle", tracker_id=items[0].id))
+        return redirect(url_for("trackers.vehicle", tracker_id=items[0].id, year=request.args.get("year", type=int)))
     rows = tracker_views.grouped(membership.family_id, records, trackers.VEHICLE)
     return render_template("trackers/vehicles.html", membership=membership, can_manage=trackers.can_manage(membership),
                            items=[(item, tracker_views.vehicle_line(item, rows.get(item.id, []))) for item in items])
@@ -142,8 +144,11 @@ def vehicle(tracker_id):
     trackers.sync_safely(membership.family_id, records)
     rows = tracker_views.grouped(membership.family_id, records, trackers.VEHICLE).get(item.id, [])
     summary = tracker_views.vehicle_summary(item, rows, membership, request.args.get("year", type=int))
+    see_loan = summary.loan is not None
     return render_template(
         "trackers/vehicle.html", vehicle=item, summary=summary, membership=membership,
+        tab=tracker_views.pick_tab(request.args.get("tab"), see_loan), tabs=tracker_views.vehicle_tabs(see_loan),
+        next_due=tracker_views.short_due(summary.loan.next_unpaid.due_date) if see_loan and summary.loan.next_unpaid else None,
         can_manage=trackers.can_manage(membership), can_record=trackers.can_record(membership),
         others=[other for other in trackers.family_trackers(membership.family_id, trackers.VEHICLE) if other.id != item.id],
         today=stats_service.today().isoformat())
@@ -158,6 +163,8 @@ def _rename(template, tracker_id, endpoint, example):
     except RecordError as error:
         db.session.rollback()
         flash(str(error), "warning")
+    if template == trackers.VEHICLE:                     # 在哪個分頁改名，就回到那個分頁
+        return redirect(_vehicle_url(item.id, tracker_views.pick_tab(request.form.get("tab"), True)))
     return redirect(url_for(endpoint, tracker_id=item.id))
 
 
@@ -193,12 +200,12 @@ def add_pass(tracker_id):
             raise RecordError("找不到買套票的那張單據，請重新整理頁面")
     except RecordError as error:
         flash(str(error), "warning")
-        return redirect(_vehicle_url(item.id, "passes"))
+        return redirect(_vehicle_url(item.id, "pass"))
     db.session.add(VehiclePass(tracker_id=item.id, name=name, total=total, created_by=current_user.id,
                                bought_on=bought_on or (to_iso_date(record.invoice_date) if record else None),
                                bought_record_id=record.id if record else None))
     _commit(f"已新增套票「{name}」，共 {total} 次")
-    return redirect(_vehicle_url(item.id, "passes"))
+    return redirect(_vehicle_url(item.id, "pass"))
 
 
 @tracker_bp.route("/passes/<int:pass_id>/use", methods=["POST"])
@@ -207,18 +214,18 @@ def add_pass(tracker_id):
 def use_pass(pass_id):
     _require(trackers.can_record(g.membership))
     item = _pass_or_404(pass_id)
-    used = sum(use.count for use in item.uses)
+    used = trackers.pass_used(item)
     if used >= item.total:
         flash(f"「{item.name}」已經用完了。剩下的次數不對的話，家長可以按「改次數」", "warning")
-        return redirect(_vehicle_url(item.tracker_id, "passes"))
+        return redirect(_vehicle_url(item.tracker_id, "pass"))
     try:
         day = _day(request.form.get("used_on"), "日期", required=False) or stats_service.today().isoformat()
     except RecordError as error:
         flash(str(error), "warning")
-        return redirect(_vehicle_url(item.tracker_id, "passes"))
+        return redirect(_vehicle_url(item.tracker_id, "pass"))
     db.session.add(VehiclePassUse(pass_id=item.id, used_on=day, count=1, created_by=current_user.id))
     _commit(f"「{item.name}」用了一次，剩 {item.total - used - 1} 次")
-    return redirect(_vehicle_url(item.tracker_id, "passes"))
+    return redirect(_vehicle_url(item.tracker_id, "pass"))
 
 
 @tracker_bp.route("/passes/<int:pass_id>/adjust", methods=["POST"])
@@ -232,16 +239,16 @@ def adjust_pass(pass_id):
         remaining = _whole(request.form.get("remaining"), "剩下的次數", 0, item.total)
     except RecordError as error:
         flash(str(error), "warning")
-        return redirect(_vehicle_url(item.tracker_id, "passes"))
-    change = (item.total - sum(use.count for use in item.uses)) - remaining
+        return redirect(_vehicle_url(item.tracker_id, "pass"))
+    change = trackers.pass_remaining(item) - remaining
     if change == 0:
         flash("次數沒有變", "info")
-        return redirect(_vehicle_url(item.tracker_id, "passes"))
+        return redirect(_vehicle_url(item.tracker_id, "pass"))
     note = " ".join(str(request.form.get("note") or "").split())[:80] or None
     db.session.add(VehiclePassUse(pass_id=item.id, used_on=stats_service.today().isoformat(), count=change,
                                   is_adjustment=True, note=note, created_by=current_user.id))
     _commit(f"「{item.name}」改成剩 {remaining} 次")
-    return redirect(_vehicle_url(item.tracker_id, "passes"))
+    return redirect(_vehicle_url(item.tracker_id, "pass"))
 
 
 # ---------- 車貸 ----------
@@ -305,8 +312,12 @@ def mark_paid(installment_id):
         message = f"第 {item.number} 期改成還沒繳"
     else:
         try:
-            item.paid_on = _day(request.form.get("paid_on"), "繳費日", required=False) or stats_service.today().isoformat()
+            today = stats_service.today().isoformat()
+            item.paid_on = _day(request.form.get("paid_on"), "繳費日", required=False) or today
+            if item.paid_on > today:
+                raise RecordError("繳費日還沒到，請填已經繳的那一天")
         except RecordError as error:
+            db.session.rollback()
             flash(str(error), "warning")
             return redirect(_vehicle_url(item.tracker_id, "loan"))
         message = f"第 {item.number} 期已繳"

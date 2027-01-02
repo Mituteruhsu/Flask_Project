@@ -13,14 +13,14 @@
 {% for summary in places %}
 <section class="card" aria-labelledby="place{{ summary.place.id }}">
     <div class="card-body">
-        <h2 id="place{{ summary.place.id }}"><a href="{{ url_for('trackers.place', tracker_id=summary.place.id) }}">{{ summary.place.name }}</a></h2>
+        <h2 id="place{{ summary.place.id }}"><a class="tap-link" href="{{ url_for('trackers.place', tracker_id=summary.place.id) }}">{{ summary.place.name }}</a></h2>
         {% if summary.series %}
         <ul class="tracker-list">
             {% for series in summary.series %}
             {% set latest = series.latest %}
             <li><a class="tracker-link" href="{{ url_for('trackers.place', tracker_id=summary.place.id, _anchor='kind' ~ loop.index) }}">
                 <span><strong>{{ series.kind }}</strong><small class="d-block">最近一期 {{ latest.label }}</small></span>
-                <span class="text-end">{% if latest.usage is not none %}<strong>{{ latest.usage|num }} 度</strong>{% else %}<span class="flag">缺度數</span>{% endif %}
+                <span class="text-end tracker-figure">{% if latest.usage is not none %}<strong>{{ latest.usage|num }} 度</strong>{% else %}<span class="flag">缺度數</span>{% endif %}
                     <small class="d-block">{{ latest.amount|money if latest.amount is not none else "—" }}{% if latest.unit_price is not none %}・每度 {{ latest.unit_price|num(2) }} 元{% endif %}{% if latest.usage is not none %}・{{ change_text(series.latest_row) }}{% endif %}</small></span>
             </a></li>
             {% endfor %}
@@ -41,7 +41,7 @@
     <label class="form-label" for="placeName">名字</label>
     <div class="d-flex gap-2">
         <input id="placeName" name="name" class="form-control" maxlength="40" required autocomplete="off" placeholder="例如 老家、租的房子">
-        <button type="submit" class="btn btn-dark">新增</button>
+        <button type="submit" class="btn btn-dark btn-nowrap">新增</button>
     </div>
     <p class="form-text mb-0">帳單的交易內容有寫地點（括號裡）時會自動分好，不用新增。請不要用地址。</p>
 </form>

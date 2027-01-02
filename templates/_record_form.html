@@ -148,13 +148,19 @@
                 {{ tracker_choice("fuel", detail_state["車"], "哪一台車") }}
                 {% for f in fields["fuel"] if f.key in ("liters", "trip_km", "tm_kml") %}{{ number_input(f, f.key == "tm_kml") }}{% endfor %}
                 <details class="detail-wide detail-more">
-                    <summary class="more-toggle">單價、累計油耗</summary>
-                    <div class="detail-grid">{% for f in fields["fuel"] if f.key in ("posted_price", "cum_kml") %}{{ number_input(f) }}{% endfor %}</div>
+                    <summary class="more-toggle">單價、累計油耗、有折扣</summary>
+                    <div class="detail-grid">{% for f in fields["fuel"] if f.key in ("posted_price", "cum_kml") %}{{ number_input(f) }}{% endfor %}
+                        <label class="check-line detail-wide"><input type="checkbox" class="form-check-input" data-detail="discount"> 有折扣<small>（實付比牌價便宜，單價對不上時不用再確認）</small></label>
+                    </div>
                 </details>
             </div>
             <div class="detail-grid" data-detail-kind="maint" hidden>
                 {{ tracker_choice("maint", detail_state["車"], "哪一台車") }}
                 {% for f in fields["maint"] if f.key == "odometer" %}{{ number_input(f) }}{% endfor %}
+                <div class="detail-wide" data-pass-choice hidden>
+                    <label class="check-line"><input type="checkbox" class="form-check-input" data-use-pass> <span data-pass-label>用洗車套票</span></label>
+                    <p class="form-text mb-0" data-pass-note></p>
+                </div>
             </div>
             <div class="detail-grid" data-detail-kind="bill" hidden>
                 {{ tracker_choice("bill", detail_state["地點"], "地點") }}

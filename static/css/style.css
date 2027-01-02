@@ -246,14 +246,29 @@ html { scroll-padding-bottom: 90px; }            /* 用鍵盤跳欄位時，不�
 .detail-live { margin-top: 10px; font-weight: 700; overflow-wrap: anywhere; }
 .detail-live:empty { display: none; }
 /* 車輛、水電瓦斯頁：每一筆的高度跟著內容長，不固定列高（手機上才不會疊在一起） */
-.page-nav { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 12px; }
-.page-nav a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
+/* 車輛頁：上面一行重點數字，下面是分頁（油耗、保養、套票、車貸、總成本），一次只顯示選到的那一頁。
+   分頁列一直停在畫面上方：手機、平板在常用功能列（6+44+6+1＝57px）下面，電腦版在最上面；
+   5 個一樣寬、一行放得下 390px 的手機，不會左右捲 */
+.vehicle-head { margin-bottom: .5rem; }
+.key-figures { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 10px; font-variant-numeric: tabular-nums; }
+.key-figures div { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.key-figures dt { font-weight: 400; color: var(--ink-soft); font-size: .85rem; white-space: nowrap; }
+.key-figures dd { margin: 0; font-weight: 900; overflow-wrap: anywhere; }
+.key-figures dd small { font-weight: 700; font-size: .8rem; }
+.vehicle-tabs { --quick-nav-h: 57px; position: sticky; top: var(--quick-nav-h); z-index: 1010; margin: 0 calc(var(--bs-gutter-x, 1.5rem) * -.5) 14px; padding: 6px calc(var(--bs-gutter-x, 1.5rem) * .5); background: var(--bs-body-bg); border-bottom: 1px solid var(--line); }
+.vehicle-tabs ul { display: grid; grid-template-columns: repeat(var(--tab-count, 5), minmax(0, 1fr)); gap: 4px; margin: 0; padding: 4px; list-style: none; border-radius: 24px; background: #fff; border: 1px solid var(--line); }
+.vehicle-tabs a { display: flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 4px; border-radius: 20px; color: var(--ink); font-weight: 700; text-decoration: none; white-space: nowrap; }
+@media (hover: hover) { .vehicle-tabs a:hover { background: var(--mint-pale); } }
+.vehicle-tabs a[aria-current="page"] { background: var(--ink); color: #fff; }
+.vehicle-tabs a:focus-visible { outline: 3px solid var(--lemon); outline-offset: 1px; }
+@media (min-width: 992px) { .vehicle-tabs { --quick-nav-h: 0px; } .vehicle-tabs ul { max-width: 620px; } }
+@media (max-width: 359.98px) { .vehicle-tabs a { padding: 0 2px; font-size: .92rem; } }
 .year-nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; }
 .fill-list { margin: 0; padding: 0; list-style: none; }
 .fill-list > li { padding: 10px 0; border-bottom: 1px solid var(--line); }
 .fill-list > li:last-child { border-bottom: 0; }
 .fill-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 12px; }
-.fill-head a { display: inline-flex; align-items: center; min-height: 32px; font-weight: 700; }
+.fill-head a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
 .fill-head small { color: var(--ink-soft); overflow-wrap: anywhere; }
 .fill-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 10px; margin: 6px 0 0; font-variant-numeric: tabular-nums; }
 .fill-facts dt { font-weight: 400; color: var(--ink-soft); font-size: .82rem; }
@@ -267,6 +282,28 @@ html { scroll-padding-bottom: 90px; }            /* 用鍵盤跳欄位時，不�
 .pass-adjust { display: grid; gap: 6px; margin-top: 8px; max-width: 320px; }
 .pass-suggest { margin-top: 10px; padding: 10px 12px; border-radius: 14px; background: var(--mint-pale); }
 .loan-notice { margin: 0 0 12px; padding: 10px 14px; border-radius: 14px; background: #fff6c2; color: #4d3b00; font-weight: 700; }
+/* 點得到的文字連結（日期、計費期間、地點名…）：至少 44px 高，列不會因此變高太多（只是上下留白） */
+.tap-link { display: inline-flex; align-items: center; min-height: 44px; }
+.stack-title .tap-link, .check-list .tap-link { font-weight: 700; }
+.btn-nowrap { white-space: nowrap; flex: 0 0 auto; }
+.d-flex > .form-control { min-width: 0; }
+.check-line { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 0; font-weight: 700; }
+.check-line .form-check-input { flex: 0 0 auto; width: 1.25em; margin: 0; }
+.check-line small { font-weight: 400; color: var(--ink-soft); }
+.check-list { margin: 0; padding: 0; list-style: none; }
+.check-list > li { display: flex; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.check-list > li:last-child { border-bottom: 0; }
+.check-list > li > div { min-width: 0; overflow-wrap: anywhere; }
+.check-list .btn { flex: 0 0 auto; min-height: 44px; display: inline-flex; align-items: center; }
+.fill-flags .btn { min-height: 44px; display: inline-flex; align-items: center; }
+.month-table { font-variant-numeric: tabular-nums; }
+.month-table th, .month-table td { padding: 6px 4px; white-space: nowrap; }
+.more-fills { border-top: 1px solid var(--line); }
+.loan-next { padding: 10px 12px; border-radius: 14px; background: var(--mint-pale); }
+.paid-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.paid-form .form-control { width: auto; min-width: 0; flex: 1 1 9rem; max-width: 12rem; min-height: 44px; }
+.paid-form .btn { white-space: nowrap; min-height: 44px; }
+.flag-ok { background: var(--mint-pale); color: var(--ink); }
 .cost-total td { font-weight: 900; }
 
 /* ===== 追蹤項目頁 ===== */
@@ -276,6 +313,7 @@ html { scroll-padding-bottom: 90px; }            /* 用鍵盤跳欄位時，不�
 @media (hover: hover) { .tracker-link:hover { background: var(--mint-pale); } }
 .tracker-link strong { overflow-wrap: anywhere; }
 .tracker-link small { color: var(--ink-soft); }
+.tracker-figure { margin-left: auto; }          /* 換行到第二行時也靠右，和其他地點對齊 */
 .stat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0; }
 .stat-grid div { padding: 10px 12px; border-radius: 14px; background: var(--mint-pale); }
 .stat-grid dt { font-weight: 400; color: var(--ink-soft); font-size: .92rem; }

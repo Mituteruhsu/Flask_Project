@@ -186,6 +186,7 @@ def user_edit_invoice(invoice_id):
         trackers.save_details(updated, details, current_user.id, membership.family_id)   # 和單據在同一個交易裡
         db.session.commit()
     except RecordError as error:
+        db.session.rollback()
         return refuse(str(error), 400)
     except SQLAlchemyError:
         db.session.rollback()

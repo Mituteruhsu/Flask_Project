@@ -78,6 +78,8 @@
             {% if membership.family_role.value != 'viewer' %}
             <a class="btn btn-outline-dark btn-sm" href="{{ url_for('invoice.export_csv', **dates) }}">匯出這一年 CSV</a>
             {% endif %}
+            {% if not personal %}<a class="btn btn-outline-dark btn-sm" href="{{ url_for('trackers.vehicles', year=report.year) }}">車輛（油耗、保養）</a>
+            <a class="btn btn-outline-dark btn-sm" href="{{ url_for('trackers.utilities') }}">水電瓦斯（度數）</a>{% endif %}
         </div>
         {% else %}
         <p class="summary-text">{{ report.year }} 年還沒有可以計算的單據。</p>

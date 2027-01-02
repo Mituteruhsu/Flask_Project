@@ -64,6 +64,7 @@ class Fill:
     cum: float | None                    # 車上電腦的累計油耗 km/L
     from_text: tuple = ()
     can_edit: bool = False
+    discount: bool = False               # 使用者勾了「有折扣」：單價對不上不算待確認
 
     @property
     def paid_price(self):
@@ -80,15 +81,15 @@ class Fill:
 
     @property
     def deviation(self):
-        return tk.deviation_percent(self.tm, self.actual)
+        return tk.fuel_deviation(self.tm, self.trip_km, self.liters)      # 和表單一樣：實際油耗不先四捨五入
 
     @property
     def cum_deviation(self):
-        return tk.deviation_percent(self.cum, self.actual)
+        return tk.fuel_deviation(self.cum, self.trip_km, self.liters)
 
     @property
     def price_flag(self):
-        return tk.price_mismatch(self.amount, self.liters, self.posted_price)
+        return tk.price_mismatch(self.amount, self.liters, self.posted_price, self.discount)
 
     @property
     def per_km(self):
@@ -120,17 +121,23 @@ class MonthRow:
     amount: float
     km: float
     liters: float
+    measured: int = 0                    # 有里程、公升的次數；0 時畫面寫「缺里程」
 
     @property
     def km_per_liter(self):
-        return tk.ratio(self.km, self.liters) if self.liters else None
+        return tk.ratio(self.km, self.liters) if self.measured and self.liters else None
+
+    @property
+    def missing_km(self):
+        return self.measured == 0
 
 
 @dataclass
 class PassView:
     item: object
     used: int
-    uses: list
+    uses: list                           # 新的在前；連著單據、單據在垃圾桶裡的不列
+    last_used: str | None = None
 
     @property
     def remaining(self):
@@ -157,6 +164,12 @@ class LoanView:
     @property
     def unpaid_total(self):
         return _tidy(sum(float(item.amount) for item in self.unpaid)) or 0
+
+    @property
+    def next_unpaid(self):
+        """下一期還沒繳的（最早的應繳日）"""
+        unpaid = self.unpaid
+        return unpaid[0] if unpaid else None
 
     def paid_in(self, year):
         return _tidy(sum(float(item.amount) for item in self.paid if item.paid_on[:4] == str(year))) or 0
@@ -237,7 +250,7 @@ class VehicleSummary:
     @property
     def avg_deviation(self):
         compared = self.compared
-        return round(sum(f.deviation for f in compared) / len(compared), 1) if compared else None
+        return tk.round_half_up(sum(f.deviation for f in compared) / len(compared), 1) if compared else None
 
     @property
     def to_check(self):
@@ -261,7 +274,7 @@ def _fill(record, entry, membership):
                 to_number(values.get("liters")), to_number(values.get("trip_km")), to_number(values.get("posted_price")),
                 to_number(values.get("tm_kml")), to_number(values.get("cum_kml")),
                 tuple(key for key in values if stored.get(key) in (None, "")),
-                _can_edit(membership, record))
+                _can_edit(membership, record), values.get("discount") is True)
 
 
 def _maint(record, entry, membership):
@@ -277,7 +290,8 @@ def _can_edit(membership, record):
 
 def pass_views(vehicle):
     passes = VehiclePass.query.filter_by(tracker_id=vehicle.id, is_archived=False).order_by(VehiclePass.id).all()
-    return [PassView(item, sum(use.count for use in item.uses), list(reversed(item.uses))) for item in passes]
+    return [PassView(item, tk.pass_used(item), [use for use in reversed(item.uses) if use.counts], tk.pass_last_used(item))
+            for item in passes]
 
 
 def loan_view(vehicle, today=None):
@@ -299,7 +313,11 @@ def vehicle_summary(vehicle, rows, membership=None, year=None):
     if loan:
         years |= {int(item.due_date[:4]) for item in loan.installments}
     years = sorted(years, reverse=True) or [stats_service.today().year]
-    chosen = year if year in years else years[0]
+    # 沒指定年份時看今年（或最近有紀錄的一年），不會因為車貸排到明年就打開明年的空白頁
+    this_year = stats_service.today().year
+    chosen = year if year in years else next((item for item in years if item <= this_year), years[0])
+    if loan and chosen < stats_service.today().year:
+        loan.reminders = []              # 看以前的年份時不提醒過期沒繳（提醒只在看今年時出現）
 
     def in_year(item):
         return bool(item.day) and int(item.day[:4]) == chosen
@@ -312,6 +330,7 @@ def vehicle_summary(vehicle, rows, membership=None, year=None):
         row.amount = _tidy(row.amount + (fill.amount or 0))
         if fill.actual is not None:
             row.km, row.liters = _tidy(row.km + fill.trip_km), _tidy(row.liters + fill.liters, 3)
+            row.measured += 1
     year_maint = [item for item in maint if in_year(item)]
     measured_km = lambda items: sum(fill.trip_km for fill in items if fill.trip_km)   # noqa: E731
 
@@ -328,6 +347,28 @@ def vehicle_summary(vehicle, rows, membership=None, year=None):
         all_cost=cost(fills, maint, loan.paid_total if loan else None),
         suggested_passes=[item for item in maint if item.pass_total and item.record.id not in known][::-1],
     )
+
+
+# 車輛頁的分頁：一次只畫選到的那一頁（?tab=…），不用 JavaScript 也能切換
+VEHICLE_TABS = (("fuel", "油耗"), ("service", "保養"), ("pass", "套票"), ("loan", "車貸"), ("cost", "總成本"))
+DEFAULT_TAB = "fuel"
+
+
+def vehicle_tabs(can_see_loan):
+    """看得到的分頁 [(代號, 名稱)]：車貸只給家長"""
+    return [(key, label) for key, label in VEHICLE_TABS if key != "loan" or can_see_loan]
+
+
+def pick_tab(value, can_see_loan):
+    """網址上的 tab；不認得的、小孩要看車貸的，都回到油耗"""
+    return value if value in dict(vehicle_tabs(can_see_loan)) else DEFAULT_TAB
+
+
+def short_due(day, today=None):
+    """車貸應繳日的短寫法：今年 12/31，其他年份 2027/1/31"""
+    today = today or stats_service.today()
+    month_day = f"{int(day[5:7])}/{int(day[8:10])}"
+    return month_day if day[:4] == str(today.year) else f"{int(day[:4])}/{month_day}"
 
 
 def vehicle_line(vehicle, rows):
@@ -550,7 +591,9 @@ def record_facts(record, membership):
                  ("車上電腦油耗", _fmt(fill.tm, "km/L")),
                  ("偏差", None if fill.deviation is None else f"{'+' if fill.deviation > 0 else ''}{fill.deviation:g}%"),
                  ("累計油耗", _fmt(fill.cum, "km/L"))]
-        if fill.price_flag:
+        if fill.discount and fill.paid_price is not None:
+            facts.append(("有折扣", f"實付 {_fmt(fill.paid_price, '元/L')}"))
+        elif fill.price_flag:
             facts.append(("待確認", f"寫的單價和 金額 ÷ 公升（{_fmt(fill.paid_price, '元/L')}）差超過 1%"))
         title = "加油"
     elif kind == tk.MAINT:

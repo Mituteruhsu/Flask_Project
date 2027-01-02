@@ -96,6 +96,24 @@ function parseShopText(kind, text) {
     return {};
 }
 
+// 四捨五入到小數 digits 位（.5 一律進位、負數對稱），和 services/trackers.py 的 round_half_up 一樣，
+// 表單和車輛頁的偏差 % 才會一樣
+function roundHalfUp(value, digits = 1) {
+    const factor = 10 ** digits;
+    const result = Math.floor(Math.abs(value) * factor + 0.5 + 1e-9) / factor;
+    return result === 0 ? 0 : Math.sign(value) * result;
+}
+
+// 洗車（用套票的那一次），不是買套票；和 services/trackers.py 的 is_wash 一樣：
+// 「廠商-項目」的項目有「洗車」、沒有「套票」，而且不是「洗車13」這種有付錢的（買 13 次）
+function isWash(text, amount) {
+    const normal = (text ?? "").normalize("NFKC").split(/\s+/).filter(Boolean).join(" ");
+    const dash = normal.search(/[-－]/);
+    const item = dash >= 0 ? normal.slice(dash + 1).trim() : normal;
+    if (!item.includes("洗車") || item.includes("套票")) return false;
+    return !(/洗車\D{0,4}?\d{1,3}(?!\d)/.test(item) && (amount ?? 0) > 0);
+}
+
 function fillDatalist(id, names, before) {
     let list = document.getElementById(id);
     if (!list) {
@@ -416,7 +434,7 @@ function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, on
             const actual = trip > 0 && liters > 0 ? trip / liters : null;
             parts.push(actual ? `實際 ${formatNumber(actual, 2)} km/L` : "實際油耗：填公升和這次里程就算得出來");
             if (computer > 0) {
-                const gap = actual ? Math.round((computer - actual) / actual * 1000) / 10 : null;
+                const gap = actual ? roundHalfUp((computer - actual) / actual * 100, 1) : null;
                 parts.push(`電腦 ${formatNumber(computer, 2)}${gap === null ? "" : `（${gap > 0 ? "+" : ""}${formatNumber(gap)}%）`}`);
             }
             if (price) parts.push(`單價 ${formatNumber(price, 2)} 元/L`);
@@ -433,7 +451,7 @@ function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, on
 
     const NOTES = {
         fuel: "實際油耗＝這次里程 ÷ 公升，是我們自己算的；車上電腦的數字和實際有落差，所以兩個都列給你對照。灰字是從店名讀到的，不用再打。",
-        maint: "保養項目從店名讀（例如「某保養廠-30000公里保養」）；洗車套票到車輛頁按「用了一次」。",
+        maint: "保養項目從店名讀（例如「某保養廠-30000公里保養」）。洗車有套票時，勾「用洗車套票」就會扣一次，改單據、刪單據會還回去。",
         bill: "每度＝金額 ÷（度數＋分攤度數）。分攤度數是公共設施的用量分給每一戶，帳單上有就填。計費期間從店名讀得到時會自動帶入。",
     };
 
@@ -456,6 +474,31 @@ function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, on
         }
         find("[data-detail-live]").textContent = liveText(kind);
         find("[data-detail-note]").textContent = NOTES[kind];
+        refreshPass(kind);
+    }
+
+    // 洗車：這台車有還沒用完的套票時，出現「用洗車套票（剩 N 次）」；新的單據金額是 0 時預先勾好
+    const passChoice = find("[data-pass-choice]");
+    let linkedPass = null;                         // 編輯：這張單據已經用了哪張套票
+    let isEditing = false;
+    let passTouched = false;
+    passChoice?.querySelector("[data-use-pass]").addEventListener("change", () => { passTouched = true; });
+
+    function refreshPass(kind) {
+        if (!passChoice) return;
+        const amount = readNumber(field("推算總金額"));
+        const select = detailBlock("maint").querySelector("[data-detail-tracker]");
+        const vehicleId = select ? Number(select.value) : (detailState["車"]?.[0]?.id ?? null);
+        const passes = (detailState["套票"] ?? []).filter((item) => vehicleId === null || item.vehicle_id === vehicleId);
+        const chosen = passes.find((item) => item.id === linkedPass) ?? passes.find((item) => item.remaining > 0);
+        passChoice.hidden = !(kind === "maint" && chosen && isWash(field("店名")?.value, amount));
+        if (passChoice.hidden) return;
+        passChoice.dataset.passId = chosen.id;
+        const checkbox = passChoice.querySelector("[data-use-pass]");
+        if (!passTouched) checkbox.checked = chosen.id === linkedPass || (!isEditing && amount === 0);
+        passChoice.querySelector("[data-pass-label]").textContent = `用洗車套票（剩 ${chosen.remaining} 次）`;
+        passChoice.querySelector("[data-pass-note]").textContent =
+            `${chosen.name}${chosen.last_used ? `・上次用 ${chosen.last_used}` : ""}。次數不對的話，家長可以到車輛頁改。`;
     }
 
     // 送出的「明細」：不是這三種時不送（伺服器就不會動）
@@ -464,10 +507,15 @@ function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, on
         if (!kind) return undefined;
         const values = {};
         for (const input of detailBlock(kind).querySelectorAll("[data-detail]")) {
-            values[input.dataset.detail] = input.type === "number" ? readNumber(input) : (input.value || null);
+            values[input.dataset.detail] = input.type === "number" ? readNumber(input)
+                : input.type === "checkbox" ? (input.checked || null) : (input.value || null);
         }
         const tracker = detailBlock(kind).querySelector("[data-detail-tracker]");
-        return { kind, tracker_id: tracker ? Number(tracker.value) : null, values };
+        const payload = { kind, tracker_id: tracker ? Number(tracker.value) : null, values };
+        if (kind === "maint" && passChoice && !passChoice.hidden) {   // 沒有出現時不送：伺服器照舊
+            payload.use_pass = passChoice.querySelector("[data-use-pass]").checked ? Number(passChoice.dataset.passId) : null;
+        }
+        return payload;
     }
 
     form.refreshPicks = () => {
@@ -656,8 +704,11 @@ function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, on
             if (fromText.has(input.dataset.detail)) {
                 if (input.type === "number") input.dataset.serverHint = value;
                 else if (input.type === "date") { input.value = value; autoFilled.add(input.dataset.detail); }
-            } else input.value = value;
+            } else if (input.type === "checkbox") input.checked = value === true;
+            else input.value = value;
         }
+        isEditing = true;
+        linkedPass = saved.use_pass ?? null;
         const tracker = detailBlock(saved.kind).querySelector("[data-detail-tracker]");
         if (tracker && saved.tracker_id && [...tracker.options].some((option) => option.value === String(saved.tracker_id))) {
             tracker.value = String(saved.tracker_id);

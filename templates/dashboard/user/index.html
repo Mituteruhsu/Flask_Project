@@ -41,7 +41,7 @@
 {# 車貸不是單據，不算進這裡的花費；7 天內要繳或過期沒繳時提醒一行（只給家長） #}
 {% if not personal %}
 {% for vehicle, item, days in loan_reminders(membership) %}
-<p class="loan-notice" role="status">車貸：{{ vehicle.name }}第 {{ item.number }} 期 {{ item.amount|float|money }}，{% if days < 0 %}已經過了應繳日 {{ -days }} 天{% elif days == 0 %}今天要繳{% else %}{{ days }} 天後要繳{% endif %}。<a href="{{ url_for('trackers.vehicle', tracker_id=vehicle.id, _anchor='loan') }}">看車貸</a></p>
+<p class="loan-notice" role="status">車貸：{{ vehicle.name }}第 {{ item.number }} 期 {{ item.amount|float|money }}，{% if days < 0 %}已經過了應繳日 {{ -days }} 天{% elif days == 0 %}今天要繳{% else %}{{ days }} 天後要繳{% endif %}。<a class="tap-link" href="{{ url_for('trackers.vehicle', tracker_id=vehicle.id, tab='loan') }}">看車貸</a></p>
 {% endfor %}
 {% endif %}
 

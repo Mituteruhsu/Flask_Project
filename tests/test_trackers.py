@@ -174,7 +174,9 @@ def test_existing_records_show_up_without_any_setup(dad):
     assert vehicles() == [(vehicles()[0][0], "我的車")]
     text = dad.get(page.headers["Location"]).get_data(as_text=True)
     assert text.count('class="fill-facts"') == len(fuels) == 9                # 沒有「只列 10 筆」，全部都在
-    assert "30000公里保養" in text and "某有線電視" not in text
+    assert "某有線電視" not in text
+    service = dad.get(page.headers["Location"] + "?tab=service").get_data(as_text=True)
+    assert "30000公里保養" in service and "某有線電視" not in service
     assert "記到" not in text and "建立追蹤項目" not in text
     util = dad.get("/utilities").get_data(as_text=True)
     assert "某有線電視" not in util and "電" in util and "缺度數" in util
@@ -435,7 +437,7 @@ def test_maintenance_per_year_and_wash_pass(dad):
     with app.app_context():
         uses = [(use.count, use.is_adjustment, use.note) for use in VehiclePassUse.query.order_by(VehiclePassUse.id)]
     assert uses == [(1, False, None), (1, False, None), (-1, True, "多扣了一次")]
-    page = dad.get(f"/vehicles/{vehicle_id}").get_data(as_text=True)
+    page = dad.get(f"/vehicles/{vehicle_id}?tab=pass").get_data(as_text=True)
     assert "剩 12/13" in page and "用了一次" in page and "改次數" in page
     with app.app_context():
         assert invoice_service.get_family_invoices(family_id()).__len__() == 3        # 沒有新增 NT$0 的單據
@@ -492,9 +494,10 @@ def test_children_and_viewers_do_not_see_the_loan(dad):
     sync()
     vehicle_id = vehicles()[0][0]
     dad.post(f"/vehicles/{vehicle_id}/loan", data={"due_date": "2026-12-31", "amount": 25000, "note": "頭期款"})
-    assert "頭期款" in dad.get(f"/vehicles/{vehicle_id}").get_data(as_text=True)
+    assert "頭期款" in dad.get(f"/vehicles/{vehicle_id}?tab=loan").get_data(as_text=True)
     for client in (kid, grandma):
-        page = client.get(f"/vehicles/{vehicle_id}").get_data(as_text=True)
+        page = "".join(client.get(f"/vehicles/{vehicle_id}?tab={tab}").get_data(as_text=True)
+                       for tab in ("fuel", "loan", "cost"))
         assert "頭期款" not in page and 'id="loan"' not in page and "車貸（已繳）" not in page
         assert "車貸" not in client.get("/user/").get_data(as_text=True)
         assert client.post(f"/vehicles/{vehicle_id}/loan", data={"due_date": "2026-12-31", "amount": 1}).status_code == 403
@@ -638,3 +641,318 @@ def test_migration_converts_phase_one_trackers_and_is_rerunnable(dad):
 def _latest_id():
     with app.app_context():
         return db.session.scalar(db.select(db.func.max(TrackerEntry.invoice_record_id)))
+
+
+# ==================== 真的瀏覽器看過以後的修正（2027-01） ====================
+def _pass(client, total=5, name="洗車"):
+    vehicle_id = vehicles()[0][0]
+    client.post(f"/vehicles/{vehicle_id}/passes", data={"name": name, "total": total})
+    with app.app_context():
+        return VehiclePass.query.order_by(VehiclePass.id.desc()).first().id
+
+
+def _remaining(pass_id):
+    with app.app_context():
+        return trackers.pass_remaining(db.session.get(VehiclePass, pass_id))
+
+
+def test_is_wash_tells_a_wash_from_buying_a_pass():
+    assert trackers.is_wash("某洗車場-洗車", 0) and trackers.is_wash("洗車", 200)
+    assert trackers.is_wash("某洗車場-洗車12", 0)                              # 第 12 次用套票，0 元
+    assert not trackers.is_wash("某洗車場-洗車13", 8000)                      # 買 13 次的套票
+    assert not trackers.is_wash("某洗車場-洗車套票", 0)
+    assert not trackers.is_wash("某洗車場-換機油", 500)                        # 廠商名字有洗車不算
+    import shutil
+    import subprocess
+    from pathlib import Path
+    if shutil.which("node"):                                                   # 表單的 isWash 和這裡一樣
+        js = (Path(__file__).resolve().parents[1] / "static" / "js" / "record-form.js").read_text(encoding="utf-8")
+        source = js[js.index("function isWash"):js.index("function fillDatalist")]
+        cases = [["某洗車場-洗車", 0], ["洗車", 200], ["某洗車場-洗車12", 0], ["某洗車場-洗車13", 8000],
+                 ["某洗車場-洗車套票", 0], ["某洗車場-換機油", 500], ["某洗車場－洗車 ３", 0], ["", 0]]
+        script = source + f"console.log(JSON.stringify({json.dumps(cases, ensure_ascii=False)}.map(([t, a]) => isWash(t, a))));"
+        output = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout
+        assert json.loads(output) == [trackers.is_wash(text, amount) for text, amount in cases]
+
+
+def test_saving_a_wash_uses_the_pass_and_editing_or_deleting_gives_it_back(dad):
+    maint("dad", "2026-01-12", 5000, "某洗車場-洗車5")
+    sync()
+    pass_id = _pass(dad)
+    with app.app_context():
+        membership = User.query.filter_by(username="dad").one().family_memberships[0]
+        state = trackers.form_state(membership)
+    assert state["套票"] == [{"id": pass_id, "vehicle_id": vehicles()[0][0], "name": "洗車", "remaining": 5,
+                             "last_used": None}]
+    reply = keep(dad, total=0, sub="維修保養", day="2026-02-03", shop="某洗車場-洗車",
+                 明細={"kind": "maint", "tracker_id": None, "values": {}, "use_pass": pass_id})
+    assert reply.get_json()["success"] is True
+    record = _latest_id()
+    assert _remaining(pass_id) == 4
+    with app.app_context():
+        [use] = VehiclePassUse.query.all()
+        assert (use.invoice_record_id, use.from_record, use.used_on, use.count) == (record, True, "2026-02-03", 1)
+    page = dad.get(f"/user/invoices/{record}/edit")
+    assert form_content(page)["明細"]["use_pass"] == pass_id and "data-pass-choice" in page.text
+    assert "上次用 2026-02-03" in dad.get(f"/vehicles/{vehicles()[0][0]}?tab=pass").get_data(as_text=True)
+    # 取消勾選 → 還回去；再勾 → 扣回來；改日期 → 使用日跟著改
+    content = form_content(page)
+    assert edit_invoice(dad, record, 明細={**content["明細"], "use_pass": None}).status_code == 200
+    assert _remaining(pass_id) == 5
+    assert edit_invoice(dad, record, 開立日期="2026-02-04", 明細={**content["明細"], "use_pass": pass_id}).status_code == 200
+    assert _remaining(pass_id) == 4
+    with app.app_context():
+        assert VehiclePassUse.query.one().used_on == "2026-02-04"
+    assert edit_invoice(dad, record).status_code == 200                       # 沒動勾選：照舊
+    assert _remaining(pass_id) == 4
+    # 刪單據 → 還回去；從垃圾桶復原 → 又算
+    dad.post(f"/user/invoices/{record}/delete")
+    assert _remaining(pass_id) == 5
+    dad.post(f"/user/invoices/{record}/restore")
+    assert _remaining(pass_id) == 4
+    # 改成不是洗車 → 還回去
+    assert edit_invoice(dad, record, 店名="某保養廠-換機油").status_code == 200
+    assert _remaining(pass_id) == 5
+    with app.app_context():
+        assert VehiclePassUse.query.count() == 0
+
+
+def test_a_used_up_or_foreign_pass_is_refused_and_nothing_is_saved(dad):
+    maint("dad", "2026-01-12", 5000, "某洗車場-洗車5")
+    sync()
+    pass_id = _pass(dad, total=1)
+    dad.post(f"/passes/{pass_id}/adjust", data={"remaining": 0})
+    with app.app_context():
+        before = len(invoice_service.get_family_invoices(family_id()))
+    reply = keep(dad, total=0, sub="維修保養", shop="某洗車場-洗車",
+                 明細={"kind": "maint", "values": {}, "use_pass": pass_id})
+    assert reply.status_code == 400 and "用完" in reply.get_json()["message"]
+    with app.app_context():
+        assert len(invoice_service.get_family_invoices(family_id())) == before
+    other = add_user("lin", "林家", FamilyRole.PARENT)
+    assert keep(other, total=0, sub="維修保養", shop="某洗車場-洗車",
+                明細={"kind": "maint", "values": {}, "use_pass": pass_id}).status_code == 400
+    assert keep(dad, total=0, sub="維修保養", shop="某洗車場-洗車",
+                明細={"kind": "maint", "values": {}, "use_pass": "x"}).status_code == 400
+
+
+def test_deleting_an_installment_asks_first_and_paid_day_can_be_picked(dad):
+    fuel("dad", "2026-06-01", 1000)
+    sync()
+    vehicle_id = vehicles()[0][0]
+    dad.post(f"/vehicles/{vehicle_id}/loan", data={"due_date": "2026-10-31", "amount": 25000, "count": 3})
+    with app.app_context():
+        ids = [item.id for item in VehicleLoanInstallment.query.order_by(VehicleLoanInstallment.id)]
+    page = dad.get(f"/vehicles/{vehicle_id}?tab=loan").get_data(as_text=True)
+    assert 'data-confirm="確定要刪除第 1 期車貸嗎？' in page
+    assert "已繳 0/3 期、剩 NT$ 75,000" in unescape(page) and "下一期：第 1 期" in page
+    assert page.count('name="paid_on"') == 3 and 'value="2026-12-31"' in page     # 預設今天，可以改
+    dad.post(f"/loan/{ids[0]}/paid", data={"paid_on": "2026-11-02"})
+    dad.post(f"/loan/{ids[1]}/paid", data={"paid_on": "2027-02-01"})             # 還沒到的日子不行
+    with app.app_context():
+        assert [item.paid_on for item in VehicleLoanInstallment.query.order_by(VehicleLoanInstallment.id)] == [
+            "2026-11-02", None, None]
+    page = unescape(dad.get(f"/vehicles/{vehicle_id}?tab=loan").get_data(as_text=True))
+    assert "已繳 1/3 期、剩 NT$ 50,000" in page and "下一期：第 2 期" in page
+
+
+def test_earlier_years_do_not_warn_about_overdue_installments(dad):
+    fuel("dad", "2025-06-01", 1000)
+    fuel("dad", "2026-06-01", 1000)
+    sync()
+    vehicle_id = vehicles()[0][0]
+    dad.post(f"/vehicles/{vehicle_id}/loan", data={"due_date": "2025-12-01", "amount": 1000})
+    assert vehicle_summary(year=2025, membership_of="dad").loan.reminders == []
+    assert len(vehicle_summary(year=2026, membership_of="dad").loan.reminders) == 1
+    assert "已經過了" not in dad.get(f"/vehicles/{vehicle_id}?year=2025&tab=loan").get_data(as_text=True)
+    assert "已經過了" in dad.get(f"/vehicles/{vehicle_id}?year=2026&tab=loan").get_data(as_text=True)
+
+
+def test_months_without_km_say_so(dad):
+    fuel("dad", "2026-01-05", 900, km=300, liters=30)
+    fuel("dad", "2026-02-10", 600, text="測試加油站:95無鉛汽油20L")
+    summary = vehicle_summary()
+    january, february = summary.months
+    assert not january.missing_km and january.km_per_liter == 10
+    assert february.missing_km and february.km_per_liter is None
+    page = dad.get(f"/vehicles/{vehicles()[0][0]}").get_data(as_text=True)
+    assert "缺里程" in page and not re.search(r"[>\s]0 km", page) and "— km/L" not in page
+
+
+def test_the_form_sets_up_vehicles_and_places_before_any_page_is_opened(dad):
+    fuel("dad", "2026-01-05", 900, text="站:300KM/30L/$30/車A")
+    fuel("dad", "2026-01-06", 900, text="站:200KM/20L/$30/車B")
+    bill("dad", "2026-03-01", 1200, "某電力公司(表甲)-2026/01/01-2026/02/28")
+    assert vehicles() == [] and places() == []                                  # 還沒打開車輛、水電瓦斯頁
+    page = dad.get("/invoice/upload").get_data(as_text=True)
+    state = json.loads(re.search(r'id="formDetails">(.*?)</script>', page, re.S).group(1))
+    assert [item["name"] for item in state["車"]] == ["我的車", "我的車2"]
+    assert [item["name"] for item in state["地點"]] == ["表甲"]
+    dad.get("/invoice/upload")                                                  # 再打開一次不會多建
+    assert len(vehicles()) == 2 and len(places()) == 1
+
+
+def test_the_year_overview_links_to_vehicles_and_utilities(dad):
+    fuel("dad", "2026-01-05", 900)
+    page = dad.get("/user/?year=2026").get_data(as_text=True)
+    assert 'href="/vehicles?year=2026"' in page and 'href="/utilities"' in page
+    sync()
+    assert dad.get("/vehicles?year=2026").headers["Location"].endswith("year=2026")
+
+
+def test_deviation_rounds_the_same_way_on_the_form_and_the_vehicle_page(dad):
+    assert trackers.round_half_up(0.25) == 0.3 and trackers.round_half_up(-0.25) == -0.3
+    assert trackers.round_half_up(8.45) == 8.5 and trackers.round_half_up(0.04) == 0
+    # 以前先把實際油耗四捨五入成 9.77 再算，會得到 25.9%；表單算的是 26.0%
+    assert trackers.fuel_deviation(12.3, 250, 25.6) == 26.0
+    record = fuel("dad", "2026-01-05", 640, km=250, liters=25.6, price=25)
+    sync()
+    with app.app_context():
+        entry = TrackerEntry.query.filter_by(invoice_record_id=record).one()
+        entry.values = json.dumps({"tm_kml": 12.3})
+        db.session.commit()
+    assert vehicle_summary().fills[0].deviation == 26.0
+    assert "+26%" in dad.get(f"/vehicles/{vehicles()[0][0]}").get_data(as_text=True)
+    from pathlib import Path
+    js = (Path(__file__).resolve().parents[1] / "static" / "js" / "record-form.js").read_text(encoding="utf-8")
+    assert "roundHalfUp((computer - actual) / actual * 100, 1)" in js
+    import shutil
+    import subprocess
+    if shutil.which("node"):                                                   # JS 的 roundHalfUp 和 Python 的一樣
+        source = js[js.index("function roundHalfUp"):js.index("// 洗車（用套票的那一次）")]
+        values = [0.25, -0.25, 8.45, 25.95, -3.85, 0.04, 12.349999, 100 / 3, (12.3 - 250 / 25.6) / (250 / 25.6) * 100]
+        script = source + f"console.log(JSON.stringify({json.dumps(values)}.map((v) => roundHalfUp(v, 1))));"
+        output = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout
+        assert json.loads(output) == [trackers.round_half_up(value, 1) for value in values]
+
+
+def test_a_fuel_record_marked_as_discounted_is_no_longer_to_check(dad):
+    shop = FUEL_TEXT.format(km=300, liters=30, price=31)                       # 金額 ÷ 公升＝30，寫 31
+    keep(dad, total=900, shop=shop, 明細={"kind": "fuel", "values": {}})
+    record = _latest_id()
+    assert vehicle_summary().to_check and vehicle_summary().fills[0].price_flag
+    content = form_content(dad.get(f"/user/invoices/{record}/edit"))
+    assert edit_invoice(dad, record, 明細={**content["明細"], "values": {"discount": True}}).status_code == 200
+    assert stored(record)[2] == {"discount": True}
+    summary = vehicle_summary()
+    assert summary.to_check == [] and not summary.fills[0].price_flag and summary.fills[0].discount
+    page = dad.get(f"/vehicles/{vehicles()[0][0]}").get_data(as_text=True)
+    assert "有折扣" in page and "待確認" not in page
+    assert form_content(dad.get(f"/user/invoices/{record}/edit"))["明細"]["values"]["discount"] is True
+    assert trackers.parse_values("fuel", {"discount": "evil"}) == {}
+    assert trackers.parse_values("fuel", {"discount": "true"}) == {"discount": True}
+
+
+def test_tap_targets_and_buttons_that_do_not_wrap():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    css = (root / "static" / "css" / "style.css").read_text(encoding="utf-8")
+    assert ".fill-head a { display: inline-flex; align-items: center; min-height: 44px;" in css
+    assert ".tap-link { display: inline-flex; align-items: center; min-height: 44px; }" in css
+    for name in ("vehicles.html", "utilities.html"):
+        assert 'class="btn btn-dark btn-nowrap">新增' in (root / "templates" / "trackers" / name).read_text(encoding="utf-8")
+
+
+# ==================== 車輛頁的分頁 ====================
+SECTIONS = {"fuel": 'id="fuel"', "service": 'id="maint"', "pass": 'id="passes"', "loan": 'id="loan"', "cost": 'id="cost"'}
+
+
+def _car_with_everything(client):
+    fuel("dad", "2026-06-01", 1000, km=400, liters=40)
+    maint("dad", "2026-06-02", 2000, "某保養廠-換機油")
+    sync()
+    vehicle_id = vehicles()[0][0]
+    client.post(f"/vehicles/{vehicle_id}/loan", data={"due_date": "2027-01-31", "amount": 25000, "count": 2})
+    return vehicle_id
+
+
+def _tab_links(page):
+    nav = re.search(r'<nav class="vehicle-tabs".*?</nav>', page, re.S).group(0)
+    return re.findall(r'<a href="([^"]+)"( aria-current="page")?>([^<]+)</a>', unescape(nav))
+
+
+def test_each_tab_shows_only_its_own_section_and_fuel_is_the_default(dad):
+    vehicle_id = _car_with_everything(dad)
+    for tab, marker in SECTIONS.items():
+        page = dad.get(f"/vehicles/{vehicle_id}?tab={tab}").get_data(as_text=True)
+        assert marker in page, tab
+        assert [other for other, mark in SECTIONS.items() if mark in page] == [tab]
+        assert [label for _, current, label in _tab_links(page) if current] == [dict(tracker_views.VEHICLE_TABS)[tab]]
+    for path in (f"/vehicles/{vehicle_id}", f"/vehicles/{vehicle_id}?tab=evil"):
+        page = dad.get(path).get_data(as_text=True)
+        assert [tab for tab, mark in SECTIONS.items() if mark in page] == ["fuel"]
+    # 重點數字（不用切分頁）：今年油錢、實際油耗、下期車貸
+    page = unescape(dad.get(f"/vehicles/{vehicle_id}?tab=cost").get_data(as_text=True))
+    figures = re.search(r'<dl class="key-figures".*?</dl>', page, re.S).group(0)
+    assert "NT$ 1,000" in figures and "10" in figures and "下期車貸" in figures and "2027/1/31" in figures
+
+
+def test_tab_links_are_real_links_that_keep_the_year(dad):
+    vehicle_id = _car_with_everything(dad)
+    links = _tab_links(dad.get(f"/vehicles/{vehicle_id}?year=2026&tab=pass").get_data(as_text=True))
+    assert [label for _, _, label in links] == ["油耗", "保養", "套票", "車貸", "總成本"]
+    assert [href for href, _, _ in links] == [f"/vehicles/{vehicle_id}?year=2026&tab={tab}"
+                                              for tab in ("fuel", "service", "pass", "loan", "cost")]
+    page = dad.get(f"/vehicles/{vehicle_id}?tab=service").get_data(as_text=True)
+    assert 'href="#' not in page.split('<nav class="vehicle-tabs"')[1].split("</nav>")[0]
+
+
+def test_children_have_no_loan_tab_and_fall_back_to_fuel(dad):
+    kid = add_user("kid", FAMILY, FamilyRole.CHILD)
+    vehicle_id = _car_with_everything(dad)
+    page = kid.get(f"/vehicles/{vehicle_id}?tab=loan").get_data(as_text=True)
+    assert [label for _, _, label in _tab_links(page)] == ["油耗", "保養", "套票", "總成本"]
+    assert 'id="fuel"' in page and 'id="loan"' not in page and "車貸" not in page
+    assert [label for _, current, label in _tab_links(page) if current] == ["油耗"]
+    cost = kid.get(f"/vehicles/{vehicle_id}?tab=cost").get_data(as_text=True)
+    assert 'id="cost"' in cost and "油錢＋保養" in cost and "車貸" not in cost
+    assert "車貸（已繳）" in dad.get(f"/vehicles/{vehicle_id}?tab=cost").get_data(as_text=True)
+
+
+def test_links_elsewhere_point_to_tabs_not_anchors(dad):
+    vehicle_id = _car_with_everything(dad)
+    dad.post(f"/vehicles/{vehicle_id}/loan", data={"due_date": "2026-12-31", "amount": 100})
+    overview = unescape(dad.get("/user/").get_data(as_text=True))
+    assert f'href="/vehicles/{vehicle_id}?tab=loan">看車貸' in overview and "#loan" not in overview
+    with app.app_context():
+        records = {record.sub_category: record.id for record in invoice_service.get_family_invoices(family_id())}
+    assert f'href="/vehicles/{vehicle_id}?tab=fuel"' in dad.get(f"/invoice/{records['油錢']}").get_data(as_text=True)
+    assert f'href="/vehicles/{vehicle_id}?tab=service"' in dad.get(f"/invoice/{records['維修保養']}").get_data(as_text=True)
+    page = dad.get(f"/vehicles/{vehicle_id}?year=2026&tab=service").get_data(as_text=True)
+    year_nav = re.search(r'<nav class="year-nav".*?</nav>', page, re.S)
+    if year_nav:                                                              # 換年份時留在同一個分頁
+        assert all("tab=service" in href for href in re.findall(r'href="([^"]+)"', year_nav.group(0)))
+
+
+def test_forms_come_back_to_the_same_tab(dad):
+    vehicle_id = _car_with_everything(dad)
+    reply = dad.post(f"/vehicles/{vehicle_id}/passes", data={"name": "洗車", "total": 5, "year": 2026})
+    assert reply.headers["Location"] == f"/vehicles/{vehicle_id}?year=2026&tab=pass"
+    with app.app_context():
+        pass_id = VehiclePass.query.one().id
+        installment = VehicleLoanInstallment.query.order_by(VehicleLoanInstallment.id).first().id
+    for path, data in ((f"/passes/{pass_id}/use", {}), (f"/passes/{pass_id}/adjust", {"remaining": 2})):
+        assert dad.post(path, data=data).headers["Location"] == f"/vehicles/{vehicle_id}?tab=pass"
+    for path, data in ((f"/vehicles/{vehicle_id}/loan", {"due_date": "", "amount": 1}),
+                       (f"/loan/{installment}/paid", {"paid_on": "2026-12-01"}),
+                       (f"/loan/{installment}/delete", {})):
+        assert dad.post(path, data=data).headers["Location"] == f"/vehicles/{vehicle_id}?tab=loan", path
+    reply = dad.post(f"/vehicles/{vehicle_id}/rename", data={"name": "家裡的車", "tab": "cost"})
+    assert reply.headers["Location"] == f"/vehicles/{vehicle_id}?tab=cost"
+    assert dad.post(f"/vehicles/{vehicle_id}/rename", data={"name": "家裡的車", "tab": "x"}).headers["Location"] == \
+        f"/vehicles/{vehicle_id}"
+    page = dad.get(f"/vehicles/{vehicle_id}?tab=cost").get_data(as_text=True)
+    assert '<input type="hidden" name="tab" value="cost">' in page
+
+
+def test_the_tab_bar_sticks_under_the_quick_nav_and_fits_a_phone():
+    from pathlib import Path
+    css = (Path(__file__).resolve().parents[1] / "static" / "css" / "style.css").read_text(encoding="utf-8")
+    rule = css[css.index(".vehicle-tabs {"):]
+    assert "position: sticky; top: var(--quick-nav-h)" in rule and "--quick-nav-h: 57px" in rule
+    assert "--quick-nav-h: 0px" in rule                                          # 電腦版沒有常用功能列
+    assert "grid-template-columns: repeat(var(--tab-count, 5), minmax(0, 1fr))" in rule
+    assert ".vehicle-tabs a { display: flex; align-items: center; justify-content: center; min-height: 44px;" in rule
+    # 常用功能列 = 上下 6px + 44px + 下框 1px
+    assert ".quick-nav ul { display: flex; gap: 6px; margin-block: 0; padding-block: 6px;" in css
+    assert ".quick-nav a { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px;" in css
