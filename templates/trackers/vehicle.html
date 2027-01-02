@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "trackers/_parts.html" import year_nav, rename, record_link, fill_link %}
+{% block main_class %}tracker-page{% endblock %}
 {% block title %}{{ vehicle.name }} - 車輛{% endblock %}
 
 {% macro money_or_dash(value) %}{{ value|money if value is not none else "—" }}{% endmacro %}
@@ -26,7 +27,7 @@
         <div><dt>單價</dt><dd>{{ fill.unit_price|num(2) }}{% if fill.unit_price is not none %} 元/L{% endif %}</dd></div>
         <div><dt>實際油耗</dt><dd>{{ fill.actual|num(2) }}{% if fill.actual is not none %} km/L{% endif %}</dd></div>
         <div><dt>車上電腦</dt><dd>{{ fill.tm|num(2) }}{% if fill.tm is not none %} km/L{% endif %}</dd></div>
-        <div><dt>偏差</dt><dd>{{ fill.deviation|signed }}</dd></div>
+        <div><dt>偏差</dt><dd>{{ fill.deviation|signed }}{% if fill.deviation is not none %}<small class="d-block gap-word">{{ fill.deviation|gap_word }}</small>{% endif %}</dd></div>
         {% if fill.cum is not none %}<div><dt>累計油耗</dt><dd>{{ fill.cum|num(2) }} km/L</dd></div>{% endif %}
     </dl>
     {% if fill.price_flag or fill.missing or fill.discount %}
@@ -44,7 +45,7 @@
 <div class="page-head vehicle-head">
     <div>
         <h1 class="page-title">{{ vehicle.name }}</h1>
-        <span class="text-muted small">{{ summary.year }} 年{% if others %}・<a class="tap-link" href="{{ url_for('trackers.vehicles', list=1) }}">其他 {{ others|length }} 台車</a>{% endif %}</span>
+        <span class="head-note">{{ summary.year }} 年{% if others %}・<a class="inline-tap" href="{{ url_for('trackers.vehicles', list=1) }}">其他 {{ others|length }} 台車</a>{% endif %}</span>
     </div>
     <a href="{{ url_for('user.user_index') }}" class="btn btn-outline-dark btn-sm">回花費總覽</a>
 </div>
@@ -57,6 +58,8 @@
 </dl>
 {# 分頁：一直停在畫面上方（手機在常用功能列下面），一次只顯示選到的那一頁 #}
 <nav class="vehicle-tabs" aria-label="{{ vehicle.name }}的項目">
+    {# 往下捲的時候也看得到是哪台車、哪一年 #}
+    <p class="tabs-context">{{ vehicle.name }}・{{ summary.year }} 年</p>
     <ul style="--tab-count: {{ tabs|length }}">
         {% for key, label in tabs %}
         <li><a href="{{ url_for('trackers.vehicle', tracker_id=vehicle.id, year=summary.year if 'year' in request.args else none, tab=key) }}"{% if key == tab %} aria-current="page"{% endif %}>{{ label }}</a></li>
@@ -76,8 +79,14 @@
             <div><dt>平均單價</dt><dd>{{ summary.avg_price|num(2) }} <small>元/L</small></dd></div>
             <div><dt>每公里</dt><dd>{{ summary.per_km|num(2) }} <small>元</small></dd></div>
         </dl>
-        <p class="chart-note"><strong>實際油耗是我們自己算的：</strong>這次里程 ÷ 公升（每次加油 trip 歸零）。車上電腦的油耗和實際有落差，所以另外算給你對照；偏差＝(電腦 − 實際) ÷ 實際{% if summary.avg_deviation is not none %}，{{ summary.compared|length }} 次平均 {{ summary.avg_deviation|signed }}（電腦平均 {{ summary.tm_average|num(2) }}、實際平均 {{ summary.actual_average|num(2) }} km/L）{% endif %}。</p>
-        <p class="chart-note">{{ summary.year }} 年 {{ summary.fills|length }} 次加油，共 {{ summary.total_amount|money }}，跑了 {{ summary.total_km|num(0) }} 公里。全年油耗＝里程加起來 ÷ 公升加起來。{% if summary.missing_tm %}{{ summary.missing_tm }} 次還沒有車上電腦的數字{% if can_record %}，可以<a class="tap-link" href="{{ url_for('trackers.import_upload') }}">從試算表一次補</a>{% endif %}。{% endif %}</p>
+        {% if summary.avg_deviation is not none %}
+        <p class="chart-note gap-line"><strong>{{ summary.avg_deviation|gap_word }}</strong>：{{ summary.compared|length }} 次平均 {{ summary.avg_deviation|signed }}（電腦平均 {{ summary.tm_average|num(2) }}、實際平均 {{ summary.actual_average|num(2) }} km/L）</p>
+        {% endif %}
+        <details class="fuel-explain">
+            <summary class="more-toggle">油耗怎麼算？</summary>
+            <p class="chart-note"><strong>實際油耗是我們自己算的：</strong>這次里程 ÷ 公升（每次加油 trip 歸零）。車上電腦的油耗和實際有落差，所以另外算給你對照；偏差＝(電腦 − 實際) ÷ 實際，正的是車上電腦偏高、負的是偏低。全年油耗＝里程加起來 ÷ 公升加起來。</p>
+        </details>
+        <p class="chart-note">{{ summary.year }} 年 {{ summary.fills|length }} 次加油，共 {{ summary.total_amount|money }}，跑了 {{ summary.total_km|num(0) }} 公里。{% if summary.missing_tm %}{{ summary.missing_tm }} 次還沒有車上電腦的數字{% if can_record %}，可以<a class="inline-tap" href="{{ url_for('trackers.import_upload') }}">從試算表一次補</a>{% endif %}。{% endif %}</p>
         {% else %}
         <p class="empty">{{ summary.year }} 年還沒有油錢單據。記單據時分類選「交通」、小項選「油錢」，就會出現在這裡。</p>
         {% endif %}
@@ -132,7 +141,7 @@
         <h2 id="checkTitle">待確認 <small class="text-muted fw-normal fs-6">{{ to_check|length }} 筆</small></h2>
         <ul class="check-list mb-0">
             {% for fill in to_check %}
-            <li><div>{{ record_link(fill.record, fill.can_edit, fill.day or "日期讀不到") }}
+            <li><div>{{ record_link(fill.record, fill.can_edit, fill.day or "日期讀不到", inline=True) }}
                 {% if fill.price_flag %}寫的單價 {{ fill.posted_price|num(2) }} 元/L，金額 ÷ 公升＝{{ fill.paid_price|num(2) }} 元/L，差超過 1%（可能打錯字；有折扣的話在單據勾「有折扣」）。{% endif %}
                 {% if fill.liters is none %}交易內容讀不到公升。{% endif %}{% if fill.trip_km is none %}交易內容讀不到這次里程。{% endif %}</div>
                 {{ fill_link(fill.record, fill.can_edit) }}</li>
@@ -155,7 +164,8 @@
             <li>
                 <div class="fill-head">
                     <span>{{ record_link(item.record, item.can_edit, item.day or "日期讀不到") }}<small class="d-block">{{ item.item or "沒有寫項目" }}{% if item.vendor %}・{{ item.vendor }}{% endif %}{% if item.odometer %}・{{ item.odometer|num(0) }} km{% endif %}</small></span>
-                    <strong>{{ money_or_dash(item.amount) }}</strong>
+                    {% if item.paid_by_pass %}<strong class="pass-paid">用套票<small class="d-block">{{ item.pass_name }}</small></strong>
+                    {% else %}<strong>{{ money_or_dash(item.amount) }}</strong>{% endif %}
                 </div>
             </li>
             {% endfor %}
@@ -323,14 +333,16 @@
             <tr><td class="stack-title">保養</td><td data-label="{{ summary.year }} 年" class="amount">{{ summary.year_cost.maint|money }}</td><td data-label="全部" class="amount">{{ summary.all_cost.maint|money }}</td></tr>
             {% if summary.loan is not none %}<tr><td class="stack-title">車貸（已繳）</td><td data-label="{{ summary.year }} 年" class="amount">{{ summary.year_cost.loan|money }}</td><td data-label="全部" class="amount">{{ summary.all_cost.loan|money }}</td></tr>{% endif %}
             <tr class="cost-total"><td class="stack-title">合計</td><td data-label="{{ summary.year }} 年" class="amount">{{ summary.year_cost.total|money }}</td><td data-label="全部" class="amount">{{ summary.all_cost.total|money }}</td></tr>
-            <tr><td class="stack-title">每公里</td><td data-label="{{ summary.year }} 年" class="amount">{{ summary.year_cost.per_km|num(2) }} 元</td><td data-label="全部" class="amount">{{ summary.all_cost.per_km|num(2) }} 元</td></tr>
+            <tr><td class="stack-title">每公里{% if summary.loan is not none %}<small class="d-block fw-normal">含車貸</small>{% endif %}</td><td data-label="{{ summary.year }} 年" class="amount">{{ summary.year_cost.per_km|num(2) }} 元</td><td data-label="全部" class="amount">{{ summary.all_cost.per_km|num(2) }} 元</td></tr>
+            {% if summary.loan is not none %}<tr><td class="stack-title">每公里<small class="d-block fw-normal">油錢＋保養（不含車貸）</small></td><td data-label="{{ summary.year }} 年" class="amount">{{ summary.year_cost.running_per_km|num(2) }} 元</td><td data-label="全部" class="amount">{{ summary.all_cost.running_per_km|num(2) }} 元</td></tr>{% endif %}
             </tbody>
         </table>
-        <p class="chart-note">總成本＝{% if summary.loan is not none %}已繳的車貸＋{% endif %}油錢＋保養；每公里＝合計 ÷ 有記里程的公里數。{% if summary.loan is not none %}車貸不算進花費總覽。{% endif %}</p>
+        {% if summary.loan is not none %}<p class="cost-loan-note" role="note"><strong>花費總覽不含車貸。</strong>車貸不是單據，只算進這裡的總成本；花費總覽的油錢、保養和這裡一樣。</p>{% endif %}
+        <p class="chart-note">總成本＝{% if summary.loan is not none %}已繳的車貸＋{% endif %}油錢＋保養；每公里＝金額 ÷ 有記里程的公里數。</p>
     </div>
 </section>
 
 {% endif %}
 
-{% if can_manage %}{{ rename('trackers.rename_vehicle', vehicle, '我的車', tab) }}{% endif %}
+{% if can_manage %}{{ rename('trackers.rename_vehicle', vehicle, '我的車', tab, summary.year if 'year' in request.args else none) }}{% endif %}
 {% endblock %}

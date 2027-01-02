@@ -447,18 +447,23 @@ class _Assigner:
         self.places = family_trackers(family_id, PLACE)
         self.bills = []           # [(place_id, company, kind, start, end)]
 
-    def default_vehicle(self):
+    def default_vehicle(self, user_id=None):
+        """這個人上次選的車；沒有時是家裡第一台（沒有車時建立「我的車」）"""
         active = [vehicle for vehicle in self.vehicles if not vehicle.is_archived]
+        last = last_vehicle_id(user_id, self.family_id) if user_id and len(active) > 1 else None
+        chosen = next((vehicle for vehicle in active if vehicle.id == last), None)
+        if chosen:
+            return chosen
         if active:
             return active[0]
         vehicle = add_tracker(self.family_id, self.owner, VEHICLE)
         self.vehicles.append(vehicle)
         return vehicle
 
-    def vehicle_for(self, record, kind):
+    def vehicle_for(self, record, kind, user_id=None):
         alias = parse_fuel_text(record.shop_name).alias if kind == FUEL else None
         if not alias:
-            return self.default_vehicle()
+            return self.default_vehicle(user_id)
         for vehicle in self.vehicles:
             if alias in settings_of(vehicle).get("aliases", []):
                 return vehicle
@@ -482,6 +487,11 @@ class _Assigner:
             for place in self.places:
                 if text.label in settings_of(place).get("labels", []):
                     return place
+            for place in self.places:                    # 使用者把地點取成和括號一樣的名字
+                if not place.is_archived and place.name == text.label:
+                    _set_settings(place, {**settings_of(place),
+                                          "labels": settings_of(place).get("labels", []) + [text.label]})
+                    return place
             place = add_tracker(self.family_id, self.owner, PLACE, place_name_for(text.label, self.places),
                                 {"labels": [text.label]})
             self.places.append(place)
@@ -498,6 +508,23 @@ class _Assigner:
         place = add_tracker(self.family_id, self.owner, PLACE)
         self.places.append(place)
         return place
+
+
+def place_has_label(place, label):
+    """這個地點是不是店名括號裡寫的那個（記過的括號，或名字一樣）"""
+    return label in settings_of(place).get("labels", []) or place.name == label
+
+
+def last_vehicle_id(user_id, family_id):
+    """這個人最近一次存油錢、保養明細時選的車（家裡的、還在用的）；沒有時 None"""
+    if not user_id or family_id is None:
+        return None
+    return db.session.scalar(
+        db.select(TrackerEntry.tracker_id).join(Tracker, Tracker.id == TrackerEntry.tracker_id)
+        .where(TrackerEntry.created_by == user_id, TrackerEntry.is_deleted.is_(False),
+               TrackerEntry.kind.in_((FUEL, MAINT)), Tracker.template == VEHICLE,
+               Tracker.is_archived.is_(False), _in_family(family_id))
+        .order_by(TrackerEntry.updated_at.desc(), TrackerEntry.id.desc()).limit(1))
 
 
 def sync_family(family_id, records=None, owner_user_id=None):
@@ -695,6 +722,11 @@ def _parse_use_pass(payload, kind, tracker, membership):
     return item
 
 
+def uses_pass_for_free(form, amount):
+    """0 元、勾了用套票的單據（例如套票洗車）"""
+    return isinstance(form, DetailForm) and form.use_pass not in (None, UNCHANGED) and to_number(amount) == 0
+
+
 def _apply_pass_use(record, form, kind, user_id):
     """洗車單據勾了「用洗車套票」就扣一次、連著這張單據；取消勾選、改成不是洗車時還回去"""
     uses = linked_uses(record)
@@ -762,16 +794,20 @@ def save_details(record, form, user_id, family_id):
     if form is UNCHANGED or kind is None or form.kind != kind or family_id is None:
         return entry
     tracker = form.tracker
-    if tracker is None and entry is not None and entry.tracker and entry.tracker.template == template_for(kind):
+    label = parse_bill_text(record.shop_name, record.sub_category).label if kind == BILL else None
+    if tracker is None and entry is not None and entry.tracker and entry.tracker.template == template_for(kind) \
+            and not (label and not place_has_label(entry.tracker, label)):     # 店名的括號改成別的地點：重新分
         tracker = entry.tracker
     if tracker is None:
         assigner = _Assigner(family_id, user_id)
-        tracker = assigner.place_for(record) if kind == BILL else assigner.vehicle_for(record, kind)
+        tracker = assigner.place_for(record) if kind == BILL else assigner.vehicle_for(record, kind, user_id)
     parsed = parsed_values(record, kind)
     values = {key: value for key, value in form.values.items() if parsed.get(key) != value}
     if entry is None:
         entry = TrackerEntry(invoice_record_id=record.id, created_by=user_id)
         db.session.add(entry)
+    elif entry.created_by is None:                       # 匯入、自動分的：第一個存明細的人算是他選的（下次預設這台車）
+        entry.created_by = user_id
     entry.tracker_id, entry.kind, entry.source = tracker.id, kind, USER if values else (entry.source or TEXT)
     entry.entry_date = to_iso_date(record.invoice_date)
     entry.is_deleted, entry.deleted_at = False, None
@@ -822,11 +858,16 @@ def form_state(membership):
         return None
     family_id = membership.family_id
     ensure_family_trackers(family_id)
+    cars = family_trackers(family_id, VEHICLE, False)
+    last = last_vehicle_id(membership.user_id, family_id) if len(cars) > 1 else None
     return {
-        "車": [{"id": tracker.id, "name": tracker.name} for tracker in family_trackers(family_id, VEHICLE, False)],
+        "車": [{"id": tracker.id, "name": tracker.name, "aliases": settings_of(tracker).get("aliases", [])}
+              for tracker in cars],
+        "預設車": last if any(tracker.id == last for tracker in cars) else (cars[0].id if cars else None),
         "套票": [{"id": item.id, "vehicle_id": item.tracker_id, "name": item.name, "remaining": pass_remaining(item),
                 "last_used": pass_last_used(item)} for item in family_passes(family_id)],
-        "地點": [{"id": tracker.id, "name": tracker.name} for tracker in family_trackers(family_id, PLACE, False)],
+        "地點": [{"id": tracker.id, "name": tracker.name, "labels": settings_of(tracker).get("labels", [])}
+                for tracker in family_trackers(family_id, PLACE, False)],
         "規則": {kind: {"category": category, "subs": list(subs)} for kind, (category, subs) in RULES.items()},
         "種類": list(UTILITY_KINDS),
     }

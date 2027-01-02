@@ -165,7 +165,7 @@ def _rename(template, tracker_id, endpoint, example):
         flash(str(error), "warning")
     if template == trackers.VEHICLE:                     # 在哪個分頁改名，就回到那個分頁
         return redirect(_vehicle_url(item.id, tracker_views.pick_tab(request.form.get("tab"), True)))
-    return redirect(url_for(endpoint, tracker_id=item.id))
+    return redirect(url_for(endpoint, tracker_id=item.id, year=request.form.get("year", type=int)))
 
 
 @tracker_bp.route("/vehicles/<int:tracker_id>/rename", methods=["POST"])
@@ -495,3 +495,13 @@ def signed(value):
         return "—"
     text = num(abs(value))
     return f"+{text}%" if value > 0 else (f"−{text}%" if value < 0 else "0%")
+
+
+@tracker_bp.app_template_filter("gap_word")
+def gap_word(value):
+    """ 偏差的白話：電腦比實際高 →「車上電腦偏高」，低 →「車上電腦偏低」，0 →「和實際一樣」，沒有 → "" """
+    if value is None:
+        return ""
+    if value == 0:
+        return "和實際一樣"
+    return "車上電腦偏高" if value > 0 else "車上電腦偏低"

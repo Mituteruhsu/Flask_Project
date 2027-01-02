@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% block main_class %}tracker-page{% endblock %}
 {% block title %}水電瓦斯{% endblock %}
 
 {% macro change_text(row) %}{% if row and row.change is not none %}{% if row.change == 0 %}和去年一樣{% else %}比去年{{ '多' if row.change > 0 else '少' }} {{ row.change|abs }}%{% endif %}{% elif row %}沒有去年的資料{% endif %}{% endmacro %}

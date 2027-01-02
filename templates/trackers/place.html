@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "trackers/_parts.html" import year_nav, rename, record_link, fill_link %}
+{% block main_class %}tracker-page{% endblock %}
 {% block title %}{{ place.name }} - 水電瓦斯{% endblock %}
 
 {% block content %}
@@ -54,5 +55,5 @@
     <p class="chart-note">之後會考慮上傳帳單照片自動讀度數，現在請點計費期間進單據補填。</p>
 </details>
 
-{% if can_manage %}{{ rename('trackers.rename_place', place, '老家') }}{% endif %}
+{% if can_manage %}{{ rename('trackers.rename_place', place, '老家', year=summary.year if 'year' in request.args else none) }}{% endif %}
 {% endblock %}

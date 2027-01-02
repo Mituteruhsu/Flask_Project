@@ -956,3 +956,194 @@ def test_the_tab_bar_sticks_under_the_quick_nav_and_fits_a_phone():
     # 常用功能列 = 上下 6px + 44px + 下框 1px
     assert ".quick-nav ul { display: flex; gap: 6px; margin-block: 0; padding-block: 6px;" in css
     assert ".quick-nav a { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px;" in css
+
+
+# ==================== 第二次真的瀏覽器看過以後的修正（2027-01，66e84bd） ====================
+def _form_state(page):
+    return json.loads(re.search(r'id="formDetails">(.*?)</script>', page, re.S).group(1))
+
+
+def _run_js(names, call):
+    """把 record-form.js 最上面幾個函式拿出來用 node 跑（沒有 node 時回傳 None）"""
+    import shutil
+    import subprocess
+    from pathlib import Path
+    if not shutil.which("node"):
+        return None
+    js = (Path(__file__).resolve().parents[1] / "static" / "js" / "record-form.js").read_text(encoding="utf-8")
+    source = js[js.index("const NUMBER"):js.index("function fillDatalist")]
+    output = subprocess.run(["node", "-e", source + f"console.log(JSON.stringify({call}));"],
+                            capture_output=True, text=True, check=True).stdout
+    return json.loads(output)
+
+
+RENT_BILL = "某電力公司(租屋處)-2026/01/01-2026/02/28"
+
+
+def test_a_bill_goes_to_the_place_its_label_names_not_the_first_one(dad):
+    bill("dad", "2026-01-05", 1000, "某自來水(表甲)-2025/11/01-2025/12/31")
+    bill("dad", "2026-01-06", 900, "某電力公司(租屋處)-2025/11/01-2025/12/31")
+    sync()
+    (first_id, first), (rent_id, rent) = places()
+    assert (first, rent) == ("表甲", "租屋處")
+    state = _form_state(dad.get("/invoice/upload").get_data(as_text=True))
+    assert [(item["id"], item["labels"]) for item in state["地點"]] == [(first_id, ["表甲"]), (rent_id, ["租屋處"])]
+    # 表單：找得到一樣的地點就預選它；找不到、沒有括號 → 「依店名自動分」（空的值），不是第一個地點
+    picked = _run_js(["placeFor"], "[{t}].map((shop) => placeFor({places}, shop))".format(
+        t=", ".join(json.dumps(text, ensure_ascii=False) for text in (
+            RENT_BILL, "某電力公司（租屋處）-x", "某電力公司(老家)-2026/01/01-2026/02/28", "某電力公司-2026/01/01", "")),
+        places=json.dumps(state["地點"], ensure_ascii=False)))
+    if picked is not None:
+        assert picked == [rent_id, rent_id, None, None, None]
+    page = dad.get("/invoice/upload").get_data(as_text=True)
+    assert '<option value="">依店名自動分（新地點）</option>' in page
+    # 伺服器：沒有選（自動分）→ 照括號；括號是新的地點 → 建立，不會算到第一個地點
+    assert keep(dad, total=1500, sub="水電", category="HOUSING", day="2026-03-01", shop=RENT_BILL,
+                明細={"kind": "bill", "tracker_id": None, "values": {}}).get_json()["success"] is True
+    assert stored(_latest_id())[3] == rent_id
+    assert keep(dad, total=1400, sub="水電", category="HOUSING", day="2026-03-02",
+                shop="某電力公司(老家)-2026/01/01-2026/02/28",
+                明細={"kind": "bill", "tracker_id": None, "values": {}}).get_json()["success"] is True
+    old_home = stored(_latest_id())[3]
+    assert old_home not in (first_id, rent_id) and dict(places())[old_home] == "老家"
+    # 自己選的地點照選的存
+    assert keep(dad, total=1300, sub="水電", category="HOUSING", day="2026-03-03", shop=RENT_BILL,
+                明細={"kind": "bill", "tracker_id": first_id, "values": {}}).get_json()["success"] is True
+    record = _latest_id()
+    assert stored(record)[3] == first_id
+    # 編輯時改了括號、地點選「自動分」→ 跟著括號換，不留在原本的地點
+    content = form_content(dad.get(f"/user/invoices/{record}/edit"))
+    assert content["明細"]["tracker_id"] == first_id
+    assert edit_invoice(dad, record, 店名="某電力公司(老家)-2026/01/01-2026/02/28",
+                        明細={**content["明細"], "tracker_id": None}).status_code == 200
+    assert stored(record)[3] == old_home
+
+
+def test_a_place_named_like_the_label_is_found_too(dad):
+    bill("dad", "2026-01-05", 1000, "某自來水-2025/11/01-2025/12/31")             # 沒有括號 → 地點一
+    sync()
+    [(place_id, _)] = places()
+    dad.post(f"/utilities/{place_id}/rename", data={"name": "租屋處"})
+    assert keep(dad, total=900, sub="水電", category="HOUSING", day="2026-03-01", shop=RENT_BILL,
+                明細={"kind": "bill", "tracker_id": None, "values": {}}).get_json()["success"] is True
+    assert stored(_latest_id())[3] == place_id and len(places()) == 1
+
+
+def test_with_two_cars_the_form_picks_the_car_this_person_used_last(dad):
+    mom = add_user("mom", FAMILY, FamilyRole.PARENT)
+    fuel("dad", "2026-01-05", 900, text="站:300KM/30L/$30/車A")
+    fuel("dad", "2026-01-06", 900, text="站:200KM/20L/$30/車B")
+    sync()
+    (car_a, _), (car_b, _) = vehicles()
+    state = _form_state(dad.get("/invoice/upload").get_data(as_text=True))
+    assert state["預設車"] == car_a                                                # 還沒選過：第一台
+    assert keep(dad, total=500, sub="維修保養", day="2026-02-01", shop="某保養廠-換機油",
+                明細={"kind": "maint", "tracker_id": car_b, "values": {}}).get_json()["success"] is True
+    page = dad.get("/invoice/upload").get_data(as_text=True)
+    assert _form_state(page)["預設車"] == car_b
+    assert f'<option value="{car_b}" selected>' in page and "tracker-pick" in page    # 兩台車：選單明顯、預選上次的
+    assert _form_state(mom.get("/invoice/upload").get_data(as_text=True))["預設車"] == car_a   # 每個人自己的
+    # 沒送車（舊的頁面）：伺服器也用這個人上次選的車
+    assert keep(dad, total=600, sub="維修保養", day="2026-02-02", shop="某保養廠-換雨刷",
+                明細={"kind": "maint", "tracker_id": None, "values": {}}).get_json()["success"] is True
+    assert stored(_latest_id())[3] == car_b
+    # 油錢店名最後有代號時，照代號選車
+    picked = _run_js(["carFor"], "[carFor({cars}, '站:300KM/30L/$30/車A', 'fuel', {b}), carFor({cars}, '站:300KM/30L', 'fuel', {b}),"
+                     " carFor({cars}, '某保養廠-換機油/車A', 'maint', {b})]".format(
+                         cars=json.dumps(state["車"], ensure_ascii=False), b=car_b))
+    if picked is not None:
+        assert picked == [car_a, car_b, car_b]
+
+
+def test_renaming_keeps_the_year_and_the_tab(dad):
+    fuel("dad", "2025-06-01", 900)
+    fuel("dad", "2026-06-01", 900)
+    bill("dad", "2025-03-01", 1000, "某自來水(表甲)-2025/01/01-2025/02/28")
+    bill("dad", "2026-03-01", 1000, "某自來水(表甲)-2026/01/01-2026/02/28")
+    sync()
+    vehicle_id = vehicles()[0][0]
+    page = dad.get(f"/vehicles/{vehicle_id}?year=2025&tab=cost").get_data(as_text=True)
+    rename = page[page.index(f'action="/vehicles/{vehicle_id}/rename"'):]
+    assert '<input type="hidden" name="year" value="2025">' in rename.split("</form>")[0]
+    reply = dad.post(f"/vehicles/{vehicle_id}/rename", data={"name": "家裡的車", "tab": "cost", "year": 2025})
+    assert reply.headers["Location"] == f"/vehicles/{vehicle_id}?year=2025&tab=cost"
+    place_id = places()[0][0]
+    page = dad.get(f"/utilities/{place_id}?year=2025").get_data(as_text=True)
+    assert '<input type="hidden" name="year" value="2025">' in page.split(f'action="/utilities/{place_id}/rename"')[1].split("</form>")[0]
+    assert dad.post(f"/utilities/{place_id}/rename", data={"name": "老家", "year": 2025}).headers["Location"] == \
+        f"/utilities/{place_id}?year=2025"
+
+
+def test_two_free_pass_washes_on_the_same_day_are_not_called_duplicates(dad):
+    maint("dad", "2026-01-12", 5000, "某洗車場-洗車5")
+    sync()
+    pass_id = _pass(dad)
+    wash = {"kind": "maint", "tracker_id": None, "values": {}, "use_pass": pass_id}
+    for _ in range(2):
+        reply = keep(dad, total=0, sub="維修保養", day="2026-02-03", shop="某洗車場-洗車", 明細=wash)
+        assert reply.status_code == 200 and reply.get_json()["success"] is True
+    assert _remaining(pass_id) == 3
+    # 有付錢的、或沒用套票的，同一天同金額還是會問
+    paid = {"total": 300, "sub": "維修保養", "day": "2026-02-04", "shop": "某洗車場-洗車", "明細": {**wash, "use_pass": None}}
+    assert keep(dad, **paid).status_code == 200
+    reply = keep(dad, **paid)
+    assert reply.status_code == 409 and reply.get_json()["needs_confirm"] is True
+    assert not trackers.uses_pass_for_free(trackers.UNCHANGED, 0)
+
+
+def test_the_maintenance_list_says_a_wash_was_paid_by_the_pass(dad):
+    maint("dad", "2026-01-12", 5000, "某洗車場-洗車5")
+    sync()
+    pass_id = _pass(dad, name="洗車10次")
+    keep(dad, total=0, sub="維修保養", day="2026-02-03", shop="某洗車場-洗車",
+         明細={"kind": "maint", "tracker_id": None, "values": {}, "use_pass": pass_id})
+    keep(dad, total=0, sub="維修保養", day="2026-02-05", shop="某洗車場-洗車",
+         明細={"kind": "maint", "tracker_id": None, "values": {}, "use_pass": None}, 已確認=True)
+    page = unescape(dad.get(f"/vehicles/{vehicles()[0][0]}?year=2026&tab=service").get_data(as_text=True))
+    used = re.findall(r'<strong class="pass-paid">用套票<small class="d-block">([^<]+)</small></strong>', page)
+    assert used == ["洗車10次"]
+    items = page.split('id="maint"')[1].split("</section>")[0]
+    assert items.count("NT$ 0") == 1                                          # 沒勾套票的那次還是寫 NT$ 0
+    assert "NT$ 5,000" in items
+
+
+def test_tap_areas_inline_links_and_the_card_link(dad):
+    from pathlib import Path
+    css = (Path(__file__).resolve().parents[1] / "static" / "css" / "style.css").read_text(encoding="utf-8")
+    assert ".inline-tap { display: inline; padding-block: 12px; margin-block: -12px;" in css   # 行高不變
+    assert ".fill-head { display: flex; flex-wrap: nowrap;" in css and ".fill-head > strong { flex: 0 0 auto; margin-left: auto;" in css
+    page = dad.get("/invoice/upload").get_data(as_text=True)
+    assert '<a class="tap-link" href="/account/cards" target="_blank">管理信用卡（開新分頁）</a>' in page
+    fuel("dad", "2026-06-01", 1000, km=400, liters=40, price=99)              # 單價對不上 → 待確認
+    sync()
+    vehicle_id = vehicles()[0][0]
+    dad.post(f"/vehicles/{vehicle_id}/loan", data={"due_date": "2026-12-31", "amount": 100})
+    page = dad.get(f"/vehicles/{vehicle_id}").get_data(as_text=True)
+    checks = page.split('class="check-list')[1].split("</ul>")[0]
+    assert 'class="inline-tap"' in checks and 'class="tap-link"' not in checks
+    assert 'class="inline-tap" href="/vehicles/import"' in page
+    assert 'class="inline-tap" href="/vehicles/' in dad.get("/user/").get_data(as_text=True)    # 首頁車貸提醒
+
+
+def test_fuel_page_explains_in_plain_words_and_cost_without_the_loan(dad):
+    shop = FUEL_TEXT.format(km=400, liters=40, price=25)
+    keep(dad, total=1000, shop=shop, day="2026-06-01", 明細={"kind": "fuel", "tracker_id": None, "values": {"tm_kml": 11}})
+    maint("dad", "2026-06-02", 1000, "某保養廠-換機油")
+    sync()
+    vehicle_id = vehicles()[0][0]
+    page = unescape(dad.get(f"/vehicles/{vehicle_id}?year=2026").get_data(as_text=True))
+    assert '<details class="fuel-explain">' in page and "車上電腦偏高" in page     # 11 vs 10 km/L：+10%
+    assert '<p class="tabs-context">我的車・2026 年</p>' in page                    # 捲下去也看得到年份
+    assert 'class="container py-4 tracker-page"' in page                         # 長輩看的字級只套在追蹤頁
+    dad.post(f"/vehicles/{vehicle_id}/loan", data={"due_date": "2026-06-05", "amount": 4000})
+    with app.app_context():
+        installment = VehicleLoanInstallment.query.one().id
+    dad.post(f"/loan/{installment}/paid", data={"paid_on": "2026-06-05"})
+    cost = unescape(dad.get(f"/vehicles/{vehicle_id}?year=2026&tab=cost").get_data(as_text=True))
+    assert "花費總覽不含車貸" in cost and "油錢＋保養（不含車貸）" in cost
+    assert "15 元" in cost and "5 元" in cost                                   # 6000÷400、2000÷400
+    with app.app_context():
+        assert tracker_views.Cost(1000, 1000, 4000, 400).running_per_km == 5
+    assert trackers.deviation_percent(11, 10) > 0
+    from routes.tracker_bp import gap_word
+    assert (gap_word(3), gap_word(-1), gap_word(0), gap_word(None)) == ("車上電腦偏高", "車上電腦偏低", "和實際一樣", "")

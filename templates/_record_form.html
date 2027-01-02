@@ -78,7 +78,7 @@
                         <option value="{{ new_card }}" data-new-card>＋ 新增信用卡</option>
                     </optgroup>
                 </select>
-                <p class="form-text mb-0"><a href="{{ url_for('account.cards') }}" target="_blank">管理信用卡（開新分頁）</a></p>
+                <p class="form-text mb-0"><a class="tap-link" href="{{ url_for('account.cards') }}" target="_blank">管理信用卡（開新分頁）</a></p>
                 {# 繳費週期跟付款方式無關：刷卡、現金付的帳單也可以選 #}
                 <div class="cycle-field mt-2">
                     <label class="form-label mb-0 text-nowrap">固定帳單？</label>
@@ -133,12 +133,23 @@
             <input type="number" step="any" min="0" inputmode="decimal" class="form-control" data-detail="{{ f.key }}" placeholder="可以不填">
         </div>
         {% endmacro %}
+        {# 車：兩台以上才要選，預設是這個人上次選的車。地點：一律可以選，預設看店名括號（例如「(租屋處)」）
+           找到一樣的地點；找不到時「依店名自動分」，伺服器照括號找或建立地點，不會偷偷算到第一個地點 #}
         {% macro tracker_choice(kind, items, label) %}
-        {% if items|length > 1 %}
-        <div class="detail-wide">
+        {% if kind == "bill" and items %}
+        <div class="detail-wide tracker-pick">
             <label class="form-label">{{ label }}</label>
-            <select class="form-select" data-detail-tracker>
+            <select class="form-select" data-detail-tracker data-auto-place>
+                <option value="">依店名自動分（新地點）</option>
                 {% for item in items %}<option value="{{ item.id }}">{{ item.name }}</option>{% endfor %}
+            </select>
+            <p class="form-text mb-0" data-place-note></p>
+        </div>
+        {% elif items|length > 1 %}
+        <div class="detail-wide tracker-pick">
+            <label class="form-label">{{ label }}</label>
+            <select class="form-select" data-detail-tracker data-vehicle-pick>
+                {% for item in items %}<option value="{{ item.id }}"{% if item.id == detail_state["預設車"] %} selected{% endif %}>{{ item.name }}</option>{% endfor %}
             </select>
         </div>
         {% elif items %}<p class="detail-wide form-text mb-0">{{ label }}：{{ items[0].name }}</p>{% endif %}

@@ -96,6 +96,37 @@ function parseShopText(kind, text) {
     return {};
 }
 
+// 帳單店名括號裡的地點（「某電力公司(租屋處)-2026/01/01-…」→「租屋處」），和 services/trackers.py 的 _BILL_HEAD 一樣
+function billLabel(text) {
+    const normal = (text ?? "").normalize("NFKC").split(/\s+/).filter(Boolean).join(" ");
+    const match = normal.match(/^\s*([^(（\-－]*?)\s*(?:[(（]([^)）]*)[)）])?\s*(?:[-－]|$)/);
+    return match?.[2]?.trim().slice(0, 40) || null;
+}
+
+// 油錢店名最後一段的車子代號（「…/30L/$30/車A」→「車A」），和 services/trackers.py 的 parse_fuel_text 一樣
+function fuelAlias(text) {
+    const normal = (text ?? "").normalize("NFKC").trim();
+    const colon = normal.indexOf(":");
+    const segments = (colon >= 0 ? normal.slice(colon + 1) : normal).split("/").map((part) => part.trim());
+    const last = segments.length > 1 ? segments[segments.length - 1] : "";
+    const whole = (pattern) => new RegExp(`^(?:${pattern.source})$`, pattern.flags).test(last);
+    if (!last || whole(FUEL_PATTERNS.trip_km) || whole(FUEL_PATTERNS.liters) || last.startsWith("$")
+        || /^\d+(?:\.\d+)?\s*元\s*\/\s*(?:L|公升)$/i.test(last) || !/[\p{L}\p{N}_]/u.test(last)) return null;
+    return last.toUpperCase().slice(0, 20);
+}
+
+// 帳單要預選的地點：店名括號寫的和地點名字或記過的括號一樣的那個；找不到（或沒有括號）時 null＝「依店名自動分」
+function placeFor(places, shop) {
+    const label = billLabel(shop);
+    return (label && (places ?? []).find((item) => item.name === label || (item.labels ?? []).includes(label))?.id) ?? null;
+}
+
+// 油錢、保養要預選的車：油錢店名最後的代號對得到就選那台，不然是 fallback（這個人上次選的車）
+function carFor(cars, shop, kind, fallback) {
+    const alias = kind === "fuel" ? fuelAlias(shop) : null;
+    return (alias && (cars ?? []).find((item) => (item.aliases ?? []).includes(alias))?.id) ?? fallback ?? null;
+}
+
 // 四捨五入到小數 digits 位（.5 一律進位、負數對稱），和 services/trackers.py 的 round_half_up 一樣，
 // 表單和車輛頁的偏差 % 才會一樣
 function roundHalfUp(value, digits = 1) {
@@ -472,9 +503,32 @@ function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, on
                 input.options[0].textContent = parsed.kind ? `看店名（${parsed.kind}）` : "看店名";
             }
         }
+        refreshTracker(kind);
         find("[data-detail-live]").textContent = liveText(kind);
         find("[data-detail-note]").textContent = NOTES[kind];
         refreshPass(kind);
+    }
+
+    // 車和地點：店名改了就重新預選（使用者自己選的，店名沒變就不動）
+    // 地點：括號寫的地點找得到就選它，找不到選「依店名自動分（新地點）」，伺服器照括號找或建立，不會算到第一個地點
+    // 車：油錢店名最後的代號對得到就選那台，不然是這個人上次選的車（預設車）
+    const trackerShop = {};
+    function refreshTracker(kind) {
+        const select = detailBlock(kind)?.querySelector("[data-detail-tracker]");
+        if (!select) return;
+        const shop = field("店名")?.value ?? "";
+        if (trackerShop[kind] === shop) return;
+        trackerShop[kind] = shop;
+        if (kind === "bill") {
+            const placeId = placeFor(detailState["地點"], shop);
+            select.value = placeId === null ? "" : String(placeId);
+            const label = billLabel(shop);
+            const note = detailBlock(kind).querySelector("[data-place-note]");
+            if (note) note.textContent = label && placeId === null ? `店名寫「${label}」，存的時候會新增這個地點。` : "";
+            return;
+        }
+        const wanted = String(carFor(detailState["車"], shop, kind, detailState["預設車"]) ?? "");
+        if ([...select.options].some((option) => option.value === wanted)) select.value = wanted;
     }
 
     // 洗車：這台車有還沒用完的套票時，出現「用洗車套票（剩 N 次）」；新的單據金額是 0 時預先勾好
@@ -488,7 +542,7 @@ function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, on
         if (!passChoice) return;
         const amount = readNumber(field("推算總金額"));
         const select = detailBlock("maint").querySelector("[data-detail-tracker]");
-        const vehicleId = select ? Number(select.value) : (detailState["車"]?.[0]?.id ?? null);
+        const vehicleId = select ? Number(select.value) : (detailState["預設車"] ?? detailState["車"]?.[0]?.id ?? null);
         const passes = (detailState["套票"] ?? []).filter((item) => vehicleId === null || item.vehicle_id === vehicleId);
         const chosen = passes.find((item) => item.id === linkedPass) ?? passes.find((item) => item.remaining > 0);
         passChoice.hidden = !(kind === "maint" && chosen && isWash(field("店名")?.value, amount));
@@ -511,7 +565,7 @@ function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, on
                 : input.type === "checkbox" ? (input.checked || null) : (input.value || null);
         }
         const tracker = detailBlock(kind).querySelector("[data-detail-tracker]");
-        const payload = { kind, tracker_id: tracker ? Number(tracker.value) : null, values };
+        const payload = { kind, tracker_id: tracker && tracker.value ? Number(tracker.value) : null, values };
         if (kind === "maint" && passChoice && !passChoice.hidden) {   // 沒有出現時不送：伺服器照舊
             payload.use_pass = passChoice.querySelector("[data-use-pass]").checked ? Number(passChoice.dataset.passId) : null;
         }
@@ -712,6 +766,7 @@ function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, on
         const tracker = detailBlock(saved.kind).querySelector("[data-detail-tracker]");
         if (tracker && saved.tracker_id && [...tracker.options].some((option) => option.value === String(saved.tracker_id))) {
             tracker.value = String(saved.tracker_id);
+            trackerShop[saved.kind] = field("店名")?.value ?? "";   // 原本存的地點、車：店名沒改就不動
         }
     }
     showSaveButton(saveText);

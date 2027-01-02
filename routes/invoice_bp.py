@@ -203,7 +203,9 @@ def save_invoice():
                        else "家人已經存過這張發票，不用再存一次")
             return refuse(message, 409, detail_url=detail_url(duplicate))
         if data.get("已確認") is not True:
-            similar = invoice_service.find_similar(
+            # 用套票的 0 元洗車：同一天洗兩次也是兩次，不用問是不是重複
+            free_wash = trackers.uses_pass_for_free(details, record["total_amount"])
+            similar = None if free_wash else invoice_service.find_similar(
                 current_user.id, membership, kind, number, day, record["total_amount"])
             questions = [ask_about_date(day), similar and _ask_about(similar, membership, day)]
             if any(questions):

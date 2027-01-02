@@ -112,6 +112,12 @@ class Maint:
     amount: float | None
     pass_total: int | None
     can_edit: bool = False
+    pass_name: str | None = None         # 這張單據用了哪張套票（例如「洗車」）；沒用時 None
+
+    @property
+    def paid_by_pass(self):
+        """用套票、沒有另外付錢：清單寫「用套票」，不寫 NT$ 0"""
+        return self.pass_name is not None and not self.amount
 
 
 @dataclass
@@ -189,6 +195,16 @@ class Cost:
     @property
     def per_km(self):
         return tk.ratio(self.total, self.km)
+
+    @property
+    def running(self):
+        """油錢＋保養（不含車貸）"""
+        return _tidy(self.fuel + self.maint)
+
+    @property
+    def running_per_km(self):
+        """每公里的油錢＋保養（不含車貸）"""
+        return tk.ratio(self.running, self.km)
 
 
 @dataclass
@@ -280,8 +296,10 @@ def _fill(record, entry, membership):
 def _maint(record, entry, membership):
     values = tk.details(record, entry, tk.MAINT)
     text = tk.parse_maint_text(record.shop_name)
+    uses = tk.linked_uses(record)
     return Maint(record, entry, to_iso_date(record.invoice_date), text.vendor, values.get("item"),
-                 to_number(values.get("odometer")), _amount(record), text.pass_total, _can_edit(membership, record))
+                 to_number(values.get("odometer")), _amount(record), text.pass_total, _can_edit(membership, record),
+                 uses[0].vehicle_pass.name if uses else None)
 
 
 def _can_edit(membership, record):

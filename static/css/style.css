@@ -252,10 +252,12 @@ html { scroll-padding-bottom: 90px; }            /* 用鍵盤跳欄位時，不�
 .vehicle-head { margin-bottom: .5rem; }
 .key-figures { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 10px; font-variant-numeric: tabular-nums; }
 .key-figures div { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
-.key-figures dt { font-weight: 400; color: var(--ink-soft); font-size: .85rem; white-space: nowrap; }
+.key-figures dt { font-weight: 400; color: var(--ink-soft); font-size: .9375rem; white-space: nowrap; }
 .key-figures dd { margin: 0; font-weight: 900; overflow-wrap: anywhere; }
-.key-figures dd small { font-weight: 700; font-size: .8rem; }
+.key-figures dd small { font-weight: 700; font-size: .9375rem; }
 .vehicle-tabs { --quick-nav-h: 57px; position: sticky; top: var(--quick-nav-h); z-index: 1010; margin: 0 calc(var(--bs-gutter-x, 1.5rem) * -.5) 14px; padding: 6px calc(var(--bs-gutter-x, 1.5rem) * .5); background: var(--bs-body-bg); border-bottom: 1px solid var(--line); }
+/* 分頁列上方一行小字：往下捲時也看得到車名和年份 */
+.tabs-context { margin: 0 0 4px; padding-inline: 6px; color: var(--ink-soft); font-size: .9375rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vehicle-tabs ul { display: grid; grid-template-columns: repeat(var(--tab-count, 5), minmax(0, 1fr)); gap: 4px; margin: 0; padding: 4px; list-style: none; border-radius: 24px; background: #fff; border: 1px solid var(--line); }
 .vehicle-tabs a { display: flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 4px; border-radius: 20px; color: var(--ink); font-weight: 700; text-decoration: none; white-space: nowrap; }
 @media (hover: hover) { .vehicle-tabs a:hover { background: var(--mint-pale); } }
@@ -267,11 +269,16 @@ html { scroll-padding-bottom: 90px; }            /* 用鍵盤跳欄位時，不�
 .fill-list { margin: 0; padding: 0; list-style: none; }
 .fill-list > li { padding: 10px 0; border-bottom: 1px solid var(--line); }
 .fill-list > li:last-child { border-bottom: 0; }
-.fill-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 12px; }
+/* 左邊日期、項目，右邊金額（或「剩 9/10」「用套票」）：手機上也在同一行靠右，不會掉到下一行左邊 */
+.fill-head { display: flex; flex-wrap: nowrap; justify-content: space-between; align-items: baseline; gap: 2px 12px; }
+.fill-head > span { flex: 1 1 auto; min-width: 0; }
+.fill-head > strong { flex: 0 0 auto; margin-left: auto; text-align: right; white-space: nowrap; }
 .fill-head a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
-.fill-head small { color: var(--ink-soft); overflow-wrap: anywhere; }
+.fill-head small { color: var(--ink-soft); font-size: .9375rem; overflow-wrap: anywhere; }
+.pass-paid small { font-weight: 400; color: var(--ink-soft); font-size: .9375rem; }
 .fill-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 10px; margin: 6px 0 0; font-variant-numeric: tabular-nums; }
-.fill-facts dt { font-weight: 400; color: var(--ink-soft); font-size: .82rem; }
+.fill-facts dt { font-weight: 400; color: var(--ink-soft); font-size: .9375rem; }
+.fill-facts .gap-word { font-weight: 400; color: var(--ink-soft); font-size: .9375rem; }
 .fill-facts dd { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
 .fill-flags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
 .fill-flags .flag { margin-left: 0; }
@@ -282,8 +289,14 @@ html { scroll-padding-bottom: 90px; }            /* 用鍵盤跳欄位時，不�
 .pass-adjust { display: grid; gap: 6px; margin-top: 8px; max-width: 320px; }
 .pass-suggest { margin-top: 10px; padding: 10px 12px; border-radius: 14px; background: var(--mint-pale); }
 .loan-notice { margin: 0 0 12px; padding: 10px 14px; border-radius: 14px; background: #fff6c2; color: #4d3b00; font-weight: 700; }
-/* 點得到的文字連結（日期、計費期間、地點名…）：至少 44px 高，列不會因此變高太多（只是上下留白） */
+/* 自己一行的文字連結（日期、計費期間、地點名…）：至少 44px 高 */
 .tap-link { display: inline-flex; align-items: center; min-height: 44px; }
+/* 夾在句子裡的連結：行高不變，用上下留白（負的外距抵掉）把點得到的範圍放大到約 44px */
+.inline-tap { display: inline; padding-block: 12px; margin-block: -12px; font-weight: 700; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.head-note { color: var(--ink-soft); font-size: .9375rem; }
+.cost-loan-note { margin: 12px 0 0; padding: 10px 12px; border-radius: 14px; background: #fff6c2; color: #4d3b00; font-size: 1rem; }
+.fuel-explain { margin-top: 8px; }
+.gap-line strong { color: var(--ink); }
 .stack-title .tap-link, .check-list .tap-link { font-weight: 700; }
 .btn-nowrap { white-space: nowrap; flex: 0 0 auto; }
 .d-flex > .form-control { min-width: 0; }
@@ -312,15 +325,15 @@ html { scroll-padding-bottom: 90px; }            /* 用鍵盤跳欄位時，不�
 .tracker-link { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; min-height: 56px; padding: 10px 4px; color: var(--ink); text-decoration: none; }
 @media (hover: hover) { .tracker-link:hover { background: var(--mint-pale); } }
 .tracker-link strong { overflow-wrap: anywhere; }
-.tracker-link small { color: var(--ink-soft); }
+.tracker-link small { color: var(--ink-soft); font-size: .9375rem; }
 .tracker-figure { margin-left: auto; }          /* 換行到第二行時也靠右，和其他地點對齊 */
 .stat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0; }
 .stat-grid div { padding: 10px 12px; border-radius: 14px; background: var(--mint-pale); }
-.stat-grid dt { font-weight: 400; color: var(--ink-soft); font-size: .92rem; }
+.stat-grid dt { font-weight: 400; color: var(--ink-soft); font-size: .9375rem; }
 .stat-grid dd { margin: 0; font-size: 1.35rem; font-weight: 900; font-variant-numeric: tabular-nums; }
-.stat-grid dd small { font-size: .8rem; font-weight: 700; }
+.stat-grid dd small { font-size: .9375rem; font-weight: 700; }
 @media (min-width: 768px) { .stat-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-.flag { display: inline-block; margin-left: 4px; padding: 0 8px; border-radius: 10px; background: #fff6c2; color: #6b5200; font-size: .82rem; font-weight: 700; white-space: nowrap; }
+.flag { display: inline-block; margin-left: 4px; padding: 0 8px; border-radius: 10px; background: #fff6c2; color: #6b5200; font-size: .9375rem; font-weight: 700; white-space: nowrap; }
 .yoy { margin: 0; padding: 0; list-style: none; }
 .yoy li { padding: 10px 0; border-bottom: 1px solid var(--line); }
 .yoy li:last-child { border-bottom: 0; }
@@ -545,3 +558,11 @@ span.photo-thumb { display: grid; place-items: center; background: var(--mint); 
               font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .code-box .btn { min-height: 44px; }
 /* ===== 家庭代碼 結束 ===== */
+/* 單據表單：兩台車以上、或帳單的地點，選單要看得清楚（預設是上次選的車、店名括號的地點） */
+.tracker-pick { padding: 10px 12px; border-radius: 14px; background: var(--mint-pale); }
+.tracker-pick .form-label { font-weight: 700; }
+.tracker-pick .form-select { min-height: 48px; font-weight: 700; border-color: var(--ink); }
+/* 車輛、水電瓦斯頁：給長輩看，灰色小字至少 15px（#47676a 在白底、淡薄荷底的對比都超過 5:1） */
+.tracker-page .small, .tracker-page small, .tracker-page .form-text, .tracker-page .chart-note,
+.tracker-page .yoy-note, .tracker-page .yoy-bar .none { font-size: max(.9375rem, 15px); }
+.tracker-page .text-muted { color: var(--ink-soft) !important; }
