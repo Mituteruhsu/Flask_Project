@@ -156,6 +156,12 @@ function defaultPlace(places, shop) {
     return placeFor(places, shop) ?? (billLabel(shop) ? null : (places ?? [])[0]?.id ?? null);
 }
 
+// 車、地點選單要不要跟著店名自動換：只有新的單據、而且使用者還沒自己選過時才換。
+// 編輯舊單據時留在原本存的車、地點（只改日期、店名不會被偷偷搬走）；要重新分請自己選「依店名自動分」
+function autoPickAllowed({ isEditing, pickedByHand }) {
+    return !isEditing && !pickedByHand;
+}
+
 // 洗車套票要不要勾：使用者自己勾過、取消過（touched）就一直照他的，不會再自動改；
 // 還沒動過時，編輯照原本有沒有用，新的單據金額是 0 才預先勾（改金額只改這個預設）
 function passChecked({ touched, current, chosenId, linkedPass, isEditing, amount }) {
@@ -523,7 +529,8 @@ function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, on
             if (amount > 0 && usage > 0) parts.push(`每度 ${formatNumber(amount / (usage + (shared ?? 0)), 2)} 元`);
             if (usage !== null && lastYear > 0) {
                 const change = Math.round((usage - lastYear) / lastYear * 100);
-                parts.push(change === 0 ? "和去年同期一樣" : `比去年同期${change > 0 ? "多" : "少"} ${Math.abs(change)}%`);
+                parts.push((change === 0 ? "和去年同期一樣" : `比去年同期${change > 0 ? "多" : "少"} ${Math.abs(change)}%`)
+                    + (shared > 0 ? "（不含分攤度數）" : ""));
             }
         }
         return parts.join("｜");
@@ -563,12 +570,14 @@ function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, on
         refreshPass(kind);
     }
 
-    // 車和地點：店名改了就重新預選；使用者自己選過的（pickedByHand）就不再動
+    // 車和地點：新的單據店名改了就重新預選；使用者自己選過的（pickedByHand）就不再動。
+    // 編輯舊單據（editingRecord）時一律不自動換：預選原本存的車、地點，要重新分請自己選「依店名自動分」
     // 地點：括號寫的地點找得到就選它；括號是新的選「依店名自動分」（伺服器會新增）；沒有括號選家裡第一個地點。
     //       選單下面一直寫「會存到：…」，和伺服器真的存的地方一樣（autoPlace）
     // 車：油錢店名最後的代號對得到就選那台，不然是這個人上次選的車（預設車，存好一張就換成那台）
     const trackerShop = {};
     const pickedByHand = {};
+    const editingRecord = Boolean(data && "版本" in data);   // 編輯頁才有「版本」
     let savedPlaceId = null;                      // 編輯：原本存的地點
     for (const select of form.querySelectorAll("[data-detail-tracker]")) {
         select.addEventListener("change", () => {
@@ -577,7 +586,7 @@ function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, on
     }
     function refreshTracker(kind, force = false) {
         const select = detailBlock(kind)?.querySelector("[data-detail-tracker]");
-        if (!select || pickedByHand[kind]) return;
+        if (!select || !autoPickAllowed({ isEditing: editingRecord, pickedByHand: pickedByHand[kind] })) return;
         const shop = field("店名")?.value ?? "";
         if (trackerShop[kind] === shop && !force) return;
         trackerShop[kind] = shop;
@@ -606,6 +615,9 @@ function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, on
             note.textContent = place.isNew ? `會新增地點「${place.name}」` : `會存到：${place.name}`;
         } else if (!label) {
             note.textContent = `會存到：${select.selectedOptions[0]?.textContent ?? ""}（店名沒有寫地點）`;
+        } else if (editingRecord && !(detailState?.["地點"] ?? []).some((item) => String(item.id) === select.value
+                && (item.name === label || (item.labels ?? []).includes(label)))) {
+            note.textContent = `會存到：${select.selectedOptions[0]?.textContent ?? ""}。店名寫的是「${label}」，要跟著店名換地點請選「依店名自動分」`;
         } else {
             note.textContent = "";
         }
@@ -853,9 +865,14 @@ function createRecordForm(data, { saveText, url, onSaved, onSaving, onChange, on
         isEditing = true;
         linkedPass = saved.use_pass ?? null;
         const tracker = detailBlock(saved.kind).querySelector("[data-detail-tracker]");
-        if (tracker && saved.tracker_id && [...tracker.options].some((option) => option.value === String(saved.tracker_id))) {
+        if (tracker && saved.tracker_id) {
+            // 原本存的地點、車不在選單裡（例如已經封存）時補一個，才不會被換成別的
+            if (![...tracker.options].some((option) => option.value === String(saved.tracker_id))) {
+                tracker.append(Object.assign(document.createElement("option"),
+                    { value: String(saved.tracker_id), textContent: saved.tracker_name ?? "原本的" }));
+            }
             tracker.value = String(saved.tracker_id);
-            trackerShop[saved.kind] = field("店名")?.value ?? "";   // 原本存的地點、車：店名沒改就不動
+            trackerShop[saved.kind] = field("店名")?.value ?? "";
         }
     }
     showSaveButton(saveText);

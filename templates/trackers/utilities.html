@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "trackers/_parts.html" import usage_text, change_sentence, delete_place_button %}
+{% from "trackers/_parts.html" import usage_text, change_sentence, last_year_text, delete_place_button %}
 {% block main_class %}tracker-page{% endblock %}
 {% block title %}水電瓦斯{% endblock %}
 
@@ -22,7 +22,7 @@
                 <span><strong>{{ series.kind }}</strong><small class="d-block">最近一期 {{ latest.label }}</small></span>
                 <span class="text-end tracker-figure">{% if latest.usage is not none %}<strong>{{ usage_text(latest) }}</strong>{% else %}<span class="flag">缺度數</span>{% endif %}
                     <small class="d-block">{{ latest.amount|money if latest.amount is not none else "—" }}{% if latest.unit_price is not none %}・每度 {{ latest.unit_price|num(2) }} 元{% endif %}</small></span>
-                {% if latest.usage is not none %}<span class="yoy-line">{{ change_sentence(series.kind, series.latest_row) }}</span>{% endif %}
+                {% if latest.usage is not none %}<span class="yoy-line">{{ change_sentence(series.kind, series.latest_row) }}{% set last = last_year_text(series.latest_row) %}{% if last %}<small class="d-block fw-normal">{{ last }}</small>{% endif %}</span>{% endif %}
             </a></li>
             {% endfor %}
         </ul>

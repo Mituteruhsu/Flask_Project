@@ -255,6 +255,7 @@ html { scroll-padding-bottom: 90px; }            /* 用鍵盤跳欄位時，不�
 .key-figures dt { font-weight: 400; color: var(--ink-soft); font-size: .9375rem; white-space: nowrap; }
 .key-figures dd { margin: 0; font-weight: 900; overflow-wrap: anywhere; }
 .key-figures dd small { font-weight: 700; font-size: .9375rem; }
+.key-figures .key-overdue dt { color: #9b1c1c; font-weight: 700; }   /* 車貸過期：紅字（白底對比 7:1） */
 .vehicle-tabs { --quick-nav-h: 57px; position: sticky; top: var(--quick-nav-h); z-index: 1010; margin: 0 calc(var(--bs-gutter-x, 1.5rem) * -.5) 14px; padding: 6px calc(var(--bs-gutter-x, 1.5rem) * .5); background: var(--bs-body-bg); border-bottom: 1px solid var(--line); }
 /* 分頁列上方一行小字：往下捲時也看得到車名和年份 */
 .tabs-context { margin: 0 0 4px; padding-inline: 6px; color: var(--ink-soft); font-size: .9375rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -313,6 +314,7 @@ html { scroll-padding-bottom: 90px; }            /* 用鍵盤跳欄位時，不�
 .check-list > li:last-child { border-bottom: 0; }
 .check-list > li > div { min-width: 0; overflow-wrap: anywhere; }
 .check-list .btn { flex: 0 0 auto; min-height: 44px; display: inline-flex; align-items: center; }
+.check-list .inline-tap { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; padding-block: 0; margin-block: 0; vertical-align: middle; }   /* 待確認的日期連結：真的按得到 44px 高 */
 .fill-flags .btn { min-height: 44px; display: inline-flex; align-items: center; }
 .month-table { font-variant-numeric: tabular-nums; }
 .month-table th, .month-table td { padding: 6px 4px; white-space: nowrap; }

@@ -415,6 +415,16 @@ def short_due(day, today=None):
     return month_day if day[:4] == str(today.year) else f"{int(day[:4])}/{month_day}"
 
 
+def overdue_days(day, today=None):
+    """車貸應繳日過了幾天（還沒到、當天、日期看不懂是 0）"""
+    today = today or stats_service.today()
+    try:
+        due = date.fromisoformat(str(day)[:10])
+    except (TypeError, ValueError):
+        return 0
+    return max((today - due).days, 0)
+
+
 def vehicle_line(vehicle, rows):
     """列表頁的一行：幾次加油、全年油耗"""
     fills = [_fill(record, entry, None) for record, entry in rows if tk.record_kind(record) == tk.FUEL]
@@ -504,6 +514,16 @@ class YearRow:
         if self.bill.usage is None or not self.last_usage:
             return None
         return round((self.bill.usage - self.last_usage) / self.last_usage * 100)
+
+    @property
+    def last_amount(self):
+        """去年同一期的金額（帳單上印的去年同期沒有金額）"""
+        return self.last_bill.amount if self.last_bill else None
+
+    @property
+    def excludes_shared(self):
+        """和去年比只看計費度數；這期或去年那期有分攤度數時要說「不含分攤度數」（每度單價有算分攤）"""
+        return bool(self.bill.shared or (self.last_bill and self.last_bill.shared))
 
 
 def _plus_year(day):

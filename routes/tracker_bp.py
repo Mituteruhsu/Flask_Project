@@ -149,6 +149,7 @@ def vehicle(tracker_id):
         "trackers/vehicle.html", vehicle=item, summary=summary, membership=membership,
         tab=tracker_views.pick_tab(request.args.get("tab"), see_loan), tabs=tracker_views.vehicle_tabs(see_loan),
         next_due=tracker_views.short_due(summary.loan.next_unpaid.due_date) if see_loan and summary.loan.next_unpaid else None,
+        overdue_days=tracker_views.overdue_days(summary.loan.next_unpaid.due_date) if see_loan and summary.loan.next_unpaid else 0,
         can_manage=trackers.can_manage(membership), can_record=trackers.can_record(membership),
         others=[other for other in trackers.family_trackers(membership.family_id, trackers.VEHICLE) if other.id != item.id],
         today=stats_service.today().isoformat())

@@ -40,7 +40,7 @@
 {% macro usage_text(bill) %}{% if bill.usage is none %}—{% elif bill.shared %}({{ bill.usage|num }}＋{{ bill.shared|num }}) 度{% else %}{{ bill.usage|num }} 度{% endif %}{% endmacro %}
 
 {# 和去年同期比的一句話：「用電比去年同期多 4%」 #}
-{% macro change_sentence(kind, row) %}{% set word = {"電": "用電", "水": "用水", "瓦斯": "瓦斯用量"}.get(kind, "用量") %}{% if row and row.change is not none %}{% if row.change == 0 %}{{ word }}和去年同期一樣{% else %}{{ word }}比去年同期{{ '多' if row.change > 0 else '少' }} {{ row.change|abs }}%{% endif %}{% elif row %}沒有去年的資料{% endif %}{% endmacro %}
+{% macro change_sentence(kind, row) %}{% set word = {"電": "用電", "水": "用水", "瓦斯": "瓦斯用量"}.get(kind, "用量") %}{% if row and row.change is not none %}{% if row.change == 0 %}{{ word }}和去年同期一樣{% else %}{{ word }}比去年同期{{ '多' if row.change > 0 else '少' }} {{ row.change|abs }}%{% endif %}{% if row.excludes_shared %}（不含分攤度數）{% endif %}{% elif row %}沒有去年的資料{% endif %}{% endmacro %}
 
 {# 刪除地點：只有沒有任何帳單的地點（例如店名打錯字多出來的）才有這個按鈕 #}
 {% macro delete_place_button(place) %}
@@ -50,3 +50,6 @@
     <button type="submit" class="btn btn-outline-danger btn-sm" aria-label="刪除地點「{{ place.name }}」">刪除</button>
 </form>
 {% endmacro %}
+
+{# 去年同一期的度數和金額：「去年同期 590 度、NT$ 1,700」（帳單上印的只有度數） #}
+{% macro last_year_text(row) %}{% if row and row.last_usage is not none %}去年同期 {{ row.last_usage|num }} 度{% if row.last_amount is not none %}、{{ row.last_amount|money }}{% endif %}{% endif %}{% endmacro %}

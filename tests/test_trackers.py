@@ -1261,7 +1261,7 @@ def test_per_km_uses_only_fills_with_km_everywhere(dad):
     fuel_page = unescape(dad.get(f"/vehicles/{vehicle_id}?year=2026").get_data(as_text=True))
     cost_page = unescape(dad.get(f"/vehicles/{vehicle_id}?year=2026&tab=cost").get_data(as_text=True))
     assert "不含缺里程的 1 次加油" in fuel_page and "不含缺里程的 1 次加油" in cost_page
-    assert "<dt>每公里</dt><dd>2.5 <small>元</small>" in fuel_page
+    assert "<dt>每公里油錢</dt><dd>2.5 <small>元</small>" in fuel_page and "<dt>每公里</dt>" not in fuel_page
     assert "5 元" in cost_page and "7.25" not in cost_page
     assert "花費總覽算的是全家所有的花費；這一頁只算「我的車」這一台車" in cost_page
 
@@ -1309,3 +1309,96 @@ def test_form_words_and_bigger_text_on_the_pages_older_users_start_on(dad):
     sync()
     vehicle_page = dad.get(f"/vehicles/{vehicles()[0][0]}").get_data(as_text=True)
     assert ">去檢查</a>" in vehicle_page and "補填" not in vehicle_page
+
+
+# ==================== 第四輪真的瀏覽器看過以後的修正（2027-01） ====================
+def test_editing_an_old_bill_keeps_its_place_until_auto_is_picked(dad):
+    bill("dad", "2026-01-05", 1000, "某電力公司(老家)-2025/11/01-2025/12/31")
+    bill("dad", "2026-01-06", 900, "某電力公司(倉庫)-2025/11/01-2025/12/31")
+    sync()
+    names = {name: place_id for place_id, name in places()}
+    home, storage = names["老家"], names["倉庫"]
+    # 店名寫倉庫，但自己選了老家
+    shop = "某電力公司(倉庫)-2026/01/01-2026/02/28"
+    assert keep(dad, total=800, sub="水電", category="HOUSING", day="2026-03-01", shop=shop,
+                明細={"kind": "bill", "tracker_id": home, "values": {}}).get_json()["success"] is True
+    record = _latest_id()
+    assert stored(record)[3] == home
+    # 編輯頁預選原本存的地點（也帶名字，選單裡沒有時才補得回來）
+    content = form_content(dad.get(f"/user/invoices/{record}/edit"))
+    assert (content["明細"]["tracker_id"], content["明細"]["tracker_name"]) == (home, "老家")
+    # 只改日期、只改店名：還是老家
+    assert edit_invoice(dad, record, 開立日期="2026-03-05", 已確認=True).status_code == 200
+    assert stored(record)[3] == home
+    assert edit_invoice(dad, record, 店名="某電力公司台北(倉庫)-2026/01/01-2026/02/28").status_code == 200
+    assert stored(record)[3] == home
+    # 自己選「依店名自動分」才照店名重新分
+    content = form_content(dad.get(f"/user/invoices/{record}/edit"))
+    assert edit_invoice(dad, record, 明細={**content["明細"], "tracker_id": None}).status_code == 200
+    assert stored(record)[3] == storage
+    # 表單：編輯頁不跟著店名自動換；新的單據、還沒自己選過時才換
+    picks = _run_js(["autoPickAllowed"], "[[true, false], [true, true], [false, false], [false, true]]"
+                    ".map(([isEditing, pickedByHand]) => autoPickAllowed({ isEditing, pickedByHand }))")
+    if picks is not None:
+        assert picks == [False, False, True, False]
+    from pathlib import Path
+    js = (Path(__file__).resolve().parents[1] / "static" / "js" / "record-form.js").read_text(encoding="utf-8")
+    assert "autoPickAllowed({ isEditing: editingRecord, pickedByHand: pickedByHand[kind] })" in js
+    assert 'const editingRecord = Boolean(data && "版本" in data);' in js
+
+
+def test_editing_an_old_fuel_record_keeps_its_car(dad):
+    fuel("dad", "2026-01-05", 900, text="站:300KM/30L/$30/車A")
+    fuel("dad", "2026-01-06", 900, text="站:200KM/20L/$30/車B")
+    sync()
+    (car_a, _), (car_b, _) = vehicles()
+    # 店名是車B，自己選了車A
+    assert keep(dad, total=600, day="2026-02-01", shop="站:200KM/20L/$30/車B",
+                明細={"kind": "fuel", "tracker_id": car_a, "values": {}}).get_json()["success"] is True
+    record = _latest_id()
+    assert stored(record)[3] == car_a
+    content = form_content(dad.get(f"/user/invoices/{record}/edit"))
+    assert content["明細"]["tracker_id"] == car_a
+    assert edit_invoice(dad, record, 開立日期="2026-02-03", 已確認=True).status_code == 200
+    assert stored(record)[3] == car_a
+    assert edit_invoice(dad, record, 店名="站二:200KM/20L/$30/車B").status_code == 200
+    assert stored(record)[3] == car_a
+
+
+def test_fuel_tab_says_fuel_per_km_and_cost_tab_keeps_per_km(dad):
+    vehicle_id = _car_with_everything(dad)
+    fuel_page = unescape(dad.get(f"/vehicles/{vehicle_id}?tab=fuel").get_data(as_text=True))
+    assert "<dt>每公里油錢</dt>" in fuel_page and "<dt>每公里</dt>" not in fuel_page
+    cost_page = unescape(dad.get(f"/vehicles/{vehicle_id}?tab=cost").get_data(as_text=True))
+    assert '<td class="stack-title">每公里' in cost_page and "每公里油錢" in cost_page   # 說明裡分清楚兩個
+
+
+def test_overdue_loan_header_says_how_many_days(dad, monkeypatch):
+    from services import stats_service
+    vehicle_id = _car_with_everything(dad)                         # 第一期 2027-01-31
+    def figures():
+        page = unescape(dad.get(f"/vehicles/{vehicle_id}").get_data(as_text=True))
+        return re.search(r'<dl class="key-figures".*?</dl>', page, re.S).group(0)
+    monkeypatch.setattr(stats_service, "today", lambda: datetime(2027, 1, 31).date())
+    assert "下期車貸" in figures() and "過期" not in figures()                  # 當天還不算過期
+    monkeypatch.setattr(stats_service, "today", lambda: datetime(2027, 2, 10).date())
+    shown = figures()
+    assert "車貸已過期 10 天" in shown and "下期車貸" not in shown and "1/31" in shown
+    assert tracker_views.overdue_days("2027-01-31", datetime(2027, 1, 20).date()) == 0
+    assert tracker_views.overdue_days("壞掉", datetime(2027, 1, 20).date()) == 0
+
+
+def test_usage_change_says_it_excludes_shared_kwh_and_shows_last_year(dad):
+    last = bill("dad", "2025-03-20", 1700, "某電力公司(表甲)-2025/01/10-2025/03/09")
+    this = bill("dad", "2026-03-20", 1800, "某電力公司(表甲)-2026/01/10-2026/03/09")
+    sync()
+    with app.app_context():
+        for record_id, values in ((last, {"usage": 590}), (this, {"usage": 620, "shared_usage": 30})):
+            entry = TrackerEntry.query.filter_by(invoice_record_id=record_id).one()
+            entry.values, entry.source = json.dumps(values), "user"
+        db.session.commit()
+    [(place_id, _)] = places()
+    overview = unescape(dad.get("/utilities").get_data(as_text=True))
+    assert "用電比去年同期多 5%（不含分攤度數）" in overview and "去年同期 590 度、NT$ 1,700" in overview
+    place = unescape(dad.get(f"/utilities/{place_id}?year=2026").get_data(as_text=True))
+    assert "（不含分攤度數）" in place and "590 度、NT$ 1,700" in place

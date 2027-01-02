@@ -845,7 +845,9 @@ def form_value(record):
     stored = values_of(entry)
     merged = details(record, entry, kind)
     uses = linked_uses(record) if kind == MAINT else []
-    return {"kind": kind, "tracker_id": entry.tracker_id if entry and not entry.is_deleted else None,
+    kept = entry is not None and not entry.is_deleted and entry.tracker is not None
+    return {"kind": kind, "tracker_id": entry.tracker_id if kept else None,
+            "tracker_name": entry.tracker.name if kept else None,
             "values": merged, "from_text": sorted(key for key in merged if stored.get(key) in (None, "")),
             "use_pass": uses[0].pass_id if uses else None}
 

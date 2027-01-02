@@ -31,7 +31,7 @@
                 <td data-label="度數" class="amount">{{ usage_text(bill) }}</td>
                 <td data-label="金額" class="amount">{{ bill.amount|money if bill.amount is not none else "—" }}</td>
                 <td data-label="每度" class="amount">{{ bill.unit_price|num(2) }}{% if bill.unit_price is not none %} 元{% endif %}</td>
-                <td data-label="去年同期" class="amount">{% if row.last_usage is not none %}{{ row.last_usage|num }} 度<small class="d-block text-muted">{% if row.last_bill %}{{ row.last_bill.label }}{% else %}帳單上印的{% endif %}</small>{% else %}沒有去年的資料{% endif %}</td>
+                <td data-label="去年同期" class="amount">{% if row.last_usage is not none %}{{ row.last_usage|num }} 度{% if row.last_amount is not none %}、{{ row.last_amount|money }}{% endif %}<small class="d-block text-muted">{% if row.last_bill %}{{ row.last_bill.label }}{% else %}帳單上印的{% endif %}</small>{% else %}沒有去年的資料{% endif %}</td>
                 <td data-label="和去年比" class="amount">{% if row.change is not none %}{{ change_sentence(series.kind, row) }}{% else %}—{% endif %}</td>
             </tr>
             {% endfor %}
@@ -50,7 +50,7 @@
 <details class="card card-body">
     <summary class="more-toggle">怎麼算的</summary>
     <p class="chart-note mt-0">每度單價＝金額 ÷（度數＋分攤度數），含基本費，所以用得少的那期會比較貴。分攤度數是社區公共用電分到你家的度數，帳單上有就手動填；度數欄寫成「(本期＋分攤) 度」。</p>
-    <p class="chart-note">和去年比用「計費期間」：找去年計費期間和這一期重疊最多的那一期；去年沒有記的，用帳單上印的去年同期度數；兩個都沒有就寫「沒有去年的資料」。</p>
+    <p class="chart-note">和去年比用「計費期間」：找去年計費期間和這一期重疊最多的那一期；去年沒有記的，用帳單上印的去年同期度數；兩個都沒有就寫「沒有去年的資料」。比的是計費度數，不含分攤度數（每度單價有含）。</p>
     <p class="chart-note">之後會考慮上傳帳單照片自動讀度數，現在請點計費期間進單據填度數。</p>
 </details>
 
