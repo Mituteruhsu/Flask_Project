@@ -1,0 +1,16 @@
+{# 輸入家庭代碼的方塊：家庭成員頁、家庭設定、我的帳號、/start 共用。送到 /join/code #}
+{% macro code_box(title="有家庭代碼嗎？", form=None) %}
+<form method="POST" action="{{ url_for('join.join_code') }}" class="card card-body form-card code-box">
+    <h2 class="h4 mb-2">{{ title }}</h2>
+    <p class="mb-2">家人給你的 8 碼代碼，例如 K7QM-3XPA。加入後你存的單據會算進家人的家庭。</p>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="form-label" for="code">家庭代碼</label>
+    <div class="d-flex gap-2">
+        <input id="code" name="code" class="form-control code-input" required maxlength="12"
+               autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false"
+               placeholder="例如 K7QM-3XPA" aria-describedby="codeHelp">
+        <button type="submit" class="btn btn-dark flex-shrink-0">下一步</button>
+    </div>
+    <p id="codeHelp" class="text-muted small mt-2 mb-0">大小寫都可以，「-」可以不打。家人也可以給你 QR 碼，用手機相機掃就好。</p>
+</form>
+{% endmacro %}

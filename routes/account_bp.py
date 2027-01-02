@@ -6,7 +6,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from core.database import db
 from core.login import renew_login
 from database.models.family.family_member import FamilyRole
-from database.services.CRUD.services import payment_card_service, user_service
+from database.services.CRUD.services import family_member_service, payment_card_service, user_service
 from forms.account_forms import PasswordForm, ProfileForm
 from routes.auth_bp import LOGIN_LIMIT
 from services.record_form import RecordError, parse_card
@@ -35,7 +35,8 @@ def index():
         renew_login(current_user._get_current_object())
         flash("密碼已更新。其他手機和電腦已經登出，要用新密碼重新登入", "success")
         return redirect(url_for("account.index"))
-    return render_template("account.html", profile=profile, password=password, membership=get_active_membership())
+    return render_template("account.html", profile=profile, password=password, membership=get_active_membership(),
+                           can_join=not family_member_service.blocks_joining(current_user.id))
 
 
 # ---------- 信用卡：付款方式可以選的卡片，全家共用 ----------

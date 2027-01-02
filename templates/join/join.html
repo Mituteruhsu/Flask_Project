@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "dashboard/form_modal.html" import simple_field %}
 {% block title %}加入家庭{% endblock %}
-{# 連結裡有邀請代碼，不要讓外部網站從來源網址看到 #}
+{# 連結裡有邀請 token，不要讓外部網站從來源網址看到 #}
 {% block extra_css %}<meta name="referrer" content="same-origin"><meta name="robots" content="noindex">{% endblock %}
 
 {% block content %}
@@ -11,8 +11,8 @@
             <h1 class="page-title mb-2">加入「{{ family.name }}」</h1>
             {% if has_family %}
             <p class="mb-3">你登入的帳號「{{ current_user.username }}」已經和家人在同一個家庭，不能再加入別的家庭。</p>
-            <p class="mb-3">想加入這個家庭的話，請先到<a href="{{ url_for('family.family_settings') }}">家庭設定</a>離開原本的家庭，再打開這條連結。只有你自己一個人的家庭不用離開，可以直接加入。</p>
-            <p class="mb-3">如果這條連結是要給家人的，請把連結傳給對方，不要在這裡使用。</p>
+            <p class="mb-3">想加入這個家庭的話，請先到<a href="{{ url_for('family.family_settings') }}">家庭設定</a>離開原本的家庭，再輸入代碼或打開連結。只有你自己一個人的家庭不用離開，可以直接加入。</p>
+            <p class="mb-3">如果這個邀請是要給家人的，請把代碼或連結傳給對方，不要在這裡使用。</p>
             <a class="btn btn-dark" href="{{ url_for('dashboard.index') }}">回到我的家庭</a>
             {% else %}
             <p>邀請你的稱謂是「<strong>{{ relation[0] }}</strong>」。加入後，
@@ -31,7 +31,7 @@
             {{ simple_field(form.nickname) }}
             <button type="submit" class="btn btn-dark w-100">{{ '加入家庭' if current_user.is_authenticated else '註冊並加入家庭' }}</button>
             {% if not current_user.is_authenticated %}
-            <p class="mt-3 mb-0">已經有帳號了？<a href="{{ url_for('auth.login', next=url_for('join.join', token=token)) }}">先登入再加入</a></p>
+            <p class="mt-3 mb-0">已經有帳號了？<a href="{{ url_for('auth.login', next=login_next) }}">先登入再加入</a></p>
             {% endif %}
             {% endif %}
         </form>

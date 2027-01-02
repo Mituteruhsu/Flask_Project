@@ -398,3 +398,20 @@ span.photo-thumb { display: grid; place-items: center; background: var(--mint); 
 .pick-toast { display: flex; align-items: center; gap: .25rem; font-size: .875rem; }
 .pick-toast[hidden] { display: none; }
 .pick-toast .btn { min-height: 44px; }
+
+/* ===== 家庭代碼與 QR 碼（邀請頁、輸入代碼的方塊） ===== */
+.invite-ready { text-align: center; }
+.invite-ready .btn { align-self: auto; }
+.family-code {
+    display: inline-block; margin: 4px auto 6px; padding: 10px 18px; border: 2px solid var(--ink); border-radius: 10px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 2rem; font-weight: 700;
+    letter-spacing: .12em; user-select: all;
+}
+.qr-box { width: 220px; max-width: 60vw; margin: 8px auto 4px; }
+.qr-box svg { display: block; width: 100%; height: auto; }
+.invite-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+@media (max-width: 575.98px) { .invite-actions .btn { width: 100%; min-height: 44px; } }
+.code-input { font-size: max(16px, 1.25rem); letter-spacing: .12em; text-transform: uppercase;
+              font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.code-box .btn { min-height: 44px; }
+/* ===== 家庭代碼 結束 ===== */

@@ -1,5 +1,5 @@
 # routes/user_bp.py
-from flask import Blueprint, request, render_template, redirect, session, url_for, flash, abort, g
+from flask import Blueprint, request, render_template, redirect, session, url_for, flash, abort, g, make_response
 from flask_login import current_user, login_required
 
 from forms.member_forms import FamilyMemberForm, InviteForm
@@ -7,6 +7,8 @@ from forms.account_forms import FamilyNameForm, JoinForm
 from database.models.family.family_member import RELATIONS, FamilyMember, FamilyRole
 from utils.decorators import family_manager_required, family_member_required, get_active_membership
 from database.services.CRUD.services import family_member_service, family_service, invitation_service, invoice_service
+from database.models.family.family_invitation import format_code
+from utils.qr import qr_svg
 
 family_bp = Blueprint("family", __name__, url_prefix="/family")
 
@@ -33,27 +35,37 @@ def family_members():
 @family_member_required
 @family_manager_required
 def family_invite():
-    """ 選擇稱謂後產生一次性的連結；連結只顯示這一次 """
+    """ 選擇稱謂後產生一次性的邀請：連結、QR 碼和家庭代碼，都只顯示這一次 """
     membership: FamilyMember = g.membership
     form = InviteForm()
     pending = invitation_service.pending(membership.family_id)
     if form.validate_on_submit():
         if len(pending) >= invitation_service.MAX_PENDING:
-            flash(f"最多同時保留 {invitation_service.MAX_PENDING} 條還沒使用的連結，請先取消不用的", "warning")
+            flash(f"最多同時保留 {invitation_service.MAX_PENDING} 個還沒使用的邀請，請先取消不用的", "warning")
         else:
-            session["new_invitation"] = {
-                "token": invitation_service.invite(membership.family_id, form.relation.data),
-                "relation": form.relation.data}
+            token, code = invitation_service.invite(membership.family_id, form.relation.data)
+            session["new_invitation"] = {"token": token, "code": code, "relation": form.relation.data}
         return redirect(url_for("family.family_invite"))
 
     created = session.pop("new_invitation", None)
-    return render_template(
+    invitation = invitation_service.find_valid(created["token"]) if created else None
+    link = url_for("join.join", token=created["token"], _external=True) if invitation else None
+    code = created.get("code") if invitation and not invitation.code_is_expired else None
+    response = make_response(render_template(
         "dashboard/user/invite.html", form=form, pending=pending, relations=RELATIONS,
-        valid_days=invitation_service.VALID_DAYS,
-        link=url_for("join.join", token=created["token"], _external=True) if created else None,
-        link_relation=RELATIONS[created["relation"]][0] if created else None,
+        valid_days=invitation_service.VALID_DAYS, code_hours=invitation_service.CODE_HOURS, when=when,
+        link=link, code=format_code(code) if code else None, invitation=invitation,
+        qr=qr_svg(link, "邀請連結的 QR 碼") if link else None,
+        link_relation=RELATIONS[created["relation"]][0] if invitation else None,
         only_this_computer=request.host.split(":")[0] in ("localhost", "127.0.0.1"),
-    )
+    ))
+    response.headers["Cache-Control"] = "no-store"     # 頁面上有連結和代碼，不要留在瀏覽器快取
+    return response
+
+
+def when(moment):
+    """ 1 月 3 日 14:30 """
+    return f"{moment.month} 月 {moment.day} 日 {moment:%H:%M}"
 
 # --------- 主人：Cancel Invitation（取消邀請）----------
 @family_bp.route("/invite/<int:invitation_id>/cancel", methods=["POST"])
@@ -66,7 +78,7 @@ def family_cancel_invite(invitation_id):
         abort(403)
     if invitation:
         invitation_service.delete(invitation_id)
-    flash("邀請連結已取消", "success")
+    flash("邀請已取消，代碼和連結都不能再用", "success")
     return redirect(url_for("family.family_invite"))
 
 # --------- User：Edit Member（編輯家庭成員）----------

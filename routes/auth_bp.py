@@ -74,8 +74,9 @@ def register():
             if user:
                 family_service.ensure_solo(user)          # 每個人一開始就是自己一個人的家庭
                 login_user(user)
-                flash(f"註冊完成，歡迎你，{user.username}！現在就可以記帳；要和家人一起記，請家人傳邀請連結給你", "success")
-                return redirect(url_for("user.user_index"))
+                flash(f"註冊完成，歡迎你，{user.username}！現在就可以記帳；要和家人一起記，請家人給你家庭代碼或邀請連結", "success")
+                next_page = request.args.get("next", "")
+                return redirect(next_page if is_local_path(next_page) else url_for("user.user_index"))
             form.username.errors = ["這個帳號或 Email 剛剛被使用了，請換一個"]
     return render_template("auth/register.html", form=form)
 

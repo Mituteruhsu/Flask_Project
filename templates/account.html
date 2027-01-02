@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "dashboard/form_modal.html" import simple_field %}
+{% from "join/_code_box.html" import code_box %}
 {% block title %}我的帳號{% endblock %}
 
 {% block content %}
@@ -30,6 +31,10 @@
     <p>家人在單據和花費上看到的是「{{ membership.nickname }}」。</p>
     <a href="{{ url_for('family.family_settings') }}" class="btn btn-outline-dark">修改暱稱</a>
 </section>
+{% endif %}
+
+{% if can_join %}
+{{ code_box("有家庭代碼嗎？") }}
 {% endif %}
 
 <section class="card card-body form-card">

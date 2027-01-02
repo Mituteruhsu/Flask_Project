@@ -79,3 +79,10 @@ class StartFamilyForm(JoinForm):
 
 class FamilyNameForm(FlaskForm):
     name = StringField("家庭名稱", validators=FAMILY_NAME)
+
+
+class JoinCodeForm(FlaskForm):
+    code = StringField("家庭代碼", validators=[DataRequired("請輸入家人給你的 8 碼代碼"), Length(max=20, message="代碼是 8 個字")],
+                       render_kw={"autocapitalize": "characters", "autocomplete": "off", "autocorrect": "off",
+                                  "spellcheck": "false", "maxlength": "12", "inputmode": "text",
+                                  "placeholder": "例如 K7QM-3XPA"})

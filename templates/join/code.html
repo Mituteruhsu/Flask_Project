@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}輸入家庭代碼{% endblock %}
+{# 代碼不放在網址，也不要讓外部網站從來源網址看到這一頁 #}
+{% block extra_css %}<meta name="referrer" content="same-origin"><meta name="robots" content="noindex">{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-7 col-lg-5">
+        <form method="POST" class="card card-body mt-lg-4 code-box" novalidate>
+            <h1 class="page-title mb-2">輸入家庭代碼</h1>
+            <p>請輸入家人給你的 8 碼代碼，例如 K7QM-3XPA。下一步會先讓你確認是哪個家庭，按「加入家庭」才會加入。</p>
+            {% if error %}<p class="alert alert-danger" role="alert">{{ error }}</p>{% endif %}
+            {{ form.hidden_tag() }}
+            <div class="mb-3">
+                {{ form.code.label(class="form-label") }}
+                {{ form.code(class="form-control code-input" + (" is-invalid" if form.code.errors or error else ""), required=True) }}
+                {% for err in form.code.errors %}<div class="invalid-feedback">{{ err }}</div>{% endfor %}
+            </div>
+            <button type="submit" class="btn btn-dark w-100">下一步</button>
+            <p class="text-muted mt-3 mb-0">你登入的帳號是「{{ current_user.username }}」。家人也可以給你 QR 碼或邀請連結，用手機打開就能加入。</p>
+        </form>
+    </div>
+</div>
+{% endblock %}

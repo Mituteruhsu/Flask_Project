@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "dashboard/form_modal.html" import simple_field %}
+{% from "join/_code_box.html" import code_box %}
 {% block title %}開始記帳{% endblock %}
 
 {% block content %}
@@ -25,10 +26,7 @@
     <button type="submit" class="btn btn-dark">建立家庭</button>
 </form>
 
-<div class="card card-body form-card">
-    <h2 class="h4 mb-2">加入家人的家庭</h2>
-    <p class="mb-0">請先不要建立家庭。請家庭的主人給你一條邀請連結，用這個帳號打開就能加入。一個人只能屬於一個家庭。</p>
-</div>
+{{ code_box("加入家人的家庭") }}
 {% endif %}
 <p><a href="{{ url_for('invoice.export_csv') }}">下載我存過的單據（CSV）</a></p>
 {% endblock %}

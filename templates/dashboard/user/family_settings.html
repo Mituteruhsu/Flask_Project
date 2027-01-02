@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "dashboard/form_modal.html" import simple_field %}
+{% from "join/_code_box.html" import code_box %}
 {% block title %}家庭設定{% endblock %}
 
 {% block content %}
@@ -38,6 +39,10 @@
     <button type="submit" class="btn btn-outline-dark">交出主人</button>
 </form>
 {% endif %}
+{% endif %}
+
+{% if alone %}
+{{ code_box("加入家人的家庭") }}
 {% endif %}
 
 <section class="card card-body form-card">

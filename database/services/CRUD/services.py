@@ -9,7 +9,8 @@ from database.models.family.family import Family
 from database.models.invoice import InvoiceRecord
 from database.models.payment_card import PaymentCard
 from database.models.correctiondictionary import CorrectionDictionary
-from database.models.family.family_invitation import FamilyInvitation, hash_token
+from database.models.family.family_invitation import (CODE_ALPHABET, CODE_LENGTH, FamilyInvitation, hash_code,
+                                                      hash_token, new_code, normalize_code)
 from database.models.family.family_member import RELATIONS
 from core.database import db
 from services.document_kinds import INVOICE
@@ -183,6 +184,7 @@ class FamilyService(BaseService):
 # 邀請連結專用 Service
 class InvitationService(BaseService):
     VALID_DAYS = 7
+    CODE_HOURS = 24
     MAX_PENDING = 10
 
     def __init__(self):
@@ -194,16 +196,32 @@ class InvitationService(BaseService):
         db.session.commit()
         return self.filter_by(family_id=family_id)
 
-    def invite(self, family_id: int, relation: str) -> str:
-        """ 建立邀請並回傳連結用的代碼；代碼只有這時候拿得到 """
-        token = secrets.token_urlsafe(24)
-        self.create(family_id=family_id, relation=relation, token_hash=hash_token(token),
-                    expires_at=datetime.now() + timedelta(days=self.VALID_DAYS))
-        return token
+    def invite(self, family_id: int, relation: str) -> tuple[str, str]:
+        """
+        建立邀請並回傳（連結用的 token, 8 碼家庭代碼）；兩個都只有這時候拿得到。
+        連結 7 天有效，代碼會被唸出來、被旁人看到，所以只有 24 小時
+        """
+        token, now = secrets.token_urlsafe(24), datetime.now()
+        while True:
+            code = new_code()
+            if not FamilyInvitation.query.filter_by(code_hash=hash_code(code)).first():
+                break
+        self.create(family_id=family_id, relation=relation, token_hash=hash_token(token), code_hash=hash_code(code),
+                    expires_at=now + timedelta(days=self.VALID_DAYS),
+                    code_expires_at=now + timedelta(hours=self.CODE_HOURS))
+        return token, code
 
     def find_valid(self, token: str):
         invitation = FamilyInvitation.query.filter_by(token_hash=hash_token(token)).first()
         return invitation if invitation and not invitation.is_expired else None
+
+    def find_by_code(self, code: str):
+        """ 家庭代碼對應的邀請；打錯、過期、用過、被取消都回傳 None """
+        code = normalize_code(code)
+        if len(code) != CODE_LENGTH or any(char not in CODE_ALPHABET for char in code):
+            return None
+        invitation = FamilyInvitation.query.filter_by(code_hash=hash_code(code)).first()
+        return invitation if invitation and not invitation.code_is_expired else None
 
     def accept(self, invitation: FamilyInvitation, user: User, nickname: str) -> int | None:
         """
