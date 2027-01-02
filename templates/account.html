@@ -45,9 +45,12 @@
 
 {% if membership %}
 <section class="card card-body form-card">
-    <h2 class="h4 mb-2">追蹤項目</h2>
-    <p>車子的油耗、水電瓦斯每期用量，記單據時順便填幾個數字，就能看平均和去年同期。</p>
-    <a href="{{ url_for('trackers.index') }}" class="btn btn-outline-dark">看追蹤項目</a>
+    <h2 class="h4 mb-2">車輛、水電瓦斯</h2>
+    <p>從帳上的油錢、保養、水電瓦斯單據算出油耗、每度單價和去年同期，只要補主帳沒有的數字。</p>
+    <div class="d-flex flex-wrap gap-2">
+        <a href="{{ url_for('trackers.vehicles') }}" class="btn btn-outline-dark">看車輛</a>
+        <a href="{{ url_for('trackers.utilities') }}" class="btn btn-outline-dark">看水電瓦斯</a>
+    </div>
 </section>
 {% endif %}
 

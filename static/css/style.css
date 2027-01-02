@@ -238,19 +238,36 @@ html { scroll-padding-bottom: 90px; }            /* 用鍵盤跳欄位時，不�
 .cycle-field .form-select { width: auto; min-width: 0; flex: 1 1 auto; max-width: 14rem; }
 .kind-picker input:checked + label small { color: #d5e8e5; }
 /* 追蹤項目：平常只有一顆「記到：我的車」，點了才展開幾格數字 */
-.track-area { margin-top: 12px; }
-.track-area.is-on { padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--mint-pale); }
-.track-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.track-toggle { max-width: 100%; overflow-wrap: anywhere; }
-.track-toggle[aria-pressed="true"] { --bs-btn-bg: var(--ink); --bs-btn-color: #fff; --bs-btn-border-color: var(--ink); --bs-btn-hover-bg: #1f5558; --bs-btn-hover-color: #fff; }
-.track-offer { padding-inline: 4px; }
-.track-fields { margin-top: 10px; }
-.track-choose { margin-bottom: 10px; }
-.track-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; align-items: end; }
-.track-grid .form-label small { font-weight: 400; color: var(--ink-soft); }
-.track-check { display: flex; align-items: flex-end; }
-.track-hint { margin-top: 10px; font-weight: 700; }
-.track-hint:empty { display: none; }
+.detail-area { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--mint-pale); }
+.detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; align-items: end; }
+.detail-grid .form-label small { font-weight: 400; color: var(--ink-soft); }
+.detail-grid > .detail-wide, .detail-grid > .detail-submit { grid-column: 1 / -1; }
+.detail-more .detail-grid { margin-top: 4px; }
+.detail-live { margin-top: 10px; font-weight: 700; overflow-wrap: anywhere; }
+.detail-live:empty { display: none; }
+/* 車輛、水電瓦斯頁：每一筆的高度跟著內容長，不固定列高（手機上才不會疊在一起） */
+.page-nav { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 12px; }
+.page-nav a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
+.year-nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; }
+.fill-list { margin: 0; padding: 0; list-style: none; }
+.fill-list > li { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.fill-list > li:last-child { border-bottom: 0; }
+.fill-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 12px; }
+.fill-head a { display: inline-flex; align-items: center; min-height: 32px; font-weight: 700; }
+.fill-head small { color: var(--ink-soft); overflow-wrap: anywhere; }
+.fill-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 10px; margin: 6px 0 0; font-variant-numeric: tabular-nums; }
+.fill-facts dt { font-weight: 400; color: var(--ink-soft); font-size: .82rem; }
+.fill-facts dd { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+.fill-flags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.fill-flags .flag { margin-left: 0; }
+.pass-left { font-size: 1.15rem; white-space: nowrap; }
+.pass-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; margin-top: 8px; }
+.pass-actions details > summary { list-style: none; }
+.pass-actions details > summary::-webkit-details-marker { display: none; }
+.pass-adjust { display: grid; gap: 6px; margin-top: 8px; max-width: 320px; }
+.pass-suggest { margin-top: 10px; padding: 10px 12px; border-radius: 14px; background: var(--mint-pale); }
+.loan-notice { margin: 0 0 12px; padding: 10px 14px; border-radius: 14px; background: #fff6c2; color: #4d3b00; font-weight: 700; }
+.cost-total td { font-weight: 900; }
 
 /* ===== 追蹤項目頁 ===== */
 .tracker-list { margin: 0; padding: 0; list-style: none; }

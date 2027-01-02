@@ -61,10 +61,38 @@ def imported_utilities_to_auto_debit():
     ).values(payment_method=AUTO_DEBIT, billing_cycle="bimonthly"))
 
 
+def trackers_from_records():
+    """
+    2027-01 重做車輛、水電瓦斯：畫面從主帳單據衍生，不用先建立「追蹤項目」。
+    - 第一版的「車輛加油」改成車（vehicle）、「水電瓦斯帳單」改成地點（place），已經記的數字留著（source=user）
+    - 每個家庭有油錢、保養單據的，補一台「我的車」；水電瓦斯帳單依交易內容括號裡的地點分好（services/trackers.sync_family）
+    主帳單據的文字一個字都不改
+    """
+    from database.models.family.family import Family
+    from database.models.tracker import Tracker
+    from services import trackers
+
+    for tracker in Tracker.query.filter(Tracker.template.in_(("fuel", "utility"))).all():
+        old_kind = trackers.settings_of(tracker).get("kind")
+        is_fuel = tracker.template == "fuel"
+        tracker.template = trackers.VEHICLE if is_fuel else trackers.PLACE
+        for entry in tracker.entries:
+            entry.kind = entry.kind or (trackers.FUEL if is_fuel else trackers.BILL)
+            entry.source = entry.source or trackers.USER
+            values = trackers.values_of(entry)
+            if not is_fuel and old_kind in trackers.UTILITY_KINDS and "kind" not in values:
+                values["kind"] = old_kind
+                entry.values = json.dumps(values, ensure_ascii=False)
+    db.session.flush()
+    for family in Family.query.order_by(Family.id).all():
+        trackers.sync_family(family.id, owner_user_id=family.owner_user_id)
+
+
 MIGRATIONS = [
     ("2027-01-imported-sub-items", imported_sub_items_to_sub_category),
     ("2027-01-solo-families", solo_family_for_everyone),
     ("2027-01-imported-utilities-auto-debit", imported_utilities_to_auto_debit),
+    ("2027-01-trackers-from-records", trackers_from_records),
 ]
 
 

@@ -38,6 +38,13 @@
 
 {{ period_switch("month", report.month[:4]|int, report.month) }}
 
+{# 車貸不是單據，不算進這裡的花費；7 天內要繳或過期沒繳時提醒一行（只給家長） #}
+{% if not personal %}
+{% for vehicle, item, days in loan_reminders(membership) %}
+<p class="loan-notice" role="status">車貸：{{ vehicle.name }}第 {{ item.number }} 期 {{ item.amount|float|money }}，{% if days < 0 %}已經過了應繳日 {{ -days }} 天{% elif days == 0 %}今天要繳{% else %}{{ days }} 天後要繳{% endif %}。<a href="{{ url_for('trackers.vehicle', tracker_id=vehicle.id, _anchor='loan') }}">看車貸</a></p>
+{% endfor %}
+{% endif %}
+
 {% if personal %}
 <p class="text-muted">你在家庭裡被停用了，這裡只有你自己存過的單據，只能查看。請家庭的主人把你改回啟用中。</p>
 {% endif %}
@@ -71,7 +78,8 @@
             {% if membership.family_role.value != 'viewer' %}
             <a class="btn btn-outline-dark btn-sm" href="{{ url_for('invoice.export_csv', month=report.month) }}">匯出這個月 CSV</a>
             {% endif %}
-            {% if not personal %}<a class="btn btn-outline-dark btn-sm" href="{{ url_for('trackers.index') }}">追蹤項目（油耗、水電用量）</a>{% endif %}
+            {% if not personal %}<a class="btn btn-outline-dark btn-sm" href="{{ url_for('trackers.vehicles') }}">車輛（油耗、保養）</a>
+            <a class="btn btn-outline-dark btn-sm" href="{{ url_for('trackers.utilities') }}">水電瓦斯（度數）</a>{% endif %}
         </div>
         {% else %}
         <p class="summary-text">{{ report.month|month_name }}還沒有可以計算的單據。</p>

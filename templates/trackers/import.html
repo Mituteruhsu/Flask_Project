@@ -1,59 +1,46 @@
 {% extends "base.html" %}
-{% block title %}從試算表補里程 - 追蹤項目{% endblock %}
+{% block title %}從試算表補車上電腦油耗 - 車輛{% endblock %}
 
-{% macro row_text(row) %}{{ row.day }}　{{ row.shop or "沒有寫加油站" }}　{{ row.amount|money }}{% endmacro %}
-{% macro numbers(row) %}{{ row.trip_km|num if row.trip_km is not none else "沒有公里數" }}{% if row.trip_km is not none %} 公里{% endif %}・{{ row.liters|num(2) }} 公升{% endmacro %}
+{% macro row_text(row) %}{{ row.day }}　{{ row.amount|money }}{% endmacro %}
+{% macro numbers(row) %}車上電腦 {{ row.tm|num(2) if row.tm is not none else "—" }} km/L・累計 {{ row.cum|num(2) if row.cum is not none else "—" }} km/L{% endmacro %}
 
 {% block content %}
 <div class="page-head">
-    <h1 class="page-title">從試算表補里程</h1>
-    <a href="{{ url_for('trackers.index') }}" class="btn btn-outline-dark btn-sm">全部追蹤項目</a>
+    <h1 class="page-title">補車上電腦油耗</h1>
+    <a href="{{ url_for('trackers.vehicles') }}" class="btn btn-outline-dark btn-sm">回車輛</a>
 </div>
 
 {% if step == "upload" %}
 <form method="POST" action="{{ url_for('trackers.import_preview_or_save') }}" enctype="multipart/form-data" class="card card-body form-card">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="step" value="preview">
-    <p>把試算表「車輛油錢」分頁每次加油的公里數和公升，補到網站上已經有的油錢單據。金額還是用單據上的，不會新增單據。上傳後先試算給你看，按「確認」才會寫入。</p>
+    <p>公升、里程、單價已經寫在油錢單據的交易內容裡了，這裡只補主帳沒有的<strong>車上電腦油耗</strong>：試算表「車輛油錢」分頁的「TM公里/公升」（每次加油歸零）和「每公里/公升」（累計）。公式 =100/8.8 會換成 km/L。不會新增單據，也不會改單據的文字。上傳後先試算給你看，按「確認」才會寫入。</p>
     <ol class="mb-3">
         <li>在電腦上打開 Google 試算表，選「檔案 → 下載 → Microsoft Excel (.xlsx)」（會自動讀「車輛油錢」分頁），或切到「車輛油錢」分頁下載 .csv。</li>
         <li>在這裡選剛下載的檔案。</li>
     </ol>
-    {% if fuel_trackers or can_manage %}
-    <div class="mb-3">
-        <label class="form-label" for="trackerChoice">記到哪一個</label>
-        <select id="trackerChoice" name="tracker" class="form-select">
-            {% for item in fuel_trackers %}<option value="{{ item.id }}"{% if item.id == chosen %} selected{% endif %}>{{ item.name }}</option>{% endfor %}
-            {% if can_manage %}<option value="new"{% if not fuel_trackers %} selected{% endif %}>新建「我的車」</option>{% endif %}
-        </select>
-    </div>
     <div class="mb-3">
         <label class="form-label" for="file">Excel 或 CSV 檔</label>
         <input id="file" name="file" type="file" accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="form-control" required>
     </div>
     <button type="submit" class="btn btn-dark">試算</button>
-    {% else %}
-    <p class="empty">家裡還沒有「車輛加油」的追蹤項目，請家長先建立。</p>
-    {% endif %}
 </form>
 
 {% elif step == "preview" %}
 <form method="POST" action="{{ url_for('trackers.import_preview_or_save') }}" enctype="multipart/form-data">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <input type="hidden" name="tracker" value="{{ choice }}">
     <textarea name="content" hidden>{{ content }}</textarea>
 
     <section class="card card-body form-card">
         <h2 class="h4 mb-2">會補上 {{ plan.new|length }} 次加油</h2>
-        <p class="mb-2">試算表共 {{ rows|length }} 次加油，還沒有寫入。會記到「{{ tracker.name if tracker else new_name }}」{% if not tracker %}（確認時建立）{% endif %}。</p>
+        <p class="mb-2">試算表有車上電腦數字的共 {{ rows|length }} 次，還沒有寫入。</p>
         <ul class="mb-0">
-            {% set already = plan.matched|selectattr("status", "equalto", "already")|list %}
-            {% set not_yours = plan.matched|selectattr("status", "equalto", "not_yours")|list %}
-            {% if already %}<li>已經記過，會略過：{{ already|length }} 次</li>{% endif %}
-            {% if not_yours %}<li>家人記的單據，你不能改，會略過：{{ not_yours|length }} 次</li>{% endif %}
+            {% if plan.having("already") %}<li>數字一樣，會略過：{{ plan.having("already")|length }} 次</li>{% endif %}
+            {% if plan.having("kept") %}<li>你自己填過不一樣的數字，保留你的：{{ plan.having("kept")|length }} 次</li>{% endif %}
+            {% if plan.having("not_yours") %}<li>家人記的單據，你不能改，會略過：{{ plan.having("not_yours")|length }} 次</li>{% endif %}
             {% if plan.unmatched %}<li>網站上找不到單據：{{ plan.unmatched|length }} 次（在下面）</li>{% endif %}
             {% if plan.problems %}<li>看不懂的列：{{ plan.problems|length }} 列</li>{% endif %}
-            {% if plan.missing %}<li>帳上有、試算表沒有的油錢：{{ plan.missing|length }} 筆（缺里程）</li>{% endif %}
+            {% if plan.missing %}<li>帳上有、試算表沒有的油錢：{{ plan.missing|length }} 筆（還是沒有車上電腦的數字）</li>{% endif %}
         </ul>
     </section>
 
@@ -66,7 +53,8 @@
             <li class="py-2 border-top">
                 <div>第 {{ match.row.row }} 列：{{ row_text(match.row) }}</div>
                 <small class="d-block text-muted">{{ numbers(match.row) }}{% if match.days_apart %}・單據日期是 {{ match.record.invoice_date }}（差 {{ match.days_apart }} 天）{% endif %}</small>
-                {% if match.status == "already" %}<span class="flag">已經記過</span>{% elif match.status == "not_yours" %}<span class="flag">家人記的，不能改</span>{% endif %}
+                {% for note in match.notes %}<small class="d-block">{{ note }}（不改主帳的文字）</small>{% endfor %}
+                {% if match.status == "already" %}<span class="flag">數字一樣</span>{% elif match.status == "kept" %}<span class="flag">保留你填的</span>{% elif match.status == "not_yours" %}<span class="flag">家人記的，不能改</span>{% endif %}
             </li>
             {% endfor %}
         </ul>
@@ -76,16 +64,8 @@
     {% if plan.unmatched %}
     <section class="card card-body form-card">
         <h2 class="h4 mb-2">網站上找不到單據的 {{ plan.unmatched|length }} 次</h2>
-        <p class="mb-2">同金額、前後 3 天內都沒有油錢單據（分類交通、小項有「油」）。要記的話，先新增那張單據，再按「記到」填公里和公升。</p>
+        <p class="mb-2">同金額、前後 3 天內都沒有油錢單據（分類交通、小項油錢）。</p>
         <ul class="mb-0">{% for row in plan.unmatched %}<li>第 {{ row.row }} 列：{{ row_text(row) }}</li>{% endfor %}</ul>
-    </section>
-    {% endif %}
-
-    {% if plan.missing %}
-    <section class="card card-body form-card">
-        <h2 class="h4 mb-2">缺里程：帳上有、試算表沒有的 {{ plan.missing|length }} 筆</h2>
-        <p class="mb-2">這些油錢單據在試算表裡找不到，補完之後還是沒有公里數。可以點進去自己補。</p>
-        <ul class="mb-0">{% for record in plan.missing %}<li>{{ record.invoice_date }}　{{ record.shop_name or "" }}　{{ record.total_amount|float|money }}</li>{% endfor %}</ul>
     </section>
     {% endif %}
 
@@ -106,8 +86,8 @@
 <section class="card card-body form-card">
     <h2 class="h4 mb-2">已補上 {{ count }} 次加油</h2>
     {% if plan.unmatched %}<p class="mb-2">{{ plan.unmatched|length }} 次在網站上找不到單據，沒有補。</p>{% endif %}
-    {% if plan.missing %}<p class="mb-2">{{ plan.missing|length }} 筆油錢還是缺里程，可以在「{{ tracker.name }}」頁面點進去補。</p>{% endif %}
-    <a href="{{ url_for('trackers.detail', tracker_id=tracker.id) }}" class="btn btn-dark">看「{{ tracker.name }}」</a>
+    {% if plan.missing %}<p class="mb-2">{{ plan.missing|length }} 筆油錢試算表沒有，可以在車輛頁點進去補。</p>{% endif %}
+    <a href="{{ url_for('trackers.vehicles') }}" class="btn btn-dark">看車輛</a>
 </section>
 {% endif %}
 {% endblock %}

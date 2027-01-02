@@ -16,7 +16,7 @@ from services.image_service import UnreadableImage
 from services.invoice_service import InvoiceService, method_label
 from services.payment import METHODS, NEW_CARD
 from services.record_form import RecordError, ask_about_date, parse_payer, parse_payment, parse_record, scan_originals, scanned_form
-from services import stats_service, trackers
+from services import stats_service, tracker_views, trackers
 from services.stats_service import InvoiceFilter, filter_invoices
 from utils.decorators import get_active_membership
 
@@ -191,7 +191,7 @@ def save_invoice():
         record = parse_record(data)
         record["payer_user_id"] = parse_payer(data, payer_choices(membership), current_user.id)
         record["payment_method"], new_card = parse_payment(data, payment_choices())
-        tracking = trackers.parse_tracking(data, membership)      # 「記到：我的車」的數字
+        details = trackers.parse_details(data, membership)        # 油錢、水電瓦斯的明細數字（公升、度數…）
     except RecordError as error:
         return refuse(str(error), 400)
 
@@ -212,8 +212,8 @@ def save_invoice():
         add_card(record, new_card)
         saved = invoice_service.create(**record, **scan_originals(data), user_id=current_user.id,
                                        family_id=membership.family_id if membership else None, commit=False)
-        if tracking is not trackers.UNCHANGED:
-            trackers.save_entry(saved, tracking, current_user.id)   # 和單據在同一個交易裡
+        trackers.save_details(saved, details, current_user.id,       # 和單據在同一個交易裡
+                              membership.family_id if membership else None)
         db.session.commit()
     except SQLAlchemyError:
         db.session.rollback()
@@ -267,6 +267,7 @@ def invoice_detail(invoice_id):
         can_edit=membership is not None and membership.can_edit_record(invoice),
         is_parent=membership is not None and membership.family_role == FamilyRole.PARENT,   # 刪除時問的話不同
         entry=stats_service.read_invoices([invoice])[0],
+        facts=tracker_views.record_facts(invoice, membership),     # 油耗、度數（從交易內容讀的＋另外填的）
         back_url=back_url("user.user_invoices" if membership else "join.start"))
 
 def _can_view(invoice):

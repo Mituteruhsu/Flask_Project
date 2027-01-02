@@ -42,6 +42,16 @@
             {{ fact("記錄時間", invoice.created_at|taiwan_time) }}
         </dl>
 
+        {% if facts %}
+        {% set title, tracker, rows = facts %}
+        <h2 class="h5">{{ title }}{% if tracker %}・{{ tracker.name }}{% endif %}</h2>
+        {% if rows %}
+        <dl class="row">{% for name, text in rows %}{{ fact(name, text) }}{% endfor %}</dl>
+        {% else %}<p class="text-muted">交易內容沒有讀到數字{% if can_edit %}，可以按「編輯」補上{% endif %}。</p>{% endif %}
+        {% if title == "加油" %}<p class="small text-muted">實際油耗是我們用 這次里程 ÷ 公升 算的，車上電腦的數字和實際有落差，給你對照。</p>{% endif %}
+        {% if tracker %}<p><a href="{{ url_for('trackers.vehicle' if tracker.template == 'vehicle' else 'trackers.place', tracker_id=tracker.id) }}">{{ '看這台車' if tracker.template == 'vehicle' else '看這個地點的水電瓦斯' }}</a></p>{% endif %}
+        {% endif %}
+
         {% if detail["提醒"] %}
         <ul class="alert alert-warning ps-4">
             {% for text in detail["提醒"] %}<li>{{ text }}</li>{% endfor %}

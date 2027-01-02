@@ -154,9 +154,9 @@ def user_edit_invoice(invoice_id):
         abort(403)
     if request.method == "GET":
         data = saved_form(invoice)
-        data["追蹤"] = trackers.form_value(invoice)                 # 記到追蹤項目的數字，沒有記是 null
+        data["明細"] = trackers.form_value(invoice)                 # 油錢、水電瓦斯的明細（交易內容讀到的也放進去）
         return render_template("dashboard/invoice_form.html", data=data,
-                               tracker_state=trackers.form_state(membership, invoice),
+                               detail_state=trackers.form_state(membership),
                                back_url=back_url("user.user_index"),
                                payers=payer_choices(membership, invoice),
                                methods=METHODS, cards=payment_choices(invoice), new_card=NEW_CARD,
@@ -167,7 +167,7 @@ def user_edit_invoice(invoice_id):
         record = parse_record(data)
         record["payer_user_id"] = parse_payer(data, payer_choices(membership, invoice), invoice.payer_id)
         record["payment_method"], new_card = parse_payment(data, payment_choices(invoice))
-        tracking = trackers.parse_tracking(data, membership, trackers.entry_of(invoice))
+        details = trackers.parse_details(data, membership)
         duplicate = invoice_service.find_duplicate(
             invoice.user_id, record["document_kind"], record["invoice_num"], record["invoice_date"],
             exclude_id=invoice.id)
@@ -183,7 +183,7 @@ def user_edit_invoice(invoice_id):
                           detail_url=detail_url(invoice) if is_outdated else None)
         add_card(record, new_card)
         updated = invoice_service.update(invoice.id, commit=False, **record)
-        trackers.save_entry(updated, tracking, current_user.id)      # 和單據在同一個交易裡
+        trackers.save_details(updated, details, current_user.id, membership.family_id)   # 和單據在同一個交易裡
         db.session.commit()
     except RecordError as error:
         return refuse(str(error), 400)

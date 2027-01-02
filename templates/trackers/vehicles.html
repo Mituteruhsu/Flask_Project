@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}車輛{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <h1 class="page-title">車輛</h1>
+    <a href="{{ url_for('user.user_index') }}" class="btn btn-outline-dark btn-sm">回花費總覽</a>
+</div>
+<p class="text-muted">油耗、保養都從帳上的單據算：分類「交通」、小項「油錢」或「維修保養」的單據會自動出現在這裡，不用另外建立。</p>
+
+<section class="card" aria-labelledby="listTitle">
+    <div class="card-body">
+        <h2 id="listTitle">{{ membership.family.name }}的車</h2>
+        {% if items %}
+        <ul class="tracker-list">
+            {% for item, line in items %}
+            <li><a class="tracker-link" href="{{ url_for('trackers.vehicle', tracker_id=item.id) }}">
+                <strong>{{ item.name }}</strong><small>{{ line }}</small>
+            </a></li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <p class="empty">帳上還沒有油錢或保養的單據。記一筆分類「交通」、小項「油錢」的單據，這裡就會出現「我的車」。</p>
+        {% endif %}
+    </div>
+</section>
+
+{% if can_manage %}
+<form method="POST" action="{{ url_for('trackers.add_vehicle') }}" class="card card-body form-card">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <h2 class="h4 mb-2">家裡有第二台車</h2>
+    <label class="form-label" for="vehicleName">名字</label>
+    <div class="d-flex gap-2">
+        <input id="vehicleName" name="name" class="form-control" maxlength="40" required autocomplete="off" placeholder="例如 機車、媽媽的車">
+        <button type="submit" class="btn btn-dark">新增</button>
+    </div>
+    <p class="form-text mb-0">新增後，記油錢或保養時可以選是哪一台。請不要用車牌號碼。</p>
+</form>
+{% endif %}
+{% endblock %}

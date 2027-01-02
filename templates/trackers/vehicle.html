@@ -1,0 +1,276 @@
+{% extends "base.html" %}
+{% from "trackers/_parts.html" import year_nav, rename, record_link, fill_link %}
+{% block title %}{{ vehicle.name }} - 車輛{% endblock %}
+
+{% macro money_or_dash(value) %}{{ value|money if value is not none else "—" }}{% endmacro %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1 class="page-title">{{ vehicle.name }}</h1>
+        <span class="text-muted small">{{ summary.year }} 年{% if others %}・<a href="{{ url_for('trackers.vehicles', list=1) }}">其他 {{ others|length }} 台車</a>{% endif %}</span>
+    </div>
+    <a href="{{ url_for('user.user_index') }}" class="btn btn-outline-dark btn-sm">回花費總覽</a>
+</div>
+{{ year_nav('trackers.vehicle', vehicle.id, summary, '選年份') }}
+<nav class="page-nav" aria-label="這一頁的段落">
+    <a href="#fuel">油耗</a><a href="#maint">保養</a><a href="#passes">套票</a>{% if summary.loan is not none %}<a href="#loan">車貸</a>{% endif %}<a href="#cost">總成本</a>
+</nav>
+
+{# ---------- 油耗 ---------- #}
+<section class="card" id="fuel" aria-labelledby="fuelTitle">
+    <div class="card-body">
+        <h2 id="fuelTitle">油耗</h2>
+        {% if summary.fills %}
+        <dl class="stat-grid">
+            <div><dt>實際油耗</dt><dd>{{ summary.km_per_liter|num(2) }} <small>km/L</small></dd></div>
+            <div><dt>車上電腦平均</dt><dd>{{ summary.tm_average|num(2) }} <small>km/L</small></dd></div>
+            <div><dt>平均單價</dt><dd>{{ summary.avg_price|num(2) }} <small>元/L</small></dd></div>
+            <div><dt>每公里</dt><dd>{{ summary.per_km|num(2) }} <small>元</small></dd></div>
+        </dl>
+        <p class="chart-note"><strong>實際油耗是我們自己算的：</strong>這次里程 ÷ 公升（每次加油 trip 歸零）。車上電腦的油耗和實際有落差，所以另外算給你對照；偏差＝(電腦 − 實際) ÷ 實際{% if summary.avg_deviation is not none %}，{{ summary.compared|length }} 次平均 {{ summary.avg_deviation|signed }}（電腦平均 {{ summary.tm_average|num(2) }}、實際平均 {{ summary.actual_average|num(2) }} km/L）{% endif %}。</p>
+        <p class="chart-note">{{ summary.year }} 年 {{ summary.fills|length }} 次加油，共 {{ summary.total_amount|money }}，跑了 {{ summary.total_km|num(0) }} 公里。全年油耗＝里程加起來 ÷ 公升加起來。{% if summary.missing_tm %}{{ summary.missing_tm }} 次還沒有車上電腦的數字{% if can_record %}，可以<a href="{{ url_for('trackers.import_upload') }}">從試算表一次補</a>{% endif %}。{% endif %}</p>
+        {% else %}
+        <p class="empty">{{ summary.year }} 年還沒有油錢單據。記單據時分類選「交通」、小項選「油錢」，就會出現在這裡。</p>
+        {% endif %}
+    </div>
+</section>
+
+{% if summary.months %}
+<section class="card" aria-labelledby="monthTitle">
+    <div class="card-body">
+        <h2 id="monthTitle">每月油錢</h2>
+        <table class="table align-middle table-stack mb-0">
+            <thead><tr><th scope="col">月份</th><th scope="col" class="text-end">次數</th><th scope="col" class="text-end">金額</th><th scope="col" class="text-end">里程</th><th scope="col" class="text-end">實際油耗</th></tr></thead>
+            <tbody>
+            {% for row in summary.months %}
+            <tr>
+                <td class="stack-title">{{ row.month|month_name }}</td>
+                <td data-label="次數" class="amount">{{ row.count }} 次</td>
+                <td data-label="金額" class="amount">{{ row.amount|money }}</td>
+                <td data-label="里程" class="amount">{{ row.km|num(0) }} km</td>
+                <td data-label="實際油耗" class="amount">{{ row.km_per_liter|num(2) }} km/L</td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+
+<section class="card" aria-labelledby="fillsTitle">
+    <div class="card-body">
+        <h2 id="fillsTitle">每次加油</h2>
+        <ul class="fill-list">
+            {% for fill in summary.fills %}
+            <li>
+                <div class="fill-head">
+                    <span>{{ record_link(fill.record, fill.can_edit, fill.day or "日期讀不到") }}<small class="d-block">{{ fill.vendor or "沒有寫加油站" }}{% if fill.product %}・{{ fill.product }}{% endif %}</small></span>
+                    <strong>{{ money_or_dash(fill.amount) }}</strong>
+                </div>
+                <dl class="fill-facts">
+                    <div><dt>公升</dt><dd>{{ fill.liters|num(3) }}{% if fill.liters is not none %} L{% endif %}</dd></div>
+                    <div><dt>這次里程</dt><dd>{{ fill.trip_km|num }}{% if fill.trip_km is not none %} km{% endif %}</dd></div>
+                    <div><dt>單價</dt><dd>{{ fill.unit_price|num(2) }}{% if fill.unit_price is not none %} 元/L{% endif %}</dd></div>
+                    <div><dt>實際油耗</dt><dd>{{ fill.actual|num(2) }}{% if fill.actual is not none %} km/L{% endif %}</dd></div>
+                    <div><dt>車上電腦</dt><dd>{{ fill.tm|num(2) }}{% if fill.tm is not none %} km/L{% endif %}</dd></div>
+                    <div><dt>偏差</dt><dd>{{ fill.deviation|signed }}</dd></div>
+                    {% if fill.cum is not none %}<div><dt>累計油耗</dt><dd>{{ fill.cum|num(2) }} km/L</dd></div>{% endif %}
+                </dl>
+                {% if fill.price_flag or fill.missing %}
+                <p class="fill-flags mb-0">
+                    {% if fill.price_flag %}<span class="flag">待確認：單價</span>{% endif %}
+                    {% for label in fill.missing %}<span class="flag">缺{{ label }}</span>{% endfor %}
+                    {{ fill_link(fill.record, fill.can_edit) }}
+                </p>
+                {% endif %}
+            </li>
+            {% endfor %}
+        </ul>
+        <p class="chart-note">公升、里程、單價是從單據的交易內容讀的（例如「某加油站:95無鉛汽油300KM/30L/$30」），主帳的文字不會改。要補或改數字，點日期進單據修改。</p>
+    </div>
+</section>
+
+{% set to_check = summary.to_check %}
+{% if to_check %}
+<section class="card" aria-labelledby="checkTitle">
+    <div class="card-body">
+        <h2 id="checkTitle">待確認 <small class="text-muted fw-normal fs-6">{{ to_check|length }} 筆</small></h2>
+        <ul class="mb-0">
+            {% for fill in to_check %}
+            <li>{{ record_link(fill.record, fill.can_edit, fill.day or "日期讀不到") }}：
+                {% if fill.price_flag %}寫的單價 {{ fill.posted_price|num(2) }} 元/L，金額 ÷ 公升＝{{ fill.paid_price|num(2) }} 元/L，差超過 1%（可能打錯字或有折扣）。{% endif %}
+                {% if fill.liters is none %}交易內容讀不到公升。{% endif %}{% if fill.trip_km is none %}交易內容讀不到這次里程。{% endif %}</li>
+            {% endfor %}
+        </ul>
+    </div>
+</section>
+{% endif %}
+{% endif %}
+
+{# ---------- 保養 ---------- #}
+<section class="card" id="maint" aria-labelledby="maintTitle">
+    <div class="card-body">
+        <h2 id="maintTitle">保養 <small class="text-muted fw-normal fs-6">{{ summary.year }} 年 {{ summary.maint_total|money }}</small></h2>
+        {% if summary.maint %}
+        <ul class="fill-list">
+            {% for item in summary.maint %}
+            <li>
+                <div class="fill-head">
+                    <span>{{ record_link(item.record, item.can_edit, item.day or "日期讀不到") }}<small class="d-block">{{ item.item or "沒有寫項目" }}{% if item.vendor %}・{{ item.vendor }}{% endif %}{% if item.odometer %}・{{ item.odometer|num(0) }} km{% endif %}</small></span>
+                    <strong>{{ money_or_dash(item.amount) }}</strong>
+                </div>
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <p class="empty">{{ summary.year }} 年還沒有保養的單據（分類「交通」、小項「維修保養」，洗車也算）。</p>
+        {% endif %}
+    </div>
+</section>
+
+{# ---------- 套票 ---------- #}
+<section class="card" id="passes" aria-labelledby="passTitle">
+    <div class="card-body">
+        <h2 id="passTitle">套票</h2>
+        {% if summary.passes %}
+        <ul class="fill-list">
+            {% for view in summary.passes %}
+            <li>
+                <div class="fill-head">
+                    <span><strong>{{ view.item.name }}</strong><small class="d-block">{% if view.item.bought_on %}{{ view.item.bought_on }} 買的・{% endif %}共 {{ view.item.total }} 次</small></span>
+                    <strong class="pass-left">剩 {{ view.remaining }}/{{ view.item.total }}</strong>
+                </div>
+                <div class="pass-actions">
+                    {% if can_record and view.remaining > 0 %}
+                    <form method="POST" action="{{ url_for('trackers.use_pass', pass_id=view.item.id) }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="year" value="{{ summary.year }}">
+                        <button type="submit" class="btn btn-dark btn-sm">用了一次</button>
+                    </form>
+                    {% endif %}
+                    {% if can_manage %}
+                    <details>
+                        <summary class="btn btn-outline-dark btn-sm">改次數</summary>
+                        <form method="POST" action="{{ url_for('trackers.adjust_pass', pass_id=view.item.id) }}" class="pass-adjust">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="year" value="{{ summary.year }}">
+                            <label class="form-label" for="remaining{{ view.item.id }}">剩下幾次</label>
+                            <input id="remaining{{ view.item.id }}" name="remaining" type="number" min="0" max="{{ view.item.total }}" inputmode="numeric" class="form-control" value="{{ view.remaining }}" required>
+                            <label class="form-label" for="note{{ view.item.id }}">為什麼改（可以不填）</label>
+                            <input id="note{{ view.item.id }}" name="note" class="form-control" maxlength="80" autocomplete="off" placeholder="例如 上次忘了記">
+                            <button type="submit" class="btn btn-dark btn-sm">存</button>
+                        </form>
+                    </details>
+                    {% endif %}
+                </div>
+                {% if view.uses %}
+                <details class="pass-history">
+                    <summary class="more-toggle">使用紀錄 {{ view.uses|length }} 筆</summary>
+                    <ul class="mb-0">
+                        {% for use in view.uses %}<li>{{ use.used_on }} {% if use.is_adjustment %}調整：{{ '少' if use.count > 0 else '多' }} {{ use.count|abs }} 次{% if use.note %}（{{ use.note }}）{% endif %}{% else %}用了 {{ use.count }} 次{% endif %}</li>{% endfor %}
+                    </ul>
+                </details>
+                {% endif %}
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <p class="empty">還沒有套票。買了洗車之類的套票，可以在這裡記總次數，每次用按「用了一次」。</p>
+        {% endif %}
+        {% if can_manage %}
+        {% for item in summary.suggested_passes %}
+        <form method="POST" action="{{ url_for('trackers.add_pass', tracker_id=vehicle.id) }}" class="pass-suggest">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="year" value="{{ summary.year }}">
+            <input type="hidden" name="record_id" value="{{ item.record.id }}"><input type="hidden" name="name" value="洗車"><input type="hidden" name="total" value="{{ item.pass_total }}">
+            <p class="mb-1">{{ item.day }}「{{ item.item }}」看起來是買 {{ item.pass_total }} 次的套票。</p>
+            <button type="submit" class="btn btn-outline-dark btn-sm">當成套票（{{ item.pass_total }} 次）</button>
+        </form>
+        {% endfor %}
+        <details class="mt-2">
+            <summary class="more-toggle">新增套票</summary>
+            <form method="POST" action="{{ url_for('trackers.add_pass', tracker_id=vehicle.id) }}" class="detail-grid mt-2">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="year" value="{{ summary.year }}">
+                <div><label class="form-label" for="passName">名稱</label><input id="passName" name="name" class="form-control" maxlength="40" required value="洗車" autocomplete="off"></div>
+                <div><label class="form-label" for="passTotal">總次數</label><input id="passTotal" name="total" type="number" min="1" max="999" inputmode="numeric" class="form-control" required></div>
+                <div><label class="form-label" for="passDay">買的日期</label><input id="passDay" name="bought_on" type="date" class="form-control"></div>
+                <div class="detail-submit"><button type="submit" class="btn btn-dark">新增</button></div>
+            </form>
+        </details>
+        <p class="chart-note">用套票不會新增 NT$0 的單據，只記在這裡。</p>
+        {% endif %}
+    </div>
+</section>
+
+{# ---------- 車貸（只給家長看） ---------- #}
+{% if summary.loan is not none %}
+{% set loan = summary.loan %}
+<section class="card" id="loan" aria-labelledby="loanTitle">
+    <div class="card-body">
+        <h2 id="loanTitle">車貸</h2>
+        {% for item, days in loan.reminders %}
+        <p class="alert alert-warning mb-2" role="status">第 {{ item.number }} 期 {{ item.due_date }} 要繳 {{ item.amount|float|money }}（{% if days < 0 %}已經過了 {{ -days }} 天{% elif days == 0 %}今天{% else %}還有 {{ days }} 天{% endif %}）</p>
+        {% endfor %}
+        {% if loan.installments %}
+        <p class="mb-2">已繳 {{ loan.paid|length }} 期 {{ loan.paid_total|money }}，還有 {{ loan.unpaid|length }} 期 {{ loan.unpaid_total|money }}。</p>
+        <table class="table align-middle table-stack mb-0">
+            <thead><tr><th scope="col">期</th><th scope="col">應繳日</th><th scope="col" class="text-end">金額</th><th scope="col">已繳日</th><th scope="col"><span class="visually-hidden">動作</span></th></tr></thead>
+            <tbody>
+            {% for item in loan.installments %}
+            <tr>
+                <td class="stack-title">第 {{ item.number }} 期{% if item.note %}<small class="d-block text-muted fw-normal">{{ item.note }}</small>{% endif %}</td>
+                <td data-label="應繳日">{{ item.due_date }}</td>
+                <td data-label="金額" class="amount">{{ item.amount|float|money }}</td>
+                <td data-label="已繳日">{{ item.paid_on or "還沒繳" }}</td>
+                <td class="table-actions">
+                    <form method="POST" action="{{ url_for('trackers.mark_paid', installment_id=item.id) }}" class="d-inline">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="year" value="{{ summary.year }}">
+                        {% if item.paid_on %}<input type="hidden" name="paid" value="0"><button type="submit" class="btn btn-outline-dark btn-sm">改成還沒繳</button>
+                        {% else %}<button type="submit" class="btn btn-dark btn-sm">標記已繳（今天）</button>{% endif %}
+                    </form>
+                    <form method="POST" action="{{ url_for('trackers.delete_installment', installment_id=item.id) }}" class="d-inline">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="year" value="{{ summary.year }}">
+                        <button type="submit" class="btn btn-link btn-sm">刪除</button>
+                    </form>
+                </td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <p class="empty">還沒有車貸。記每一期的應繳日，快到的時候花費總覽會提醒你。</p>
+        {% endif %}
+        <details class="mt-2">
+            <summary class="more-toggle">新增車貸</summary>
+            <form method="POST" action="{{ url_for('trackers.add_installments', tracker_id=vehicle.id) }}" class="detail-grid mt-2">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="year" value="{{ summary.year }}">
+                <div><label class="form-label" for="loanDue">第一期應繳日</label><input id="loanDue" name="due_date" type="date" class="form-control" required value="{{ today }}"></div>
+                <div><label class="form-label" for="loanAmount">每期金額</label><input id="loanAmount" name="amount" type="number" min="1" step="any" inputmode="decimal" class="form-control" required></div>
+                <div><label class="form-label" for="loanCount">幾期</label><input id="loanCount" name="count" type="number" min="1" max="120" inputmode="numeric" class="form-control" value="1" required></div>
+                <div><label class="form-label" for="loanNumber">從第幾期（可以不填）</label><input id="loanNumber" name="number" type="number" min="0" max="999" inputmode="numeric" class="form-control"></div>
+                <div class="detail-wide"><label class="form-label" for="loanNote">備註（可以不填）</label><input id="loanNote" name="note" class="form-control" maxlength="80" autocomplete="off" placeholder="例如 頭期款"></div>
+                <div class="detail-submit"><button type="submit" class="btn btn-dark">新增</button></div>
+            </form>
+            <p class="form-text mb-0">好幾期時，每個月同一天產生一期。車貸不是單據，不算進花費總覽，只算進這台車的總成本；小孩看不到這一塊。</p>
+        </details>
+    </div>
+</section>
+{% endif %}
+
+{# ---------- 總成本 ---------- #}
+<section class="card" id="cost" aria-labelledby="costTitle">
+    <div class="card-body">
+        <h2 id="costTitle">總成本</h2>
+        <table class="table align-middle table-stack mb-0">
+            <thead><tr><th scope="col"></th><th scope="col" class="text-end">{{ summary.year }} 年</th><th scope="col" class="text-end">全部</th></tr></thead>
+            <tbody>
+            <tr><td class="stack-title">油錢</td><td data-label="{{ summary.year }} 年" class="amount">{{ summary.year_cost.fuel|money }}</td><td data-label="全部" class="amount">{{ summary.all_cost.fuel|money }}</td></tr>
+            <tr><td class="stack-title">保養</td><td data-label="{{ summary.year }} 年" class="amount">{{ summary.year_cost.maint|money }}</td><td data-label="全部" class="amount">{{ summary.all_cost.maint|money }}</td></tr>
+            {% if summary.loan is not none %}<tr><td class="stack-title">車貸（已繳）</td><td data-label="{{ summary.year }} 年" class="amount">{{ summary.year_cost.loan|money }}</td><td data-label="全部" class="amount">{{ summary.all_cost.loan|money }}</td></tr>{% endif %}
+            <tr class="cost-total"><td class="stack-title">合計</td><td data-label="{{ summary.year }} 年" class="amount">{{ summary.year_cost.total|money }}</td><td data-label="全部" class="amount">{{ summary.all_cost.total|money }}</td></tr>
+            <tr><td class="stack-title">每公里</td><td data-label="{{ summary.year }} 年" class="amount">{{ summary.year_cost.per_km|num(2) }} 元</td><td data-label="全部" class="amount">{{ summary.all_cost.per_km|num(2) }} 元</td></tr>
+            </tbody>
+        </table>
+        <p class="chart-note">總成本＝{% if summary.loan is not none %}已繳的車貸＋{% endif %}油錢＋保養；每公里＝合計 ÷ 有記里程的公里數。{% if summary.loan is not none %}車貸不算進花費總覽。{% endif %}</p>
+    </div>
+</section>
+
+{% if can_manage %}{{ rename('trackers.rename_vehicle', vehicle, '我的車') }}{% endif %}
+{% endblock %}

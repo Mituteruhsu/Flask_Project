@@ -1,9 +1,10 @@
-"""追蹤項目（油耗、水電瓦斯用量）：範本、權限、單據表單一起存、算法、今年和去年同期、從試算表補里程。
-資料都是編的。執行方式：python -m pytest tests"""
+"""車輛、水電瓦斯：從主帳單據衍生（不用先建立）、讀交易內容、明細表單、試算表補車上電腦油耗、套票、車貸、去年同期。
+資料都是編的（店名、代號、金額）。執行方式：python -m pytest tests"""
 import io
 import json
 import re
 from datetime import datetime
+from html import unescape
 
 import pytest
 
@@ -12,24 +13,25 @@ from test_export import add_user, app, clean_database  # noqa: F401
 from test_ledger import edit_invoice, form_content
 from test_stats import add
 from core.database import db
-from database.models.family.family import Family
-from database.models.family.family_member import FamilyMember, FamilyRole
-from database.models.invoice import InvoiceRecord
-from database.models.tracker import Tracker, TrackerEntry
+from database.data_migrations import trackers_from_records
+from database.models.family.family_member import FamilyRole
+from database.models.tracker import (Tracker, TrackerEntry, VehicleLoanInstallment, VehiclePass,
+                                     VehiclePassUse)
 from database.models.user import User
-from database.services.CRUD.services import family_service, invitation_service
-from services import fuel_import, trackers
+from database.services.CRUD.services import invoice_service
+from services import fuel_import, tracker_views, trackers
 from services.record_form import RecordError
 
 FAMILY = "陳家"
+FUEL_TEXT = "測試加油站:95無鉛汽油{km}KM/{liters}L/${price}/車A"
 
 
 @pytest.fixture(autouse=True)
 def clean_trackers():
     def wipe():
         with app.app_context():
-            db.session.query(TrackerEntry).delete()
-            db.session.query(Tracker).delete()
+            for model in (VehiclePassUse, VehiclePass, VehicleLoanInstallment, TrackerEntry, Tracker):
+                db.session.query(model).delete()
             db.session.commit()
     wipe()
     yield
@@ -46,485 +48,593 @@ def family_id(name="dad"):
         return User.query.filter_by(username=name).one().family_memberships[0].family_id
 
 
-def user_id(name):
-    with app.app_context():
-        return User.query.filter_by(username=name).one().id
-
-
-def make_tracker(template="fuel", name="我的車", owner="dad", kind=None, archived=False):
-    with app.app_context():
-        settings = {"kind": kind} if kind else {}
-        tracker = Tracker(family_id=family_id(owner), owner_user_id=user_id(owner), template=template, name=name,
-                          settings=json.dumps(settings), is_archived=archived)
-        db.session.add(tracker)
-        db.session.commit()
-        return tracker.id
-
-
-def fuel_record(owner, day, total, sub="油錢", **columns):
+def fuel(owner, day, total, km=300, liters=30, price=None, text=None, sub="油錢"):
+    price = price if price is not None else round(total / liters, 1)
+    shop = text if text is not None else FUEL_TEXT.format(km=km, liters=liters, price=price)
     return add(owner, day, str(total), number="NA", document_kind="receipt", category="TRANSPORT",
-               sub_category=sub, shop_name="測試加油站", family_id=family_id(owner), **columns)
+               sub_category=sub, shop_name=shop, family_id=family_id(owner))
 
 
-def bill_record(owner, day, total, sub="電費"):
+def maint(owner, day, total, text):
+    return add(owner, day, str(total), number="NA", document_kind="receipt", category="TRANSPORT",
+               sub_category="維修保養", shop_name=text, family_id=family_id(owner))
+
+
+def bill(owner, day, total, text, sub="水電"):
     return add(owner, day, str(total), number="NA", document_kind="receipt", category="HOUSING",
-               sub_category=sub, family_id=family_id(owner))
+               sub_category=sub, shop_name=text, family_id=family_id(owner))
 
 
-def entry(tracker_id, record_id, day, **values):
+def sync(owner="dad"):
     with app.app_context():
-        item = TrackerEntry(tracker_id=tracker_id, invoice_record_id=record_id, entry_date=day,
-                            values=json.dumps(values))
-        db.session.add(item)
+        count = trackers.sync_family(family_id(owner))
         db.session.commit()
-        return item.id
+        return count
 
 
-def entries():
-    """[(tracker_id, record_id, values, is_deleted)]"""
+def vehicles(owner="dad"):
     with app.app_context():
-        return [(item.tracker_id, item.invoice_record_id, json.loads(item.values), item.is_deleted)
-                for item in TrackerEntry.query.order_by(TrackerEntry.id)]
+        return [(item.id, item.name) for item in trackers.family_trackers(family_id(owner), trackers.VEHICLE)]
 
 
-def keep(client, total=1050, sub="油錢", category="TRANSPORT", day="2026-03-01", **more):
+def places(owner="dad"):
+    with app.app_context():
+        return [(item.id, item.name) for item in trackers.family_trackers(family_id(owner), trackers.PLACE)]
+
+
+def vehicle_summary(owner="dad", year=2026, membership_of=None):
+    with app.app_context():
+        fid = family_id(owner)
+        sync(owner)
+        [vehicle] = trackers.family_trackers(fid, trackers.VEHICLE)
+        rows = tracker_views.grouped(fid, invoice_service.get_family_invoices(fid), trackers.VEHICLE)[vehicle.id]
+        membership = None
+        if membership_of:
+            user = User.query.filter_by(username=membership_of).one()
+            membership = user.family_memberships[0]
+        summary = tracker_views.vehicle_summary(vehicle, rows, membership, year)
+        return summary
+
+
+def place_series(owner="dad", year=2026):
+    with app.app_context():
+        fid = family_id(owner)
+        sync(owner)
+        grouped = tracker_views.grouped(fid, invoice_service.get_family_invoices(fid), trackers.PLACE)
+        result = {}
+        for place in trackers.family_trackers(fid, trackers.PLACE):
+            summary = tracker_views.place_summary(place, grouped.get(place.id, []), None, year)
+            result[place.name] = {series.kind: series for series in summary.series}
+        return result
+
+
+def stored(record_id):
+    with app.app_context():
+        entry = TrackerEntry.query.filter_by(invoice_record_id=record_id).one()
+        return entry.kind, entry.source, trackers.values_of(entry), entry.tracker_id
+
+
+def keep(client, total=1050, sub="油錢", category="TRANSPORT", day="2026-03-01", shop="", **more):
     return client.post("/invoice/api/save_invoice", json={
         "單據種類": "receipt", "發票號碼": "", "開立日期": day, "推算總金額": total, "品項": [],
-        "整張分類": category, "細項": sub, **more})
+        "整張分類": category, "細項": sub, "店名": shop, **more})
 
 
-def summary(tracker_id, kind="fuel", **options):
-    with app.app_context():
-        tracker = db.session.get(Tracker, tracker_id)
-        return (trackers.fuel_summary if kind == "fuel" else trackers.utility_summary)(tracker, **options)
+# ==================== 讀交易內容 ====================
+def test_parses_fuel_text_and_tolerates_missing_parts():
+    text = trackers.parse_fuel_text("某加油站-二號店:95無鉛汽油300.5KM/30.25L/$29.5/車A")
+    assert (text.vendor, text.product, text.trip_km, text.liters, text.posted_price, text.alias) == (
+        "某加油站-二號店", "95無鉛汽油", 300.5, 30.25, 29.5, "車A")
+    full_width = trackers.parse_fuel_text("測試站：92無鉛汽油 250KM／25L")          # 全形冒號、斜線
+    assert (full_width.vendor, full_width.trip_km, full_width.liters, full_width.alias) == ("測試站", 250, 25, None)
+    only_liters = trackers.parse_fuel_text("測試站:30L/$30")
+    assert (only_liters.trip_km, only_liters.liters, only_liters.posted_price, only_liters.alias) == (None, 30, 30, None)
+    assert trackers.parse_fuel_text("加油").values() == {} and trackers.parse_fuel_text(None).values() == {}
 
 
-# ==================== 資料表 ====================
-def test_tables_exist_and_values_round_trip(dad):
-    tracker = make_tracker()
-    record = fuel_record("dad", "2026-03-01", 1050)
-    entry(tracker, record, "2026-03-01", trip_km=350, liters=35, full_tank=True)
-    with app.app_context():
-        saved = TrackerEntry.query.one()
-        assert saved.tracker.name == "我的車" and saved.record.total_amount == "1050"
-        assert trackers.values_of(saved) == {"trip_km": 350, "liters": 35, "full_tank": True}
-        assert "values" in [column.name for column in TrackerEntry.__table__.columns]   # 金額沒有另外存
-        assert "amount" not in [column.name for column in TrackerEntry.__table__.columns]
+def test_parses_maintenance_and_bill_text():
+    service = trackers.parse_maint_text("某保養廠-30000公里保養")
+    assert (service.vendor, service.item, service.odometer, service.pass_total) == ("某保養廠", "30000公里保養", 30000, None)
+    assert trackers.parse_maint_text("某洗車場-洗車升級10").pass_total == 10
+    assert trackers.parse_maint_text("換雨刷").values() == {"item": "換雨刷"}
+    power = trackers.parse_bill_text("某電力公司(表甲)-2026/01/01-2026/02/28", "水電")
+    assert (power.company, power.label, power.kind, power.period_start, power.period_end) == (
+        "某電力公司", "表甲", "電", "2026-01-01", "2026-02-28")
+    water = trackers.parse_bill_text("某自來水-2025/10/02-2025/12/01", "水電")
+    assert (water.label, water.kind, water.period_start) == (None, "水", "2025-10-02")
+    assert trackers.parse_bill_text("某瓦斯公司(表乙)", "瓦斯").kind == "瓦斯"
 
 
-# ==================== 算法 ====================
-def test_fixed_formulas():
-    assert trackers.km_per_liter(350, 35) == 10 and trackers.km_per_liter(350, 35, full_tank=False) is None
-    assert trackers.price_per_liter(1050, 35) == 30 and trackers.price_per_km(1050, 350) == 3
+def test_only_fuel_maintenance_and_utility_sub_categories_count():
+    assert trackers.kind_of("TRANSPORT", "油錢") == "fuel" and trackers.kind_of("TRANSPORT", "維修保養") == "maint"
+    assert trackers.kind_of("HOUSING", "水電") == "bill" and trackers.kind_of("HOUSING", "瓦斯") == "bill"
+    assert trackers.kind_of("HOUSING", "電視網路") is None              # 第一版用「有電這個字」會誤收
+    assert trackers.kind_of("TRANSPORT", "停車費") is None and trackers.kind_of("FOOD", "油錢") is None
+
+
+def test_calculations():
+    assert trackers.actual_km_per_liter(300, 30) == 10 and trackers.actual_km_per_liter(None, 30) is None
+    assert trackers.deviation_percent(12, 10) == 20 and trackers.deviation_percent(9, 10) == -10
+    assert trackers.deviation_percent(None, 10) is None and trackers.deviation_percent(12, None) is None
+    assert trackers.price_mismatch(900, 30, 30) is False                    # 一樣
+    assert trackers.price_mismatch(900, 30, 30.2) is False                  # 差 0.7%，不算
+    assert trackers.price_mismatch(900, 30, 29) is True                     # 差 3.4%，待確認
     assert trackers.unit_price(1200, 400) == 3 and trackers.unit_price(1200, 0) is None
-    assert trackers.km_per_liter(None, 35) is None and trackers.price_per_liter(None, 35) is None
 
 
-def test_fuel_average_uses_only_full_tanks(dad):
-    tracker = make_tracker()
-    entry(tracker, fuel_record("dad", "2026-01-05", 1200), "2026-01-05", trip_km=400, liters=40, full_tank=True)
-    entry(tracker, fuel_record("dad", "2026-01-20", 600), "2026-01-20", trip_km=100, liters=20, full_tank=False)
-    entry(tracker, fuel_record("dad", "2026-02-10", 900), "2026-02-10", liters=30, full_tank=True)    # 缺里程
-    result = summary(tracker)
-    assert result.avg_km_per_liter == 10                       # 只有第一次：400 ÷ 40
-    assert result.avg_price_per_liter == 30                    # (1200 + 600 + 900) ÷ 90
-    assert result.price_per_km == 3.6                          # (1200 + 600) ÷ 500
-    assert (result.full_count, result.partial, result.missing_km) == (1, 1, 1)
-    assert result.months == [("2026-01", 1800), ("2026-02", 900)]
-    assert [fill.day for fill in result.last3] == ["2026-02-10", "2026-01-20", "2026-01-05"]
-    assert result.fills[0].missing_km and result.fills[1].km_per_liter is None
-
-
-def test_trip_comes_from_the_odometer_when_only_that_was_written(dad):
-    tracker = make_tracker()
-    entry(tracker, fuel_record("dad", "2026-01-05", 1000), "2026-01-05", odometer_km=20000, liters=30)
-    entry(tracker, fuel_record("dad", "2026-01-25", 1000), "2026-01-25", odometer_km=20330, liters=30)
-    newest = summary(tracker).fills[0]
-    assert newest.trip_km == 330 and newest.trip_from_odometer and newest.km_per_liter == 11
-
-
-def test_deleted_records_and_removed_entries_are_not_counted(dad):
-    tracker = make_tracker()
-    kept = fuel_record("dad", "2026-01-05", 1000)
-    entry(tracker, kept, "2026-01-05", trip_km=300, liters=30)
-    entry(tracker, fuel_record("dad", "2026-01-06", 500, deleted=True), "2026-01-06", trip_km=1, liters=1)
-    removed = entry(tracker, fuel_record("dad", "2026-01-07", 500), "2026-01-07", trip_km=1, liters=1)
+# ==================== 不用設定就看得到全部 ====================
+def test_existing_records_show_up_without_any_setup(dad):
+    fuels = [fuel("dad", f"2026-0{month}-05", 900 + month) for month in range(1, 10)]
+    fuel("dad", "2026-09-20", 100, sub="停車費")                              # 不是油錢
+    maint("dad", "2026-02-01", 5000, "某保養廠-30000公里保養")
+    bill("dad", "2026-03-01", 1200, "某電力公司(表甲)-2026/01/01-2026/02/28")
+    bill("dad", "2026-03-02", 700, "某有線電視-2026/01/01-2026/03/31", sub="電視網路")   # 不算
+    page = dad.get("/vehicles")
+    assert page.status_code == 302                                         # 只有一台車，直接進去
+    assert vehicles() == [(vehicles()[0][0], "我的車")]
+    text = dad.get(page.headers["Location"]).get_data(as_text=True)
+    assert text.count('class="fill-facts"') == len(fuels) == 9                # 沒有「只列 10 筆」，全部都在
+    assert "30000公里保養" in text and "某有線電視" not in text
+    assert "記到" not in text and "建立追蹤項目" not in text
+    util = dad.get("/utilities").get_data(as_text=True)
+    assert "某有線電視" not in util and "電" in util and "缺度數" in util
     with app.app_context():
-        db.session.get(TrackerEntry, removed).is_deleted = True
+        kinds = sorted(entry.kind for entry in TrackerEntry.query)
+    assert kinds == ["bill"] + ["fuel"] * 9 + ["maint"]
+    assert sync() == 0                                                     # 再整理一次不會重複
+
+
+def test_fuel_numbers_are_separated_and_computed(dad):
+    fuel("dad", "2026-01-05", 900, km=300, liters=30, price=30)
+    fuel("dad", "2026-01-20", 900, km=330, liters=30, price=28)             # 金額÷公升＝30，寫 28 → 待確認
+    fuel("dad", "2026-02-10", 600, text="測試加油站:95無鉛汽油20L")           # 缺里程
+    summary = vehicle_summary()
+    newest, second, first = summary.fills
+    assert (first.liters, first.trip_km, first.unit_price, first.actual) == (30, 300, 30, 10)
+    assert second.price_flag and second.paid_price == 30 and not first.price_flag
+    assert newest.trip_km is None and newest.actual is None and newest.unit_price == 30 and "這次里程" in newest.missing
+    assert summary.km_per_liter == round(630 / 60, 2) and summary.avg_price == 30
+    assert [(row.month, row.count, row.amount, row.km) for row in summary.months] == [
+        ("2026-01", 2, 1800, 630), ("2026-02", 1, 600, 0)]
+    assert [fill.day for fill in summary.to_check] == ["2026-02-10", "2026-01-20"]
+
+
+def test_ledger_text_is_never_changed(dad):
+    record = fuel("dad", "2026-03-19", 1000, km=400, liters=43.625, price=23.5)   # 打錯的數字照寫
+    sync()
+    with app.app_context():
+        assert invoice_service.get_by_id(record).shop_name == FUEL_TEXT.format(km=400, liters=43.625, price=23.5)
+    summary = vehicle_summary()
+    assert summary.fills[0].liters == 43.625 and summary.fills[0].price_flag
+
+
+def test_vehicles_follow_the_code_at_the_end_of_the_text(dad):
+    fuel("dad", "2026-01-05", 900, text="站:300KM/30L/$30/車A")
+    fuel("dad", "2026-01-06", 900, text="站:200KM/20L/$30/車B")
+    maint("dad", "2026-01-07", 500, "某保養廠-換機油")                         # 沒有代號：預設那台
+    sync()
+    assert [name for _, name in vehicles()] == ["我的車", "我的車2"]
+    with app.app_context():
+        [first, second] = trackers.family_trackers(family_id(), trackers.VEHICLE)
+        assert trackers.settings_of(first)["aliases"] == ["車A"] and trackers.settings_of(second)["aliases"] == ["車B"]
+        assert len(first.entries) == 2 and len(second.entries) == 1
+    page = dad.get(f"/vehicles/{vehicles()[0][0]}").get_data(as_text=True)
+    assert "車A" not in page                                               # 代號只比對，不顯示
+
+
+def test_tm_deviation_and_average(dad):
+    first = fuel("dad", "2026-01-05", 900, km=300, liters=30)
+    second = fuel("dad", "2026-01-20", 900, km=270, liters=30)
+    sync()
+    with app.app_context():
+        for record_id, tm in ((first, 12), (second, 9.9)):
+            entry = TrackerEntry.query.filter_by(invoice_record_id=record_id).one()
+            entry.values = json.dumps({"tm_kml": tm})
         db.session.commit()
-    assert [fill.amount for fill in summary(tracker).fills] == [1000]
+    summary = vehicle_summary()
+    by_day = {fill.day: fill for fill in summary.fills}
+    assert by_day["2026-01-05"].deviation == 20.0 and by_day["2026-01-20"].deviation == 10.0
+    assert summary.avg_deviation == 15.0 and summary.tm_average == round((12 + 9.9) / 2, 2)
 
 
-# ==================== 今年和去年同期 ====================
-def test_bi_monthly_bills_pair_with_last_year_by_period(dad):
-    meter = make_tracker("utility", "電表一", kind="電")
-    # 去年：計費期間到 2025/3 和 2025/5；今年：到 2026/3、2026/6（差一個月也算同一期）、2026/9（去年沒有）
-    entry(meter, bill_record("dad", "2025-03-20", 1000), "2025-03-20", kind="電", usage=400,
-          period_start="2025-01-10", period_end="2025-03-09")
-    entry(meter, bill_record("dad", "2025-05-20", 1500), "2025-05-20", kind="電", usage=500,
-          period_start="2025-03-10", period_end="2025-05-09")
-    entry(meter, bill_record("dad", "2026-03-20", 1320), "2026-03-20", kind="電", usage=440,
-          period_start="2026-01-10", period_end="2026-03-09")
-    entry(meter, bill_record("dad", "2026-06-20", 1200), "2026-06-20", kind="電", usage=450,
-          period_start="2026-04-10", period_end="2026-06-09")
-    entry(meter, bill_record("dad", "2026-09-20", 2000), "2026-09-20", kind="電", usage=800,
-          period_start="2026-07-10", period_end="2026-09-09")
-    result = summary(meter, "utility")
-    assert result.year == 2026 and result.years == [2026, 2025]
-    pairs = [(row.period.month, row.last_usage, row.source, row.change) for row in result.rows]
-    assert pairs == [("2026-03", 400, "去年的紀錄", 10), ("2026-06", 500, "去年的紀錄", -10),
-                     ("2026-09", None, None, None)]
-    assert result.rows[0].period.unit_price == 3 and result.highest == 800
-    assert [row.period.month for row in summary(meter, "utility", year=2025).rows] == ["2025-03", "2025-05"]
-
-
-def test_bill_last_year_usage_is_used_when_last_year_was_not_recorded(dad):
-    meter = make_tracker("utility", "電表一", kind="電")
-    entry(meter, bill_record("dad", "2026-05-20", 900), "2026-05-20", kind="電", usage=300,
-          period_end="2026-05-09", last_year_usage=250)
-    [row] = summary(meter, "utility").rows
-    assert (row.last_usage, row.source, row.change) == (250, "帳單上的去年同期", 20)
-
-
-def test_own_record_beats_the_bill_and_kinds_are_not_mixed(dad):
-    meter = make_tracker("utility", "老家", kind="水")
-    entry(meter, bill_record("dad", "2025-05-20", 300, "水費"), "2025-05-20", kind="水", usage=30, period_end="2025-05-01")
-    entry(meter, bill_record("dad", "2025-05-21", 300, "瓦斯"), "2025-05-21", kind="瓦斯", usage=99, period_end="2025-05-01")
-    entry(meter, bill_record("dad", "2026-05-20", 330, "水費"), "2026-05-20", kind="水", usage=33,
-          period_end="2026-05-01", last_year_usage=31)
-    row = [row for row in summary(meter, "utility").rows][0]
-    assert (row.last_usage, row.source) == (30, "去年的紀錄")
-
-
-def test_utility_page_says_when_last_year_is_missing(dad):
-    meter = make_tracker("utility", "電表一", kind="電")
-    entry(meter, bill_record("dad", "2026-05-20", 900), "2026-05-20", kind="電", usage=300,
-          period_start="2026-03-10", period_end="2026-05-09")
-    page = dad.get(f"/trackers/{meter}")
-    assert page.status_code == 200
-    assert "沒有去年的資料" in page.text and "2026/3/10–2026/5/9" in page.text and "3" in page.text
-
-
-# ==================== 單據表單一起存 ====================
-def test_saving_a_record_creates_its_entry_in_the_same_request(dad):
-    tracker = make_tracker()
-    reply = keep(dad, 追蹤={"tracker_id": tracker, "values": {"trip_km": "350", "liters": 35, "full_tank": True}})
-    assert reply.status_code == 200, reply.get_json()
-    [(tracker_id, record_id, values, deleted)] = entries()
-    assert tracker_id == tracker and not deleted and values == {"trip_km": 350, "liters": 35, "full_tank": True}
-    with app.app_context():
-        assert db.session.get(InvoiceRecord, record_id).total_amount == "1050"
-        assert TrackerEntry.query.one().entry_date == "2026-03-01"
-
-
-def test_record_without_tracking_creates_no_entry(dad):
-    make_tracker()
-    assert keep(dad).status_code == 200 and keep(dad, day="2026-03-02", 追蹤=None).status_code == 200
-    assert entries() == []
-
-
-@pytest.mark.parametrize("values, message", [
-    ({"trip_km": 350}, "請填加油量"),
-    ({"liters": -3}, "加油量要大於 0"),
-    ({"liters": 0}, "加油量要大於 0"),
-    ({"liters": "abc"}, "加油量必須是數字"),
-    ({"liters": 35, "trip_km": 99999}, "這次跑了幾公里太大了"),
-    ({"liters": True}, "加油量必須是數字"),
-])
-def test_bad_fuel_numbers_are_refused_and_nothing_is_saved(dad, values, message):
-    tracker = make_tracker()
-    reply = keep(dad, 追蹤={"tracker_id": tracker, "values": values})
-    assert reply.status_code == 400 and message in reply.get_json()["message"]
-    with app.app_context():
-        assert InvoiceRecord.query.count() == 0
-    assert entries() == []
-
-
-@pytest.mark.parametrize("values, message", [
-    ({"kind": "電"}, "請填用量"),
-    ({"kind": "油", "usage": 3}, "請選種類"),
-    ({"kind": "電", "usage": 3, "period_start": "2026-05-01", "period_end": "2026-03-01"}, "開始日在結束日後面"),
-    ({"kind": "電", "usage": 3, "period_start": "2024-01-01", "period_end": "2026-03-01"}, "超過一年"),
-    ({"kind": "電", "usage": 3, "period_end": "2030-01-01"}, "還沒到"),
-    ({"kind": "電", "usage": 3, "period_end": "明天"}, "看不懂"),
-])
-def test_bad_bill_values_are_refused(dad, values, message):
-    meter = make_tracker("utility", "電表一", kind="電")
-    reply = keep(dad, sub="電費", category="HOUSING", 追蹤={"tracker_id": meter, "values": values})
-    assert reply.status_code == 400 and message in reply.get_json()["message"]
-
-
-def test_another_familys_or_archived_tracker_is_refused(dad):
-    add_user("other", "林家", FamilyRole.PARENT)
-    theirs = make_tracker(owner="other")
-    archived = make_tracker(name="舊車", archived=True)
-    for tracker_id in (theirs, archived, "x", 999999):
-        reply = keep(dad, 追蹤={"tracker_id": tracker_id, "values": {"liters": 30}})
-        assert reply.status_code == 400
-    assert entries() == []
-
-
-def test_editing_shows_existing_values_and_updates_or_removes_them(dad):
-    tracker = make_tracker()
-    record = fuel_record("dad", "2026-03-01", 1050)
-    entry(tracker, record, "2026-03-01", trip_km=350, liters=35, full_tank=True)
+# ==================== 表單 ====================
+def test_form_saves_fuel_details_only_where_the_text_has_nothing(dad):
+    shop = FUEL_TEXT.format(km=300, liters=30, price=30)
+    reply = keep(dad, total=900, shop=shop, 明細={"kind": "fuel", "tracker_id": None,
+                                                 "values": {"liters": 30, "trip_km": "300", "tm_kml": "11.5", "cum_kml": ""}})
+    assert reply.get_json()["success"] is True
+    [record] = [record_id for record_id in [_latest_id()]]
+    kind, source, values, tracker_id = stored(record)
+    assert (kind, source, values) == ("fuel", "user", {"tm_kml": 11.5})       # 公升、里程交易內容就有
+    assert vehicles() == [(tracker_id, "我的車")]
     page = dad.get(f"/user/invoices/{record}/edit")
-    assert form_content(page)["追蹤"] == {"tracker_id": tracker, "values": {"trip_km": 350, "liters": 35, "full_tank": True}}
-    assert 'id="formTrackers"' in page.text and "我的車" in page.text
+    content = form_content(page)
+    assert content["明細"]["values"] == {"liters": 30, "trip_km": 300, "posted_price": 30, "tm_kml": 11.5}
+    assert content["明細"]["from_text"] == ["liters", "posted_price", "trip_km"]
+    assert 'id="formDetails"' in page.text and "data-detail-area" in page.text
+    detail = dad.get(f"/invoice/{record}").get_data(as_text=True)
+    assert "實際油耗" in detail and "10 km/L" in detail and "+15%" in detail and "看這台車" in detail
 
-    assert edit_invoice(dad, record, 開立日期="2026-03-02",
-                        追蹤={"tracker_id": tracker, "values": {"trip_km": 400, "liters": 40, "full_tank": False}}).status_code == 200
-    assert entries() == [(tracker, record, {"trip_km": 400, "liters": 40, "full_tank": False}, False)]
+
+def test_form_validates_details_on_the_server(dad):
+    for values in ({"liters": "abc"}, {"liters": -3}, {"liters": 0}, {"trip_km": 99999}, {"tm_kml": True}):
+        reply = keep(dad, 明細={"kind": "fuel", "values": values})
+        assert reply.status_code == 400, values
+    assert keep(dad, 明細={"kind": "evil", "values": {}}).status_code == 400
+    assert keep(dad, 明細={"kind": "fuel", "tracker_id": 999999, "values": {}}).status_code == 400
+    with app.app_context():
+        assert TrackerEntry.query.count() == 0
+    assert trackers.parse_values("fuel", {"liters": "35.123456", "evil": "<script>"}) == {"liters": 35.123}
+    with pytest.raises(RecordError):
+        trackers.parse_values("fuel", ["liters"])
+
+
+def test_details_for_another_category_are_ignored(dad):
+    reply = keep(dad, sub="停車費", 明細={"kind": "fuel", "values": {"liters": 30}})
+    assert reply.get_json()["success"] is True
+    with app.app_context():
+        assert TrackerEntry.query.count() == 0
+
+
+def test_form_saves_utility_details_and_period(dad):
+    shop = "某電力公司(表甲)-2026/01/01-2026/02/28"
+    reply = keep(dad, total=1500, sub="水電", category="HOUSING", shop=shop, 明細={"kind": "bill", "values": {
+        "kind": "", "period_start": "2026-01-01", "period_end": "2026-02-28", "usage": "400", "shared_usage": 100,
+        "last_year_usage": 500}})
+    assert reply.get_json()["success"] is True
+    kind, source, values, tracker_id = stored(_latest_id())
+    assert (kind, values) == ("bill", {"usage": 400, "shared_usage": 100, "last_year_usage": 500})
+    assert places() == [(tracker_id, "表甲")]
+    series = place_series()["表甲"]["電"]
+    [row] = series.rows
+    assert row.bill.unit_price == 3 and row.source == "帳單上的去年同期" and row.change == -20
+    bad = keep(dad, sub="水電", category="HOUSING", 明細={"kind": "bill", "values": {
+        "period_start": "2026-03-01", "period_end": "2026-01-01"}})
+    assert bad.status_code == 400
+
+
+def test_editing_keeps_sheet_values_and_follows_the_record(dad):
+    record = fuel("dad", "2026-03-01", 900)
+    sync()
+    with app.app_context():
+        entry = TrackerEntry.query.filter_by(invoice_record_id=record).one()
+        entry.values, entry.source = json.dumps({"tm_kml": 12}), "sheet"
+        db.session.commit()
+    assert edit_invoice(dad, record, 開立日期="2026-03-02").status_code == 200   # 沒改明細：數字留著
+    kind, source, values, _ = stored(record)
+    assert values == {"tm_kml": 12}
     with app.app_context():
         assert TrackerEntry.query.one().entry_date == "2026-03-02"
 
-    assert edit_invoice(dad, record).status_code == 200                           # 沒改數字：原樣留著
-    assert entries()[0][2]["trip_km"] == 400
-    assert edit_invoice(dad, record, 追蹤=None).status_code == 200                # 按掉「記到」
-    assert entries()[0][3] is True
-    assert edit_invoice(dad, record, 追蹤={"tracker_id": tracker, "values": {"liters": 20}}).status_code == 200
-    assert entries() == [(tracker, record, {"liters": 20, "full_tank": True}, False)]   # 同一筆再拿回來
 
-
-def test_archived_tracker_keeps_its_entry_editable(dad):
-    tracker = make_tracker()
-    record = fuel_record("dad", "2026-03-01", 1050)
-    entry(tracker, record, "2026-03-01", liters=35)
-    with app.app_context():
-        db.session.get(Tracker, tracker).is_archived = True
-        db.session.commit()
-    state = json.loads(re.search(r'id="formTrackers">(.*?)</script>', dad.get(f"/user/invoices/{record}/edit").text).group(1))
-    assert [item["id"] for item in state["項目"]] == [tracker]
-    assert edit_invoice(dad, record, 追蹤={"tracker_id": tracker, "values": {"liters": 36}}).status_code == 200
-    assert entries()[0][2]["liters"] == 36
-
-
-def test_upload_page_offers_the_toggle_only_when_the_family_has_trackers(dad):
-    assert "data-track-area" not in dad.get("/invoice/upload").text
-    make_tracker()
-    page = dad.get("/invoice/upload").text
-    assert "data-track-area" in page and "記到：" in page and 'data-track="liters"' in page
-    state = json.loads(re.search(r'id="formTrackers">(.*?)</script>', page).group(1))
-    assert state["範本"]["fuel"] == {"label": "車輛加油", "category": "TRANSPORT", "words": ["油"]}
-
-
-# ==================== 權限 ====================
-def test_child_adds_entries_for_own_records_only(dad):
-    kid = add_user("kid", FAMILY, FamilyRole.CHILD)
-    tracker = make_tracker()
-    assert keep(kid, 追蹤={"tracker_id": tracker, "values": {"liters": 20}}).status_code == 200
-    dads = fuel_record("dad", "2026-03-05", 800)
-    assert kid.get(f"/user/invoices/{dads}/edit").status_code == 403
-    assert kid.post(f"/user/invoices/{dads}/edit", json={"追蹤": {"tracker_id": tracker, "values": {"liters": 9}}}).status_code == 403
-    assert len(entries()) == 1
-    assert kid.get(f"/trackers/{tracker}").status_code == 200                     # 看得到全家的
-    assert kid.post("/trackers", data={"template": "fuel", "name": "小孩的車"}).status_code == 403
-    assert kid.post(f"/trackers/{tracker}/rename", data={"name": "x"}).status_code == 403
-    assert kid.post(f"/trackers/{tracker}/archive", data={"archived": "1"}).status_code == 403
-
-
-def test_viewer_reads_but_cannot_record_or_manage(dad):
-    grandma = add_user("grandma", FAMILY, FamilyRole.VIEWER)
-    tracker = make_tracker()
-    entry(tracker, fuel_record("dad", "2026-03-01", 1050), "2026-03-01", trip_km=350, liters=35)
-    page = grandma.get(f"/trackers/{tracker}")
-    assert page.status_code == 200 and "10 <small>公里/公升" in page.text and "改名或收起來" not in page.text
-    assert grandma.get("/trackers").status_code == 200
-    assert grandma.post("/trackers", data={"template": "fuel", "name": "車"}).status_code == 403
-    assert grandma.get("/trackers/import").status_code == 403
-    assert grandma.post("/trackers/import", data={"content": "x"}).status_code == 403
-    assert keep(grandma, 追蹤={"tracker_id": tracker, "values": {"liters": 1}}).status_code == 403
-
-
-def test_other_families_cannot_see_the_tracker(dad):
-    tracker = make_tracker()
-    stranger = add_user("stranger", "林家", FamilyRole.PARENT)
-    assert stranger.get(f"/trackers/{tracker}").status_code == 404
-    assert f"/trackers/{tracker}\"" not in stranger.get("/trackers").text
-
-
-def test_parent_creates_renames_and_archives(dad):
-    reply = dad.post("/trackers", data={"template": "utility", "name": " 電表 一 ", "kind": "電"})
-    assert reply.status_code == 302
-    with app.app_context():
-        tracker = Tracker.query.one()
-        assert (tracker.name, tracker.template, trackers.settings_of(tracker)) == ("電表 一", "utility", {"kind": "電"})
-        tracker_id = tracker.id
-    dad.post(f"/trackers/{tracker_id}/rename", data={"name": "電表二"})
-    dad.post(f"/trackers/{tracker_id}/archive", data={"archived": "1"})
-    with app.app_context():
-        tracker = db.session.get(Tracker, tracker_id)
-        assert (tracker.name, tracker.is_archived) == ("電表二", True)
-    assert "收起來的 1 個" in dad.get("/trackers").text
-
-
-@pytest.mark.parametrize("name", ["ABC-1234", "5678-XY", "中山路 3 號", "", "車" * 41])
-def test_plates_addresses_and_bad_names_are_refused(dad, name):
-    dad.post("/trackers", data={"template": "fuel", "name": name})
-    with app.app_context():
-        assert Tracker.query.count() == 0
-
-
-def test_someone_alone_creates_trackers_in_their_own_family():
-    solo = add_user("solo")
-    assert solo.get("/trackers").status_code == 200                     # 補上自己一個人的家庭
-    assert solo.post("/trackers", data={"template": "fuel", "name": "機車"}).status_code == 302
-    with app.app_context():
-        assert Tracker.query.one().family_id == family_id("solo")
-
-
-def test_trackers_follow_their_creator_when_the_family_is_folded_or_deleted():
-    solo = add_user("solo")
-    solo.get("/trackers")
-    solo.post("/trackers", data={"template": "fuel", "name": "機車"})
-    add_user("host", "黃家", FamilyRole.PARENT)
-    with app.app_context():
-        token, _ = invitation_service.invite(family_id("host"), "spouse")
-        invitation_service.accept(invitation_service.find_valid(token), User.query.filter_by(username="solo").one(), "阿明")
-        assert Tracker.query.one().family_id == family_id("host")       # 自己一個人的家庭併進去，追蹤項目也過去
-        family_service.dissolve(db.session.get(Family, family_id("host")))
-        db.session.commit()
-        assert Tracker.query.one().family_id == family_id("solo")       # 家庭刪掉，回到建立的人自己的家庭
-
-
-# ==================== 頁面 ====================
-def test_pages_render(dad):
-    car = make_tracker()
-    meter = make_tracker("utility", "電表一", kind="電")
-    assert dad.get("/trackers").status_code == 200
-    for tracker in (car, meter):
-        assert dad.get(f"/trackers/{tracker}").status_code == 200          # 沒有紀錄也打得開
-    for day, total in (("2026-01-05", 1200), ("2026-01-20", 600), ("2026-02-10", 900)):
-        entry(car, fuel_record("dad", day, total), day, trip_km=400, liters=40, full_tank=day != "2026-01-20")
-    fuel_record("dad", "2026-02-20", 700)                                  # 還沒記里程
-    page = dad.get(f"/trackers/{car}").text
-    assert "每月油錢" in page and "2026 年 1 月" in page and "沒加滿" in page and "還沒記到這裡的油錢" in page
-    assert "測試加油站" in page and "/user/invoices/" in page
-    assert "追蹤項目" in dad.get("/user/").text and 'href="/trackers"' in dad.get("/user/").text
-    listing = dad.get("/trackers").text
-    assert "我的車" in listing and "電表一" in listing and "3 次加油" in listing
-    assert dad.get("/trackers/99999").status_code == 404
-    assert dad.get("/trackers/import").status_code == 200
-
-
-# ==================== 從試算表「車輛油錢」補里程 ====================
+# ==================== 從試算表補車上電腦油耗 ====================
 def fuel_sheet(rows, name="車輛油錢"):
-    """仿照試算表的樣子：第 1 列標題、第 3 列欄名，右邊還有每月彙總（也有「金額」）"""
+    """仿照試算表：第 3 列欄名，TM、累計是 =100/x 公式（或直接是 km/L），右邊還有每月彙總"""
     from openpyxl import Workbook
     book = Workbook()
     book.active.title = "家庭記帳"
     sheet = book.create_sheet(name)
     sheet.append(["油錢"])
-    sheet.append([None] * 12 + [8.8])
+    sheet.append([None] * 12 + ["=AVERAGE(M4:M9)"])
     sheet.append(["日期", "分類小項", "交易內容", "金額", "總行駛(KM)", None, "加油量", None, "每 KM/L",
-                  None, "每公升單價", "單價實際", None, None, None, None, None, "月份", "金額", "行駛(KM)"])
-    for position, (day, amount, trip, liters) in enumerate(rows):
-        sheet.append([datetime.fromisoformat(day), "油錢", "測試加油站:95", amount, trip, "KM", liters, "L",
-                      f"=E{position + 4}/G{position + 4}", "L", 30, None, None, None, None, None, None,
-                      f"{position + 1}月", 99999, 88888])
+                  None, "每公升單價", "單價實際", "TM公里/公升", "每公里/公升", "計算誤差", None, None, "月份", "金額"])
+    for position, (day, amount, trip, liters, tm, cum) in enumerate(rows):
+        sheet.append([datetime.fromisoformat(day), "油錢", "測試加油站", amount, trip, "KM", liters, "L",
+                      f"=E{position + 4}/G{position + 4}", "L", 30, None, tm, cum, f"=N{position + 4}-I{position + 4}",
+                      None, None, f"{position + 1}月", 99999])
     buffer = io.BytesIO()
     book.save(buffer)
     return buffer.getvalue()
 
 
-def upload(client, data, **form):
-    return client.post("/trackers/import", data={"step": "preview", "file": (io.BytesIO(data), "ledger.xlsx"), **form},
+def upload(client, data):
+    return client.post("/vehicles/import", data={"step": "preview", "file": (io.BytesIO(data), "ledger.xlsx")},
                        content_type="multipart/form-data")
 
 
-def confirm(client, page, tracker="new"):
+def confirm(client, page):
     content = re.search(r'<textarea name="content" hidden>(.*?)</textarea>', page, re.S).group(1)
-    from html import unescape
-    choice = re.search(r'name="tracker" value="([^"]*)"', page).group(1)
-    return client.post("/trackers/import", data={"step": "confirm", "content": unescape(content), "tracker": choice})
+    return client.post("/vehicles/import", data={"step": "confirm", "content": unescape(content)})
 
 
-def test_reads_only_the_fuel_columns_and_skips_the_summary():
-    rows, problems = fuel_import.read_fuel_sheet(fuel_sheet([("2026-01-02", 1260, 420.5, 42.1), ("2026-01-20", 900, None, 30)]))
-    assert [(row.row, row.day, row.amount, row.trip_km, row.liters, row.shop) for row in rows] == [
-        (4, "2026-01-02", 1260, 420.5, 42.1, "測試加油站:95"), (5, "2026-01-20", 900, None, 30, "測試加油站:95")]
+def test_reads_tm_formulas_and_plain_numbers():
+    rows, problems = fuel_import.read_fuel_sheet(fuel_sheet([
+        ("2026-01-02", 1260, 420, 42, "=100/8", "=100/10"), ("2026-01-20", 900, None, 30, 11.2, None),
+        ("2026-02-01", 800, 250, 25, None, None)]))                          # 沒有電腦數字的略過
+    assert [(row.row, row.day, row.amount, row.tm, row.cum) for row in rows] == [
+        (4, "2026-01-02", 1260, 12.5, 10), (5, "2026-01-20", 900, 11.2, None)]
     assert problems == []
-    csv_rows, _ = fuel_import.read_fuel_sheet("油錢\n\n日期,交易內容,金額,總行駛(KM),加油量\n2026/2/1,測試站,\"$ 1,000.00\",333,33\n")
-    assert [(row.day, row.amount, row.trip_km, row.liters) for row in csv_rows] == [("2026-02-01", 1000, 333, 33)]
+    csv_rows, _ = fuel_import.read_fuel_sheet("日期,金額,TM公里/公升,每公里/公升\n2026/2/1,\"$ 1,000\",11.36,10.1\n")
+    assert [(row.day, row.amount, row.tm, row.cum) for row in csv_rows] == [("2026-02-01", 1000, 11.36, 10.1)]
 
 
-def test_bad_fuel_rows_are_listed_not_imported():
-    content = "日期,交易內容,金額,總行駛(KM),加油量\n2026/2/1,站,1000,333,0\n昨天,站,1000,333,30\n2026/2/3,站,abc,1,1\n"
-    rows, problems = fuel_import.read_fuel_sheet(content)
-    assert rows == [] and [number for number, _ in problems] == [2, 3, 4]
-
-
-def test_a_workbook_without_the_fuel_tab_is_refused(dad):
-    reply = upload(dad, fuel_sheet([("2026-01-02", 1260, 420, 42)], name="別的分頁"))
-    assert reply.status_code == 302
-
-
-def test_import_preview_writes_nothing_then_confirm_is_idempotent(dad):
-    exact = fuel_record("dad", "2026-01-02", 1260)
-    near = fuel_record("dad", "2026-01-21", 900)                 # 試算表寫 1/20，差一天
-    lonely = fuel_record("dad", "2026-03-03", 1111)              # 試算表沒有：缺里程
-    fuel_record("dad", "2026-01-02", 555, sub="停車費")           # 不是油錢，不會對
-    data = fuel_sheet([("2026-01-02", 1260, 420, 42), ("2026-01-20", 900, 300, 30), ("2026-02-14", 777, 250, 25)])
+def test_sheet_import_previews_then_confirms_idempotently(dad):
+    exact = fuel("dad", "2026-01-02", 1260, km=420, liters=42)
+    near = fuel("dad", "2026-01-21", 900, km=300, liters=30)                 # 試算表寫 1/20，差一天
+    lonely = fuel("dad", "2026-03-03", 1111)
+    typo = fuel("dad", "2026-04-01", 1000, km=400, liters=43.6)              # 試算表寫 41.6
+    data = fuel_sheet([("2026-01-02", 1260, 420, 42, "=100/8", "=100/10"), ("2026-01-20", 900, 300, 30, 11, None),
+                       ("2026-04-01", 1000, 400, 41.6, "=100/10", None), ("2026-02-14", 777, 250, 25, 9, None)])
     preview = upload(dad, data)
-    assert preview.status_code == 200
     page = preview.get_data(as_text=True)
-    assert "會補上 2 次加油" in page and "網站上找不到單據的 1 次" in page and "差 1 天" in page
-    assert "缺里程：帳上有、試算表沒有的 1 筆" in page
+    assert preview.status_code == 200 and "會補上 3 次加油" in page and "網站上找不到單據的 1 次" in page
+    assert "差 1 天" in page and "公升：試算表 41.6，交易內容 43.6" in page
     with app.app_context():
-        assert Tracker.query.count() == 0 and TrackerEntry.query.count() == 0      # 試算不寫入
-
+        assert TrackerEntry.query.count() == 0 and Tracker.query.count() == 0      # 試算不寫入
     done = confirm(dad, page)
-    assert done.status_code == 200 and "已補上 2 次加油" in done.get_data(as_text=True)
+    assert done.status_code == 200 and "已補上 3 次加油" in done.get_data(as_text=True)
+    assert stored(exact)[1:3] == ("sheet", {"tm_kml": 12.5, "cum_kml": 10})
+    assert stored(near)[2] == {"tm_kml": 11} and stored(typo)[2] == {"tm_kml": 10}
+    assert stored(lonely)[2] == {}
     with app.app_context():
-        tracker = Tracker.query.one()
-        assert (tracker.name, tracker.template) == ("我的車", "fuel")
-        saved = {item.invoice_record_id: trackers.values_of(item) for item in TrackerEntry.query}
-    assert saved == {exact: {"trip_km": 420, "liters": 42, "full_tank": True},
-                     near: {"trip_km": 300, "liters": 30, "full_tank": True}}
-    assert lonely not in saved
-
-    again = upload(dad, data).get_data(as_text=True)              # 再匯一次：已經記過的略過
-    assert "會補上 0 次加油" in again and "已經記過，會略過：2 次" in again
+        assert invoice_service.get_by_id(typo).shop_name.endswith("43.6L/$22.9/車A")   # 主帳文字不改
+    again = upload(dad, data).get_data(as_text=True)
+    assert "會補上 0 次加油" in again and "數字一樣，會略過：3 次" in again
     confirm(dad, again)
     with app.app_context():
-        assert TrackerEntry.query.count() == 2 and Tracker.query.count() == 1
+        assert TrackerEntry.query.count() == 4
 
 
-def test_import_into_an_existing_tracker_and_childs_limits(dad):
-    tracker = make_tracker(name="家裡的車")
+def test_sheet_import_keeps_what_the_user_typed_and_childs_limits(dad):
     kid = add_user("kid", FAMILY, FamilyRole.CHILD)
-    own = fuel_record("kid", "2026-01-02", 1260)
-    fuel_record("dad", "2026-01-20", 900)
-    page = upload(kid, fuel_sheet([("2026-01-02", 1260, 420, 42), ("2026-01-20", 900, 300, 30)]),
-                  tracker=str(tracker)).get_data(as_text=True)
-    assert "會補上 1 次加油" in page and "家人記的單據，你不能改，會略過：1 次" in page and "「家裡的車」" in page
+    own = fuel("kid", "2026-01-02", 1260)
+    dads = fuel("dad", "2026-01-20", 900)
+    data = fuel_sheet([("2026-01-02", 1260, 420, 42, 12, None), ("2026-01-20", 900, 300, 30, 11, None)])
+    page = upload(kid, data).get_data(as_text=True)
+    assert "會補上 1 次加油" in page and "家人記的單據，你不能改，會略過：1 次" in page
     confirm(kid, page)
-    assert [(item[0], item[1]) for item in entries()] == [(tracker, own)]
-
-
-def test_child_cannot_create_a_tracker_by_importing(dad):
-    kid = add_user("kid", FAMILY, FamilyRole.CHILD)
-    reply = upload(kid, fuel_sheet([("2026-01-02", 1260, 420, 42)]), tracker="new")
-    assert reply.status_code == 302
+    assert stored(own)[2] == {"tm_kml": 12} and stored(dads)[2] == {}
     with app.app_context():
-        assert Tracker.query.count() == 0
+        entry = TrackerEntry.query.filter_by(invoice_record_id=own).one()
+        entry.values, entry.source = json.dumps({"tm_kml": 13}), "user"
+        db.session.commit()
+    again = upload(dad, data).get_data(as_text=True)
+    assert "保留你的：1 次" in again
+    confirm(dad, again)
+    assert stored(own)[2] == {"tm_kml": 13} and stored(dads)[2] == {"tm_kml": 11}
 
 
 def test_matching_prefers_same_day_then_nearest_and_uses_each_record_once():
     class Record:
         def __init__(self, id, day, total):
-            self.id, self.invoice_date, self.total_amount = id, day, str(total)
+            self.id, self.invoice_date, self.total_amount, self.shop_name = id, day, str(total), ""
             self.is_deleted, self.category, self.sub_category, self.items_json = False, "TRANSPORT", "油錢", "[]"
     records = [Record(1, "2026-01-03", 500), Record(2, "2026-01-05", 500), Record(3, "2026-01-10", 500)]
-    rows = [fuel_import.FuelRow(4, "2026-01-05", "", 500, 100, 10), fuel_import.FuelRow(5, "2026-01-04", "", 500, 100, 10),
-            fuel_import.FuelRow(6, "2026-01-04", "", 500, 100, 10)]
-    result = fuel_import.plan(rows, records, recorded=set(), can_edit=lambda record: True)
+    rows = [fuel_import.FuelRow(4, "2026-01-05", "", 500, 100, 10, 10, None),
+            fuel_import.FuelRow(5, "2026-01-04", "", 500, 100, 10, 10, None),
+            fuel_import.FuelRow(6, "2026-01-04", "", 500, 100, 10, 10, None)]
+    result = fuel_import.plan(rows, records, {}, can_edit=lambda record: True)
     assert [(match.row.row, match.record.id) for match in result.matched] == [(4, 2), (5, 1)]
     assert [row.row for row in result.unmatched] == [6] and [record.id for record in result.missing] == [3]
 
 
-def test_parse_values_keeps_only_template_fields():
-    assert trackers.parse_values("fuel", {"liters": "35.123456", "evil": "<script>", "full_tank": "false"}) == {
-        "liters": 35.123, "full_tank": False}
-    with pytest.raises(RecordError):
-        trackers.parse_values("fuel", ["liters"])
+def test_a_workbook_without_the_fuel_tab_is_refused(dad):
+    assert upload(dad, fuel_sheet([("2026-01-02", 1260, 420, 42, 12, None)], name="別的分頁")).status_code == 302
+
+
+# ==================== 保養、套票 ====================
+def test_maintenance_per_year_and_wash_pass(dad):
+    wash = maint("dad", "2026-01-12", 8000, "某洗車場-洗車13")
+    maint("dad", "2026-02-26", 6000, "某保養廠-30000公里保養")
+    maint("dad", "2025-08-01", 3000, "某保養廠-20000公里保養")
+    summary = vehicle_summary()
+    assert [item.item for item in summary.maint] == ["30000公里保養", "洗車13"] and summary.maint_total == 14000
+    assert summary.maint[0].odometer == 30000 and [item.pass_total for item in summary.suggested_passes] == [13]
+    vehicle_id = vehicles()[0][0]
+    assert dad.post(f"/vehicles/{vehicle_id}/passes", data={"name": "洗車", "total": 13, "record_id": wash}).status_code == 302
+    with app.app_context():
+        pass_id = VehiclePass.query.one().id
+        assert VehiclePass.query.one().bought_on == "2026-01-12"
+    for _ in range(2):
+        dad.post(f"/passes/{pass_id}/use")
+    [view] = vehicle_summary().passes
+    assert (view.remaining, view.used) == (11, 2) and vehicle_summary().suggested_passes == []
+    dad.post(f"/passes/{pass_id}/adjust", data={"remaining": 12, "note": "多扣了一次"})
+    [view] = vehicle_summary().passes
+    assert view.remaining == 12
+    with app.app_context():
+        uses = [(use.count, use.is_adjustment, use.note) for use in VehiclePassUse.query.order_by(VehiclePassUse.id)]
+    assert uses == [(1, False, None), (1, False, None), (-1, True, "多扣了一次")]
+    page = dad.get(f"/vehicles/{vehicle_id}").get_data(as_text=True)
+    assert "剩 12/13" in page and "用了一次" in page and "改次數" in page
+    with app.app_context():
+        assert invoice_service.get_family_invoices(family_id()).__len__() == 3        # 沒有新增 NT$0 的單據
+
+
+def test_kids_can_use_a_pass_but_not_manage_it(dad):
+    kid = add_user("kid", FAMILY, FamilyRole.CHILD)
+    grandma = add_user("grandma", FAMILY, FamilyRole.VIEWER)
+    maint("dad", "2026-01-12", 8000, "某洗車場-洗車5")
+    sync()
+    vehicle_id = vehicles()[0][0]
+    dad.post(f"/vehicles/{vehicle_id}/passes", data={"name": "洗車", "total": 5})
+    with app.app_context():
+        pass_id = VehiclePass.query.one().id
+    assert kid.post(f"/passes/{pass_id}/use").status_code == 302
+    assert kid.post(f"/passes/{pass_id}/adjust", data={"remaining": 5}).status_code == 403
+    assert kid.post(f"/vehicles/{vehicle_id}/passes", data={"name": "洗車", "total": 3}).status_code == 403
+    assert grandma.post(f"/passes/{pass_id}/use").status_code == 403
+    assert vehicle_summary().passes[0].remaining == 4
+
+
+# ==================== 車貸 ====================
+def test_loan_schedule_reminders_and_total_cost(dad):
+    fuel("dad", "2026-06-01", 1000, km=400, liters=40)
+    maint("dad", "2026-06-02", 2000, "某保養廠-換機油")
+    sync()
+    vehicle_id = vehicles()[0][0]
+    reply = dad.post(f"/vehicles/{vehicle_id}/loan", data={"due_date": "2026-10-31", "amount": 25000, "count": 3})
+    assert reply.status_code == 302
+    with app.app_context():
+        assert [(item.number, item.due_date) for item in VehicleLoanInstallment.query.order_by(VehicleLoanInstallment.id)] == [
+            (1, "2026-10-31"), (2, "2026-11-30"), (3, "2026-12-31")]
+        ids = [item.id for item in VehicleLoanInstallment.query.order_by(VehicleLoanInstallment.id)]
+    dad.post(f"/loan/{ids[0]}/paid", data={"paid_on": "2026-10-30"})
+    summary = vehicle_summary(membership_of="dad")
+    assert summary.loan.paid_total == 25000 and summary.loan.unpaid_total == 50000
+    assert [(item.number, days) for item, days in summary.loan.reminders] == [(2, -31), (3, 0)]   # 今天是 12/31
+    assert summary.year_cost.total == 28000 and summary.all_cost.per_km == 70
+    overview = dad.get("/user/").get_data(as_text=True)
+    assert "車貸：我的車第 2 期" in overview and "已經過了應繳日 31 天" in overview and "今天要繳" in overview
+    assert "NT$ 75,000" not in overview                                     # 車貸不算進花費
+    with app.app_context():
+        assert sum(float(record.total_amount) for record in invoice_service.get_family_invoices(family_id())) == 3000
+    dad.post(f"/loan/{ids[0]}/paid", data={"paid": "0"})
+    assert vehicle_summary(membership_of="dad").loan.paid_total == 0
+    dad.post(f"/loan/{ids[2]}/delete")
+    assert len(vehicle_summary(membership_of="dad").loan.installments) == 2
+
+
+def test_children_and_viewers_do_not_see_the_loan(dad):
+    kid = add_user("kid", FAMILY, FamilyRole.CHILD)
+    grandma = add_user("grandma", FAMILY, FamilyRole.VIEWER)
+    fuel("dad", "2026-06-01", 1000)
+    sync()
+    vehicle_id = vehicles()[0][0]
+    dad.post(f"/vehicles/{vehicle_id}/loan", data={"due_date": "2026-12-31", "amount": 25000, "note": "頭期款"})
+    assert "頭期款" in dad.get(f"/vehicles/{vehicle_id}").get_data(as_text=True)
+    for client in (kid, grandma):
+        page = client.get(f"/vehicles/{vehicle_id}").get_data(as_text=True)
+        assert "頭期款" not in page and 'id="loan"' not in page and "車貸（已繳）" not in page
+        assert "車貸" not in client.get("/user/").get_data(as_text=True)
+        assert client.post(f"/vehicles/{vehicle_id}/loan", data={"due_date": "2026-12-31", "amount": 1}).status_code == 403
+    with app.app_context():
+        installment = VehicleLoanInstallment.query.one().id
+    assert kid.post(f"/loan/{installment}/paid").status_code == 403
+    assert vehicle_summary(membership_of="kid").loan is None
+
+
+# ==================== 水電瓦斯：地點、同期比較 ====================
+def test_places_come_from_the_label_and_unlabelled_bills_continue_the_series(dad):
+    bill("dad", "2026-01-05", 1000, "某自來水-2025/10/02-2025/12/01")             # 沒有括號
+    bill("dad", "2026-02-05", 1100, "某自來水(表甲)-2025/12/02-2026/01/31")
+    bill("dad", "2026-02-06", 1500, "某電力公司(表甲)-2026/01/01-2026/02/28")
+    bill("dad", "2026-02-07", 800, "某電力公司(12號)-2026/01/01-2026/02/28")      # 像地址：名字改成地點二
+    bill("dad", "2026-02-08", 600, "某瓦斯公司(表甲)-2026/01/01-2026/02/28", sub="瓦斯")
+    sync()
+    assert [name for _, name in places()] == ["表甲", "地點一"]
+    series = place_series(year=2026)
+    assert sorted(series["表甲"]) == ["水", "瓦斯", "電"] and len(series["表甲"]["水"].bills) == 2
+    assert list(series["地點一"]) == ["電"]
+    place_id = places()[1][0]
+    dad.post(f"/utilities/{place_id}/rename", data={"name": "老家"})
+    assert places()[1][1] == "老家"
+    assert dad.post(f"/utilities/{place_id}/rename", data={"name": "中山路5號"}).status_code == 302
+    assert places()[1][1] == "老家"                                              # 像地址的名字不收
+
+
+def set_usage(record_id, **values):
+    with app.app_context():
+        entry = TrackerEntry.query.filter_by(invoice_record_id=record_id).one()
+        entry.values, entry.source = json.dumps(values), "user"
+        db.session.commit()
+
+
+def test_year_over_year_by_billing_period(dad):
+    last_year = bill("dad", "2025-03-05", 1200, "某電力公司(表甲)-2025/01/03-2025/03/02")
+    this_year = bill("dad", "2026-03-05", 1500, "某電力公司(表甲)-2026/01/01-2026/02/28")
+    printed = bill("dad", "2026-05-05", 1300, "某電力公司(表甲)-2026/03/01-2026/04/30")
+    nothing = bill("dad", "2026-07-05", 1000, "某電力公司(表甲)-2026/05/01-2026/06/30")
+    sync()
+    set_usage(last_year, usage=400)
+    set_usage(this_year, usage=500, shared_usage=100)
+    set_usage(printed, usage=300, last_year_usage=250)
+    set_usage(nothing, usage=200)
+    rows = {row.bill.record.id: row for row in place_series()["表甲"]["電"].rows}
+    assert (rows[this_year].last_usage, rows[this_year].source, rows[this_year].change) == (400, "去年的紀錄", 25)
+    assert rows[this_year].bill.unit_price == 2.5                               # 1500 ÷ (500＋100)
+    assert (rows[printed].last_usage, rows[printed].source, rows[printed].change) == (250, "帳單上的去年同期", 20)
+    assert rows[nothing].source is None and rows[nothing].change is None
+    place_id = places()[0][0]
+    page = dad.get(f"/utilities/{place_id}").get_data(as_text=True)
+    assert "沒有去年的資料" in page and "2025/1/3–2025/3/2" in page and "+25%" in page
+    assert last_year not in rows                                                # 2025 年的不在 2026 年的表裡
+
+
+def test_utility_numbers_show_on_the_detail_page(dad):
+    record = bill("dad", "2026-03-05", 1500, "某電力公司(表甲)-2026/01/01-2026/02/28")
+    sync()
+    set_usage(record, usage=500, shared_usage=100)
+    page = dad.get(f"/invoice/{record}").get_data(as_text=True)
+    assert "帳單度數" in page and "500 度" in page and "2.5 元" in page and "看這個地點的水電瓦斯" in page
+
+
+# ==================== 權限、家庭 ====================
+def test_other_families_cannot_see_or_change_anything(dad):
+    fuel("dad", "2026-01-05", 900)
+    bill("dad", "2026-01-06", 900, "某電力公司(表甲)-2025/11/01-2025/12/31")
+    sync()
+    stranger = add_user("stranger", "王家", FamilyRole.PARENT)
+    vehicle_id, place_id = vehicles()[0][0], places()[0][0]
+    assert stranger.get(f"/vehicles/{vehicle_id}").status_code == 404
+    assert stranger.get(f"/utilities/{place_id}").status_code == 404
+    assert stranger.post(f"/vehicles/{vehicle_id}/rename", data={"name": "x"}).status_code == 404
+    assert stranger.post(f"/vehicles/{vehicle_id}/loan", data={"due_date": "2026-12-31", "amount": 1}).status_code == 404
+    assert keep(stranger, 明細={"kind": "fuel", "tracker_id": vehicle_id, "values": {}}).status_code == 400
+    assert f'href="/vehicles/{vehicle_id}"' not in stranger.get("/vehicles?list=1").get_data(as_text=True)
+
+
+def test_kids_see_vehicles_but_only_parents_manage_them(dad):
+    kid = add_user("kid", FAMILY, FamilyRole.CHILD)
+    fuel("dad", "2026-01-05", 900)
+    sync()
+    vehicle_id = vehicles()[0][0]
+    assert kid.get(f"/vehicles/{vehicle_id}").status_code == 200
+    assert kid.post("/vehicles", data={"name": "小孩的車"}).status_code == 403
+    assert kid.post(f"/vehicles/{vehicle_id}/rename", data={"name": "x"}).status_code == 403
+    assert dad.post("/vehicles", data={"name": "機車"}).status_code == 302
+    assert dad.post("/vehicles", data={"name": "ABC-1234"}).status_code == 302          # 像車牌：不收
+    assert [name for _, name in vehicles()] == ["我的車", "機車"]
+    page = dad.get("/vehicles").get_data(as_text=True)                          # 兩台：列表
+    assert "機車" in page and "1 次加油" in page
+
+
+def test_links_and_old_address(dad):
+    assert dad.get("/trackers").status_code == 302
+    overview = dad.get("/user/").get_data(as_text=True)
+    assert 'href="/vehicles"' in overview and 'href="/utilities"' in overview
+    for path in ("/vehicles?list=1", "/utilities", "/vehicles/import"):
+        assert dad.get(path).status_code == 200, path
+    assert dad.get("/vehicles/99999").status_code == 404
+    from pathlib import Path
+    css = (Path(__file__).resolve().parents[1] / "static" / "css" / "style.css").read_text(encoding="utf-8")
+    new_rules = css[css.index(".detail-area"):css.index(".cost-total")]
+    assert "height:" not in new_rules.replace("min-height:", "")                 # 不固定列高（手機上才不會疊在一起）
+
+
+def test_viewer_cannot_import(dad):
+    grandma = add_user("grandma", FAMILY, FamilyRole.VIEWER)
+    assert grandma.get("/vehicles/import").status_code == 403
+    assert grandma.post("/vehicles/import", data={"content": "x"}).status_code == 403
+    assert keep(grandma, 明細={"kind": "fuel", "values": {"liters": 1}}).status_code == 403
+
+
+# ==================== 搬移第一版的資料 ====================
+def test_migration_converts_phase_one_trackers_and_is_rerunnable(dad):
+    record = fuel("dad", "2026-01-05", 900)
+    meter_record = bill("dad", "2026-01-06", 900, "某電力公司(表甲)-2025/11/01-2025/12/31")
+    with app.app_context():
+        car = Tracker(family_id=family_id(), owner_user_id=None, template="fuel", name="家裡的車", settings="{}")
+        meter = Tracker(family_id=family_id(), owner_user_id=None, template="utility", name="電表一",
+                        settings=json.dumps({"kind": "電"}))
+        db.session.add_all([car, meter])
+        db.session.flush()
+        db.session.add(TrackerEntry(tracker_id=car.id, invoice_record_id=record,
+                                    values=json.dumps({"trip_km": 310, "liters": 30, "full_tank": True})))
+        db.session.add(TrackerEntry(tracker_id=meter.id, invoice_record_id=meter_record, values=json.dumps({"usage": 321})))
+        db.session.commit()
+        trackers_from_records()
+        db.session.commit()
+        trackers_from_records()                                              # 再跑一次不會重複
+        db.session.commit()
+        assert sorted((item.template, item.name) for item in Tracker.query) == [("place", "電表一"), ("vehicle", "家裡的車")]
+    kind, source, values, _ = stored(record)
+    assert (kind, source, values["trip_km"]) == ("fuel", "user", 310)
+    assert stored(meter_record)[2] == {"usage": 321, "kind": "電"}
+    summary = vehicle_summary()
+    assert summary.fills[0].trip_km == 310                                     # 自己填的優先於交易內容的 300
+
+
+def _latest_id():
+    with app.app_context():
+        return db.session.scalar(db.select(db.func.max(TrackerEntry.invoice_record_id)))
