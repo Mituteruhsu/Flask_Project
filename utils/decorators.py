@@ -190,7 +190,7 @@ class OwnRecords:
 def own_records_allowed(view_func):
     """
     家庭成員看全家的；還沒有家庭（或已經離開、被移除）的人看自己存過的單據，
-    讓「全部單據」「每月花費」對每個登入的人都能用
+    讓「全部單據」「花費總覽」對每個登入的人都能用
     """
     @wraps(view_func)
     def wrapped(*args, **kwargs):

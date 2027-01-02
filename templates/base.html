@@ -40,9 +40,9 @@
                     {% if not current_user.family_memberships|selectattr('is_active')|selectattr('family_role.value', 'equalto', 'viewer')|list %}
                     {{ nav_link('invoice.upload_view', '新增單據', 'nav-quick nav-cta') }}
                     {% endif %}
-                    {# 全部單據、每月花費每個人都看得到：沒有家庭（或已經離開、被移除）時看的是自己存過的單據 #}
+                    {# 全部單據、花費總覽每個人都看得到：沒有家庭（或已經離開、被移除）時看的是自己存過的單據 #}
                     {{ nav_link('user.user_invoices', '全部單據', 'nav-quick') }}
-                    {{ nav_link('user.user_index', '每月花費', 'nav-quick') }}
+                    {{ nav_link('user.user_index', '花費總覽', 'nav-quick') }}
                     {% if current_user.family_memberships|selectattr('is_active')|list %}
                     {{ nav_link('family.family_members', '家庭成員') }}
                     {% else %}
@@ -75,7 +75,7 @@
             {{ quick_link(['invoice.upload_view'], '新增單據', 'M12 5v14M5 12h14') }}
             {% endif %}
             {{ quick_link(['user.user_invoices', 'user.user_edit_invoice', 'user.user_invoice_trash', 'invoice.invoice_detail'], '全部單據', 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01') }}
-            {{ quick_link(['user.user_index'], '每月花費', 'M4 20V10M10 20V4M16 20v-7M21 20H3') }}
+            {{ quick_link(['user.user_index'], '花費總覽', 'M4 20V10M10 20V4M16 20v-7M21 20H3') }}
         </ul>
     </nav>
     {% endif %}

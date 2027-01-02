@@ -125,7 +125,7 @@
     {% if already %}<p class="mb-2">{{ already|length }} 筆網站上已經有了，沒有再匯一次。</p>{% endif %}
     {% if skipped %}<p class="mb-2">{{ skipped }} 筆沒有匯入。</p>{% endif %}
     <ul class="mb-3">{% for month, amount in months.items() %}<li><a href="{{ url_for('user.user_index', month=month) }}">{{ month }}</a>：{{ money(amount) }}</li>{% endfor %}</ul>
-    <a href="{{ url_for('user.user_index', month=(months.keys()|list|last) if months else None) }}" class="btn btn-dark">看每月花費</a>
+    <a href="{{ url_for('user.user_index', month=(months.keys()|list|last) if months else None) }}" class="btn btn-dark">看花費總覽</a>
 </section>
 {% endif %}
 {% endblock %}

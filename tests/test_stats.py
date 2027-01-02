@@ -1,4 +1,4 @@
-"""每月花費、常買品項與發票查詢測試。執行方式：python -m pytest tests"""
+"""花費總覽、常買品項與發票查詢測試。執行方式：python -m pytest tests"""
 import re
 from datetime import date
 

@@ -67,7 +67,7 @@ def test_every_link_opens_for_the_role_that_sees_it(label):
     for link in links:
         if link.startswith("#"):
             assert f'id="{link[1:]}"' in page, link
-        elif link == "/start":                             # 沒有家庭的人：給一個自己一個人的家庭，再到每月花費
+        elif link == "/start":                             # 沒有家庭的人：給一個自己一個人的家庭，再到花費總覽
             assert client.get(link).location == "/user/", link
             assert client.get("/user/").status_code == 200
         else:

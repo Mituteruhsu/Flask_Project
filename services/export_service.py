@@ -92,7 +92,7 @@ def whole_category(invoice):
 
 
 def _difference_row(items, total):
-    """品項加起來和總金額不同時多一列，小計加起來才會等於總金額；分類的規則和每月花費相同，見 stats_service"""
+    """品項加起來和總金額不同時多一列，小計加起來才會等於總金額；分類的規則和花費總覽相同，見 stats_service"""
     if total is None or not items:
         return []
     amounts = defaultdict(float)

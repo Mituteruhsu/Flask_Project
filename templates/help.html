@@ -28,7 +28,7 @@
     <li>掃描照片或自己填寫，儲存單據：{{ page('invoice.upload_view', '新增單據') }}</li>
     {% endif %}
     {% if role %}
-    <li>看全家每個月花多少：{{ page('user.user_index', '每月花費') }}</li>
+    <li>看全家每個月花多少：{{ page('user.user_index', '花費總覽') }}</li>
     <li>找全家的單據、看明細：{{ page('user.user_invoices', '全部單據') }}</li>
     {% endif %}
     {% if role == 'parent' %}
@@ -87,7 +87,7 @@
 
 {% if role %}
 {% call section('spending', '看每個月花多少') %}
-<p>打開{{ page('user.user_index', '每月花費') }}。最上面會直接告訴你這個月花了多少、和上個月差多少。</p>
+<p>打開{{ page('user.user_index', '花費總覽') }}。最上面會直接告訴你這個月花了多少、和上個月差多少；按「每年」可以看整年的花費。</p>
 <p>下面有兩個按鈕，選你想看的：</p>
 <ul>
     <li><strong>錢花在哪裡：</strong>各分類花多少、近 6 個月的變化、誰付了多少、用什麼付的、各種單據花了多少。</li>
@@ -229,7 +229,7 @@
 <h3 class="h6 fw-bold">品項或分類不對</h3>
 <p>
     點一下那個品項就能改，也可以自己加品項或刪除。
-    {%- if role %}已經儲存的話，先按「編輯」。改好後，每月花費會跟著更新。{% endif %}
+    {%- if role %}已經儲存的話，先按「編輯」。改好後，花費總覽會跟著更新。{% endif %}
 </p>
 {% endif %}
 

@@ -241,7 +241,7 @@ def test_deleting_a_family_gives_its_records_back_to_the_people_who_saved_them(a
         assert kid_member.can_edit_record(InvoiceRecord.query.one())      # 回到自己身上，可以修改
 
 
-# ==================== 選單：全部單據和每月花費不會不見 ====================
+# ==================== 選單：全部單據和花費總覽不會不見 ====================
 def menu(client):
     """ (電腦版選單, 手機常用功能列) 的文字 """
     html = page(client.get("/help/"))
@@ -254,7 +254,7 @@ def menu(client):
 def test_every_signed_in_person_sees_all_records_and_monthly_spending(role):
     person = add_user("someone", "許家" if role else None, role)
     for links in menu(person):
-        assert "全部單據" in links and "每月花費" in links
+        assert "全部單據" in links and "花費總覽" in links
         assert ("新增單據" in links) == (role != FamilyRole.VIEWER)
     assert ("我的家庭" in menu(person)[0]) == (role is None)
     assert person.get("/user/").status_code == 200 and person.get("/user/invoices").status_code == 200
