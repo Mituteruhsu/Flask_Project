@@ -4,6 +4,7 @@
 預設以來源 IP 計算；也可以傳 key 改用別的計數，例如每位使用者（"user:5"）或全站共用（SITE）。
 次數記在記憶體，重新啟動會歸零；若以後用多個程序或放在代理伺服器後面，要改用共用的儲存方式。
 """
+import os
 import time
 from collections import defaultdict
 
@@ -16,8 +17,21 @@ MAX_KEYS = 10000         # 避免大量不同來源把記憶體用完
 _attempts = defaultdict(list)
 
 
+def client_ip():
+    """
+    使用者的 IP。Render 上流量先經過 Cloudflare 和 Render 的負載平衡器，remote_addr 是代理的位址，
+    大家會共用同一組次數；這時用 Cloudflare 設定的 CF-Connecting-IP。
+    X-Forwarded-For 最左邊的值使用者可以自己填，所以不用。不在 Render 上時照舊用 remote_addr
+    """
+    if os.environ.get("RENDER"):
+        forwarded = request.headers.get("CF-Connecting-IP", "").strip()
+        if forwarded:
+            return forwarded[:64]
+    return request.remote_addr
+
+
 def _key(action, key):
-    return action, request.remote_addr if key is None else key
+    return action, client_ip() if key is None else key
 
 
 def _recent(action, seconds, key=None):

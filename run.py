@@ -27,6 +27,27 @@ app = Flask(__name__)
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
 # SECRET_KEY 用於登入狀態與 CSRF 保護，必須固定，否則每次重新啟動都會把所有人登出
 app.config['SECRET_KEY'] = load_secret_key(os.path.join(PROJECT_DIR, '.secret_key'))
+# 只記金鑰從哪裡來，不記內容：本機檔案在 Render 免費方案重新啟動就會不見，大家會被登出、家庭代碼失效
+print("🔑 SECRET_KEY 來源：" + ("環境變數" if os.environ.get("SECRET_KEY", "").strip()
+                                  else "本機檔案（重新啟動後可能會換）"), flush=True)
+if os.environ.get("RENDER"):
+    # Render 前面有代理：網址用使用者看到的 https（邀請連結、QR 碼）；IP 另外由 utils/rate_limit.client_ip 處理
+    from werkzeug.middleware.proxy_fix import ProxyFix
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=0, x_proto=1, x_host=0, x_port=0, x_prefix=0)
+
+    _seen_proxy_headers = False
+
+    @app.before_request
+    def _log_proxy_headers_once():
+        """ 每次啟動記一次代理標頭的樣子（只記有沒有、幾層，不記 IP），確認次數限制用對了來源 """
+        global _seen_proxy_headers
+        if _seen_proxy_headers:
+            return
+        from flask import request
+        _seen_proxy_headers = True
+        forwarded = [part for part in request.headers.get("X-Forwarded-For", "").split(",") if part.strip()]
+        names = [name for name in ("CF-Connecting-IP", "True-Client-IP", "X-Real-IP") if request.headers.get(name)]
+        print(f"🌐 代理標頭：X-Forwarded-For {len(forwarded)} 層，另有 {', '.join(names) or '無'}", flush=True)
 # 安全碼跟著登入狀態一起失效就好；預設一小時會讓慢慢核對多張單據的人存不進去
 app.config['WTF_CSRF_TIME_LIMIT'] = None
 csrf = CSRFProtect(app)
